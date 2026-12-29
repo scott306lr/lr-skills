@@ -218,6 +218,14 @@ def test_markdown_becomes_html(script: Script, text: str, html: str) -> None:
     assert script(f"(lines) => markdown(lines, {CHIP})", lines) == html
 
 
+def test_the_reliability_of_a_web_source_stands_out(script: Script) -> None:
+    lines = ["- Fast. Reliability: medium, as it is old. Reliability: unknown"]
+    assert script(f"(lines) => webText(lines, {CHIP})", lines) == (
+        '<ul><li><p>Fast. <span class="pill">Reliability: medium</span>, as it is old. '
+        "Reliability: unknown</p></li></ul>"
+    )
+
+
 def test_the_values_of_a_facet_are_counted_after_its_label(script: Script) -> None:
     facet = {"facet": "how", "label": "How <fast>?", "values": ["by_hand", "b", "c"]}
     works = [{"facets": {"how": how}} for how in ("c", "by_hand", "c", None)]

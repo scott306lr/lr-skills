@@ -5,5 +5,5 @@ cardTabs(CARDS, DATA.threads, tcol, refChip).forEach(function(t){
 });
 // What web-sources.md says, as it was written.
 if (DATA.web) addTab("web", "From the web", function(){
-  return '<article class="card web"><p class="hint">From web-sources.md. These are no papers: nobody graded or counted them, and they go out of date.</p>' + markdown(DATA.web, refChip) + "</article>";
+  return '<article class="card web"><p class="hint">From web-sources.md. These are no papers: nobody graded or counted them, and they go out of date.</p>' + webText(DATA.web, refChip) + "</article>";
 });

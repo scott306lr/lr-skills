@@ -118,3 +118,7 @@ function markdown(lines, chip){
   }
   return out;
 }
+// The text of web-sources.md, in which how far to trust a source is easy to find.
+function webText(lines, chip){
+  return markdown(lines, chip).replace(/\bReliability: (?:high|medium|low)\b/gi, '<span class="pill">$&</span>');
+}

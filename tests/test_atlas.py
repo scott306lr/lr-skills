@@ -840,14 +840,21 @@ def test_the_page_has_what_the_web_says_as_it_was_written(two: Map) -> None:
     path = two.folder.dir / "web-sources.md"
     _ = path.write_text(text, encoding="utf-8")
     done = two.build()
-    assert two.data()["web"] == text.splitlines()
+    assert two.data()["web"] == text.splitlines()[1:]  # the tab has the title
     assert "</script" not in data_block(two.page())
     # Its sources are none of the works, nor is it a view that every survey has.
     assert "2 works in 2 lanes" in done.out
     assert "web" not in done.out.partition("standard views missing:")[2].lower()
 
 
-@pytest.mark.parametrize("text", [None, "", " \n"])
+def test_what_the_web_says_keeps_its_headings(two: Map) -> None:
+    text = "# Facts\n\nOne\n\n# Repos"
+    _ = (two.folder.dir / "web-sources.md").write_text(text, encoding="utf-8")
+    _ = two.build()
+    assert two.data()["web"] == text.splitlines()
+
+
+@pytest.mark.parametrize("text", [None, "", " \n", "# Web\n"])
 def test_without_a_word_from_the_web_the_page_has_none(
     two: Map, text: str | None
 ) -> None:
@@ -945,7 +952,7 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     publish()
     _ = (two.folder.dir / "web-sources.md").write_text("# Web\n\nNew", encoding="utf-8")
     _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})
-    assert changes() == "web: changed (None → 3)\n"
+    assert changes() == "web: changed (None → 2)\n"
 
 
 def test_only_atlas_pages_can_be_compared(two: Map, tmp_path: Path) -> None:

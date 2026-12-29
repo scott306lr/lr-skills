@@ -476,10 +476,15 @@ def _with_summary(
 
 
 def _web(survey: Survey) -> list[str] | None:
-    """The lines of web-sources.md. None when it says nothing or is not there."""
+    """The lines of web-sources.md, without its title, as the tab has one. None when it
+    says nothing more or is not there."""
     path = survey.files.web_sources
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    return text.splitlines() if text.strip() else None
+    lines = text.strip().splitlines()
+    # With several of these headings, the first is one of its parts and no title.
+    if [line for line in lines if line.startswith("# ")] == lines[:1]:
+        lines = lines[1:]
+    return lines or None
 
 
 # -- the page --------------------------------------------------------------------
