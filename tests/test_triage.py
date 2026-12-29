@@ -755,6 +755,17 @@ def test_a_merged_paper_is_unread_only_if_nobody_read_either(
     assert f"never read, even by title: {unread} of 1" in folder.run("status").out
 
 
+@pytest.mark.parametrize("into", ["a1", "b2", "c3"])
+def test_the_grade_of_a_rule_ends_when_a_merge_shows_that_someone_read_the_work(
+    folder: Folder, into: str
+) -> None:
+    folder.enter(record("a1", "One"), record("b2", "Two"), **UNREAD)
+    folder.enter(record("c3", "Three"), **{"pass": 1})  # and left without a grade
+    _ = folder.run("merge", into, "a1", "b2", "c3")
+    assert folder.listed("frontier") == [into]
+    assert passes(folder) == {into: 1}
+
+
 @pytest.mark.parametrize(("into", "gone"), [("weak1", "best2"), ("best2", "weak1")])
 def test_a_merge_keeps_the_best_of_both_whichever_way_it_goes(
     folder: Folder, into: str, gone: str

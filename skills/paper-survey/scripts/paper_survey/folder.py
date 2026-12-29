@@ -662,12 +662,15 @@ class _Contents:
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
-        deepest reading and every citation."""
+        deepest reading and every citation. The grade that a rule gave to a paper nobody
+        had read does not count once someone has read a record of the work."""
         k = self.papers[keep]
         aliases = dict.fromkeys(k.get("aliases") or [])
+        records = [k, *(self.papers[pid] for pid in drops)]
+        read = [r for r in records if r.get("pass")]
+        k["grade"] = max(r.get("grade") or 0 for r in read or records) or None
         for pid in drops:
             r = self.papers.pop(pid)
-            k["grade"] = max(k.get("grade") or 0, r.get("grade") or 0) or None
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
             k["thread"] = k.get("thread") or r.get("thread")
             for flag in _TRACED_KEY.values():
@@ -1210,8 +1213,9 @@ class Survey:
 
     def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it
-        takes over the highest grade, the deepest reading and every citation. Notes of
-        the dropped papers are left alone."""
+        takes over the highest grade, the deepest reading and every citation. The grade
+        of a rule does not count once someone has read one of them. Notes of the
+        dropped papers are left alone."""
         with self._change() as c:
             into = self._node(c, keep)["paperId"]
             gone = dict.fromkeys(self._node(c, pid)["paperId"] for pid in drops)
