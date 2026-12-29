@@ -170,6 +170,12 @@ _QUOTED = re.compile(r"""(["'])(.*?)\1(?:\s+#.*)?""")
 _SEPARATOR = re.compile(r"\s*(?:\((?:[^()]|\([^()]*\))*\):|:|[—\u2013-](?=\s|$))")
 
 
+def is_label_of(label: str, field: str) -> bool:
+    """Whether a bullet with this label answers the field: readers write it in other
+    letters, and append '?' or a qualifier ('Relevance to …')."""
+    return label.lower().startswith(field.lower())
+
+
 @dataclass(frozen=True)
 class Note:
     key: str  # the file name without '@' and '.md'
@@ -194,11 +200,10 @@ class Note:
         return int(stated) if stated in _ENUMS["pass"] else 0
 
     def answer(self, name: str) -> str:
-        """The answer to a field by exact name, else by case-insensitive prefix:
-        readers append '?' or a qualifier ('Relevance to …'). Survey fields win
-        over Interrogation."""
+        """The answer to a field by exact name, else by one that is meant for it. Survey
+        fields win over Interrogation."""
         answers = {**self.interrogation, **self.fields}
-        near = (v for k, v in answers.items() if k.lower().startswith(name.lower()))
+        near = (v for k, v in answers.items() if is_label_of(k, name))
         return answers.get(name) or next(filter(None, near), "")
 
 
