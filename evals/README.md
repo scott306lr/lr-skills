@@ -1,9 +1,13 @@
-# How good is the order of `show DIR frontier`?
+# How good is a survey, by the decisions of experts?
 
-This screens systematic reviews again, in the order in which the program lists the
-papers, and counts how much has to be read until the papers that the experts included
-are found, and what is missed by who stops when the program allows it. It is for
-developers and is not part of the skill.
+Three things are held against systematic reviews that experts screened:
+
+- **the order** of `show DIR frontier`: how much has to be read until the papers that the
+  experts included are found, and what is missed by who stops when the program allows it;
+- **[the grades](#the-grades)** that Claude gives;
+- **[whole surveys](#whole-surveys)**: how much of what the experts included they have.
+
+This is for developers and is not part of the skill.
 
 ## Run it
 
@@ -13,6 +17,10 @@ uv run python -m evals full                  # the 91 train reviews, 16 to 18 mi
 uv run python -m evals full --order program  # without the other orders
 uv run python -m evals compare OLD.json NEW.json
 uv run python -m evals folder DIR            # your own survey, which is only read
+
+uv run python -m evals sheet REVIEW          # papers for Claude to grade
+uv run python -m evals grades                # the grades against the experts
+uv run python -m evals recall REVIEW DIR     # a finished survey against the experts
 ```
 
 The first run downloads the data (1.2 GB for the train split, 5 to 10 minutes) and
@@ -20,15 +28,16 @@ keeps 300 MB of it in `~/.cache/paper-survey-evals`. Each run saves its results 
 prints the path. Reviews run side by side, on at most 16 cores.
 
 To compare two versions, run each in its own checkout and give both files to `compare`. It
-refuses them when the papers, the labels or the simulation differ. A version with other
-commands needs its own `evals/program.py`, which drives it and has its `STOP_RULE`.
-Branch `evals-75f7108` of the gate has the one for `75f7108`, with the rest of this folder
-as it was at `cfe4602`. Its results still compare with those made here.
+refuses them when the papers, the labels or the simulation differ. For a version with
+other commands, take this folder as it was at `be9af5f`, and change its `program.py` to
+drive that version and to have its `STOP_RULE`. Branch `evals-75f7108` of the gate has
+this for `75f7108`, with the folder as it was at `cfe4602`. Its results still compare with
+those made here.
 
-`full --split test` is for final numbers. **Do not choose a design by it.** It has never
-been run, and its reviews have not been downloaded.
+**Do not run `full --split test` again.** It was run once, at `be9af5f`, for the final
+numbers, and is spent for this design: a later design chosen by it would need new data.
 
-## What is measured
+## How the order is measured
 
 A run knows three included papers and three others, drawn at random. It reads the first
 1% of the list, tells the program the experts' answers (included: grade 4, else 2), and
@@ -69,11 +78,29 @@ This cut takes links away. It leaves 36% of what the experts screened, and in th
 review 57% of the included papers are linked to another included one, against 75% among
 all records. `--records all` measures on all records; those that are cut have no abstract.
 
-## Results
+## The order: final numbers
 
-The program at `f6e3f71` on the train split, 5 starts, in the median review, with the 95%
-interval of that median (bootstrap over reviews). The test split has not been run. The
-tool also prints the middle half of the reviews, and all pairs.
+The test split, whose 23 reviews (33,001 papers, 597 included) no choice was made on.
+Median over the reviews with its 95% interval (bootstrap over reviews), 5 starts:
+
+| order | read to 95% | recall@10 | recall@20 | ATD |
+| --- | ---: | ---: | ---: | ---: |
+| program at `75f7108`, before this work | 81.8 [71.6, 86.7] | 34.7 [26.7, 44.2] | 46.7 [40.0, 59.4] | 29.7 [23.1, 32.3] |
+| program at `be9af5f` | 22.9 [12.0, 40.7] | 77.1 [65.0, 90.9] | 89.5 [82.7, 100.0] | 8.0 [5.1, 10.4] |
+| ASReview SVM | 20.6 [18.3, 32.0] | 66.7 [53.1, 91.4] | 93.3 [83.6, 97.1] | 8.5 [3.9, 11.1] |
+| ASReview NB | 29.3 [16.0, 37.7] | 62.8 [56.7, 83.9] | 83.6 [80.0, 96.7] | 10.8 [5.8, 12.1] |
+
+- Reading to 95% fell by 43.4 [27.7, 51.9], and in 22 of the 23 reviews. In the 6 on
+  computer science it fell from 85.1 to 15.6.
+- The program reads about as much as ASReview: 2.5 [-0.2, 4.4] more than the SVM, with
+  less in 8 reviews and more in 15, and 0.1 [-1.8, 3.4] less than naive Bayes.
+- Who stops by the rule of the program reads 65.2 [56.6, 66.8] and finds all in the median
+  review, and 93.8 in the worst.
+
+## The order on the train split
+
+The program at `f6e3f71`, measured in the same way. The tool also prints the middle half
+of the reviews, and all pairs.
 
 | order | read to 95% | WSS@95 | recall@10 | recall@20 | ATD |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -169,7 +196,59 @@ on the same runs, each review with the mean over its starts:
   On all records of the 15 quick reviews it reads 57.5 [47.9, 59.1], finds
   97.4 [97.3, 99.2], and 86.4 in the worst.
 
-## Limits
+## The grades
+
+`sheet REVIEW` draws up to 70 included and 70 rejected records with an abstract, mixes
+them, and writes them with the question, scope and criterion of the review (from
+`frames.json`) and the rules for grades of today's `SKILL.md`. The answers go to a file of
+their own. Then tell a fresh Claude session, one for each grader, with the paths that the
+command prints and `a`, `b`... for GRADER:
+
+> Read SHEET and do what it says. Write the answer to GRADES. Open no other file.
+
+`grades` scores all that is there. AUC is how often an included paper has the higher grade
+of the two, against a rejected one. From 3 up a paper is in the survey:
+
+| review, grader | included | rejected | AUC | included at 3+ | rejected at 3+ | included at 4+ | rejected at 4+ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Greca_2023, a | 24 | 70 | 0.912 | 100% | 33% | 71% | 13% |
+| Greca_2023, b | 24 | 70 | 0.885 | 100% | 40% | 67% | 16% |
+| Clarinval_2021, a | 19 | 70 | 0.985 | 100% | 7% | 84% | 1% |
+| van_Heugten_Breurkes_2022, a | 13 | 70 | 0.939 | 100% | 26% | 69% | 4% |
+
+The two graders of Greca_2023 agree on what is at 3+ with a kappa of 0.85, and are never
+more than one grade apart.
+
+- These are 3 reviews, all on computing, and 56 included papers.
+- Only title and abstract were graded, where the experts read full texts. These first
+  sheets were made by hand, with abstracts cut at 1,600 characters.
+- The rejected ones are a sample, 70 of each review, and the included ones are far more
+  common on a sheet than in a search. So the share at 3+ is not that of a survey.
+- Claude may know the reviews, or what they cite, from its training.
+
+## Whole surveys
+
+`frames.json` has a question, a scope and a criterion for two reviews on computer science,
+under `surveys`, from their titles and abstracts alone. Run the skill on one in a fresh
+session, to the end, and at its check-ins only say to go on. `recall REVIEW DIR` then says
+how many of the papers that the experts included are at each grade, set aside unread or
+never seen, and names the missed ones. It also says how large the survey is, as one that
+keeps everything would miss nothing.
+
+**Results: not run yet.**
+
+- A paper that is not on the list of the experts is not wrong. They had strict criteria, a
+  date limit and a search of their own.
+- The review itself and papers from after its year do not count. When the survey followed
+  the references of the review, it had the list, and the command says so.
+- *Never seen* includes papers that Semantic Scholar does not hold. Only asking it would
+  tell the two apart, and this does not.
+- Papers are the same by DOI or by title, and of several records of one the best graded
+  counts. A paper whose record in the survey has another DOI and another title counts as
+  never seen. So does one with a title too short to tell papers apart, such as "Editorial",
+  when the DOI does not match. Look the missed ones up.
+
+## Limits of the order
 
 - The papers come from a keyword search and are all on the list from the start. In a
   survey, search and tracing bring them in over time, and those that tracing brings have
@@ -181,7 +260,8 @@ on the same runs, each review with the mean over its starts:
   and the searches help it before the first grades.
 - Stopping was measured on one list. In a survey each round of tracing brings a new one,
   and each of them may end early.
-- Mostly medicine and psychology. Computer science has 9 reviews.
+- Mostly medicine and psychology. Computer science has 9 reviews in the train split and
+  6 in the test split.
 - Experts decided on full texts, by strict criteria. A survey takes a paper for being
   useful, and has grades where this has yes and no.
 - Citation counts are those of 2026, not of when the review was made.

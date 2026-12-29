@@ -1,5 +1,5 @@
-"""How good is the order in which the program lists the papers nobody has judged yet?
-See README.md. Nothing here is part of the plugin."""
+"""How good are the order of the papers to judge, the grades and whole surveys, by the
+decisions of experts? See README.md. Nothing here is part of the plugin."""
 
 import sys
 from pathlib import Path

@@ -70,7 +70,7 @@ def parser() -> argparse.ArgumentParser:
         "--split",
         choices=["train", "test"],
         default="train",
-        help="test: for final numbers only, never to choose a design",
+        help="test: spent at be9af5f for the final numbers, so do not run it again",
     )
     p = commands.add_parser("compare", help="compare two files of results")
     _ = p.add_argument("old", type=Path)
