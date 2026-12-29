@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.response import addinfourl
 
 import pytest
-from world import World, save_text
+from paper_survey.world import World, save_text
 
 from tests.support import SCRIPTS, SURVEY_PY
 
@@ -93,7 +93,7 @@ def test_the_token_of_gh_is_the_one_for_github_com(
     if gh:
         _ = (bin_ / "gh").write_text(f"#!/bin/sh\n{gh}\n")
         (bin_ / "gh").chmod(0o755)
-    ask = "from world import World; print(repr(World().gh_token()))"
+    ask = "from paper_survey.world import World; print(repr(World().gh_token()))"
     done = runner.run_apart("-c", ask, PATH=bin_, PYTHONPATH=SCRIPTS)
     assert done.out == repr(token)
 

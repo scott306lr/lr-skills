@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from world import next_step
+from paper_survey.world import next_step
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     )
     from pathlib import Path
 
-    from s2 import S2Author, S2Paper
-    from world import World
+    from paper_survey.s2 import S2Author, S2Paper
+    from paper_survey.world import World
 
 Decision = Literal["keep", "maybe", "discard"]
 DECISIONS: tuple[Decision, ...] = ("keep", "maybe", "discard")

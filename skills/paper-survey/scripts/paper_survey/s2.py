@@ -33,7 +33,7 @@ from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
 
-from world import NO_ANSWER, PLUGIN, World, save_text, say, warn
+from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence

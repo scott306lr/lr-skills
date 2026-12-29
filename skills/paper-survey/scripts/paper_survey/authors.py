@@ -30,13 +30,13 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
-from notes import mapped_notes
-from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
+from paper_survey.notes import mapped_notes
+from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
-    from folder import Decision, Survey
+    from paper_survey.folder import Decision, Survey
 
 MAX_ROUNDS = 50
 # An author of this many evidence papers helps form groups.

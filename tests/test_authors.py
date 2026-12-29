@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from urllib.error import URLError
 
 import pytest
-from authors import label_propagation
+from paper_survey.authors import label_propagation
 
 from tests.support import Folder, record
 

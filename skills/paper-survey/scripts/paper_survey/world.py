@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 # Where the plugin is installed, and in it the skill.
-SKILL = Path(__file__).resolve().parents[1]
+SKILL = Path(__file__).resolve().parents[2]
 PLUGIN = SKILL.parents[1]
 
 # What it looks like when a site gives no answer that can be read: `fetch` raises the

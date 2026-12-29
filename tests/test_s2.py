@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 
 import pytest
-from s2 import ADDRESS, S2, S2Error, paper_ref, retry_wait
+from paper_survey.s2 import ADDRESS, S2, S2Error, paper_ref, retry_wait
 
 from tests.support import KEY, Outside, record, refusal
 

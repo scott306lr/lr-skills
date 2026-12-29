@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, NoReturn, TypedDict, cast
 from urllib.error import HTTPError, URLError
 
-import cli
 import pytest
-from world import World
+from paper_survey import cli
+from paper_survey.world import World
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping

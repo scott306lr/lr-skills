@@ -33,11 +33,11 @@ import re
 from collections.abc import Sized
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from authors import Groups, doubtful, find_groups
-from folder import DEEP_READ, Config, Paper, Survey, SurveyError
-from notes import Note, mapped_notes, survey_fields
-from s2 import S2
-from world import SKILL, World, next_step, save_text, say, warn
+from paper_survey.authors import Groups, doubtful, find_groups
+from paper_survey.folder import DEEP_READ, Config, Paper, Survey, SurveyError
+from paper_survey.notes import Note, mapped_notes, survey_fields
+from paper_survey.s2 import S2
+from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping

@@ -11,20 +11,13 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import trace
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
-import atlas
-import notes
-import repos
-import s2
-import seed
-import status
-import triage
-from folder import DIRECTIONS, Config, Facet, Survey, SurveyError, Thread
-from world import World, next_step, say, warn
+from paper_survey import atlas, notes, repos, s2, seed, status, trace, triage
+from paper_survey.folder import DIRECTIONS, Config, Facet, Survey, SurveyError, Thread
+from paper_survey.world import World, next_step, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Callable

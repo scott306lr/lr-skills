@@ -16,7 +16,7 @@ from itertools import chain, count
 from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
-from folder import (
+from paper_survey.folder import (
     DECISIONS,
     DEEP_READ,
     PASSES,
@@ -28,7 +28,7 @@ from folder import (
     SurveyError,
     Triage,
 )
-from world import SKILL, next_step, save_text, say, warn
+from paper_survey.world import SKILL, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence

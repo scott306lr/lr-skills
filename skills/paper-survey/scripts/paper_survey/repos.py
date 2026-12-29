@@ -15,8 +15,8 @@ from datetime import date
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
 
-from folder import SurveyError
-from world import NO_ANSWER, World, say, warn
+from paper_survey.folder import SurveyError
+from paper_survey.world import NO_ANSWER, World, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable

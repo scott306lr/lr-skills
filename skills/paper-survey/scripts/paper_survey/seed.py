@@ -10,14 +10,14 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
-from s2 import S2, S2Error
-from status import say_search
-from world import say, warn
+from paper_survey.s2 import S2, S2Error
+from paper_survey.status import say_search
+from paper_survey.world import say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from folder import Survey
+    from paper_survey.folder import Survey
 
 
 def _add_must_include(client: S2, survey: Survey, ident: str) -> int:

@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from folder import (
+from paper_survey.folder import (
     DECISIONS,
     DEEP_READ,
     RELEVANCES,
@@ -17,8 +17,8 @@ from folder import (
     SurveyError,
     Triage,
 )
-from status import say_search
-from world import next_step, say
+from paper_survey.status import say_search
+from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

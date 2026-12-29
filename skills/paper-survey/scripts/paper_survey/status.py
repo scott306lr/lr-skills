@@ -7,8 +7,8 @@ from collections import Counter
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
-from folder import DEEP_READ, DIRECTIONS, Survey
-from world import next_step, say
+from paper_survey.folder import DEEP_READ, DIRECTIONS, Survey
+from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
