@@ -155,8 +155,6 @@ def test_a_round_that_an_older_run_left_open_is_finished(
     outside.citations["bbbb2222"] = [record("ffff6666", "Cites the older paper")]
     done = old.run("trace")
     assert "round 2: 1 paper(s) traced, 1 already traced" in done.out
-    assert "S2 has no reference list for 1 of the traced papers" in done.out
-    assert "withhold theirs, and arXiv had 1\n" in done.out
     last = old.meta()["traces"][-1]
     assert (last["discovered"], last["new"], last["edges_added"]) == (3, 2, 3)
     assert not any("bbbb2222/references" in address for address in outside.asked)

@@ -103,10 +103,6 @@ def _step(step: Step) -> str:
             what = f"round {r.number}{cut}{way}, from {r.sources} paper(s)"
             if r.picked:
                 what += f", {r.picked} hand-picked"
-            if r.lost:
-                what += f", {r.lost} without a reference list"
-            if r.unanswered:
-                what += f", arXiv did not answer for {r.unanswered}"
     return f"{what}: {step.brought}"
 
 
@@ -220,16 +216,19 @@ def _traced(survey: Survey) -> str:
     passed_over = (
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
-    rounds = [step.what for step in survey.steps if isinstance(step.what, Round)]
-    lost = survey.lost
+    lists = [p.reference_list for p in survey.papers.values() if "backward" in p.traced]
+    named = [p for p in survey.papers.values() if p.reference_list == "none"]
+    lost = len(named) + survey.unlisted
     one_way = ""
-    if lost.count:
-        in_all = sum(r.sources for r in rounds)
-        some = "among them " if lost.unnamed else ""
+    if lost:
+        some = "among them " if survey.unlisted else ""
         one_way = (
-            f"; {lost.count} of the {in_all} traced in all have no reference list, so "
-            f"nobody looked at what they cite{titles_in_brackets(lost.papers, some)}"
+            f"; {lost} of the {len(lists)} traced in all have no reference list, so "
+            f"nobody looked at what they cite{titles_in_brackets(named, some)}"
         )
+    if unanswered := lists.count("unanswered"):
+        one_way += f"; S2 has no reference list for {unanswered}, and arXiv did not "
+        one_way += "answer"
     return (
         f"{traced} of {len(sources)} papers {_WORTH_TRACING} traced both ways"
         f"{passed_over}{one_way}"

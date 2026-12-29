@@ -44,10 +44,6 @@ def test_a_round_goes_from_grade_4_and_up_to_what_they_cite_and_who_cites_them(
             "discovered": 3,
             "new": 2,
             "edges_added": 3,
-            "no_refs": 0,
-            "arxiv_recovered": 0,
-            "unanswered": {},
-            "named": 0,
         }
     ]
     assert "round 1: 1 paper(s) traced, 0 already traced" in done.out
@@ -176,9 +172,8 @@ def test_a_source_without_references_falls_back_to_its_arxiv_bibliography(
     done = folder.run("trace", "--direction", "backward")
     assert folder.edges() == [("k1", "hy"), ("k1", "me")]
     assert folder.papers()["hy"]["discovered_via"] == "arxiv_ref_of:k1"
+    assert "S2 has no reference list for 1 of the traced papers" in done.out
     assert "withhold theirs, and arXiv had 1\n" in done.out
-    (row,) = folder.meta()["traces"]
-    assert (row["no_refs"], row["arxiv_recovered"]) == (1, 1)
 
 
 def test_an_entry_that_the_survey_has_by_title_is_not_asked_for(
@@ -295,7 +290,8 @@ def test_a_trace_enters_what_s2_has_of_each_paper(field: Folder) -> None:
         "me": "arxiv_ref_of:k5",
     }
     (row,) = field.meta()["traces"]
-    assert (row["sources"], row["hub_skipped"], row["no_refs"]) == (5, 1, 2)
+    assert (row["sources"], row["hub_skipped"]) == (5, 1)
+    assert "no reference list for 2 of the traced papers" in done.out
     assert (row["discovered"], row["new"], row["edges_added"]) == (1010, 1004, 1009)
     assert [ln for ln in done.err.splitlines() if ln.startswith("  [")] == [
         "  [1/6] Paper number one, cited by few  (backward+forward)",
@@ -543,11 +539,11 @@ def test_two_sources_that_become_one_have_one_reference_list_missing(
     done = folder.run("trace", "--direction", "backward")
     assert "S2 has no reference list for 1 of the traced papers" in done.out
     assert "withhold theirs, and arXiv had 0\n" in done.out
-    assert ", arXiv did not answer for 1: 0\n" in folder.run("status").out
+    assert "no reference list for 1, and arXiv" in folder.run("status").out
     outside.recovers()
     _ = folder.run("trace", "--direction", "backward", "--from", "k1")
     status = folder.run("status").out
-    assert "from 1 paper(s), 1 without a reference list: 0\n" in status
+    assert "1 of the 1 traced in all have no reference list" in status
 
 
 def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
@@ -593,7 +589,8 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     assert "arXiv did not answer for 1 paper(s)" in done.out
     assert "nobody looked at" not in done.out
     status = folder.run("status").out
-    assert "round 1, from 1 paper(s), arXiv did not answer for 1: 0\n" in status
+    assert "round 1, from 1 paper(s): 0\n" in status
+    assert "; S2 has no reference list for 1, and arXiv did not answer\n" in status
     assert "have no reference list" not in status
     assert "SpecLA" in done.out
     # Nothing is left to trace, whether or not arXiv is up.
@@ -603,7 +600,7 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     name, survey, *flags = command
     assert (name, survey) == ("trace", str(folder.dir))
     again = folder.run("trace", *flags)
-    assert "0 paper(s) traced before" in again.out
+    assert "1 paper(s) traced before" in again.out
     assert "No round recorded" in again.out
     assert "reads the same answers" not in again.out
     assert commands_in(again.out)[0] == command
@@ -631,7 +628,6 @@ def test_a_source_that_arxiv_has_nothing_for_in_the_end_is_lost(
     outside.pages["2607.16673"] = "<html>no bibliography</html>"
     assert "No round recorded" in folder.run("trace", *command[2:]).out
     status = folder.run("status").out
-    assert "from 2 paper(s), 2 without a reference list: 0\n" in status
     assert "2 of the 2 traced in all have no reference list" in status
     assert f"cite ({SPECLA['title']}; One that is not on arXiv)\n" in status
 
@@ -645,7 +641,7 @@ def test_a_paper_counts_once_among_those_without_a_reference_list(
     said = "have no reference list, so nobody looked at what they cite"
     _ = folder.run("merge", "k1", "k2")
     status = folder.run("status").out
-    assert f"1 of the 2 traced in all {said} ({SPECLA['title']})\n" in status
+    assert f"1 of the 1 traced in all {said} ({SPECLA['title']})\n" in status
 
 
 def test_a_reference_list_that_turns_up_is_no_longer_missing(
@@ -661,16 +657,17 @@ def test_a_reference_list_that_turns_up_is_no_longer_missing(
     assert "have no reference list" not in folder.run("status").out
 
 
-def test_a_paper_that_an_old_round_may_have_counted_is_not_named(
+def test_a_paper_that_an_old_round_only_counted_is_named_once_it_is_traced_again(
     folder: Folder,
 ) -> None:
-    folder.enter(SPECLA, grade=4, traced_back=True, traced_fwd=True)
-    folder.set_meta(traces=[{"round": 1, "sources": 9, "no_refs": 3}])
+    others = [record(f"o{n}", f"Another one {n}") for n in range(3)]
+    folder.enter(SPECLA, *others, grade=4, traced_back=True, traced_fwd=True)
+    folder.set_meta(traces=[{"round": 1, "sources": 4, "no_refs": 3}])
+    said = "traced in all have no reference list, so nobody looked at what they cite"
+    assert f"3 of the 4 {said}\n" in folder.run("status").out
     _ = folder.run("trace", "--from", "k1")
-    said = (
-        "3 of the 9 traced in all have no reference list, so nobody looked at what they"
-    )
-    assert f"{said} cite\n" in folder.run("status").out
+    named = f" (among them {SPECLA['title']})"
+    assert f"3 of the 4 {said}{named}\n" in folder.run("status").out
 
 
 def test_a_paper_keeps_its_reference_list_when_none_comes_back(
@@ -720,15 +717,16 @@ def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
     outside.titles[MEDUSA] = record("me", MEDUSA)
     outside.goes_down_for(MEDUSA)
     done = folder.run("trace", "--direction", "backward", code=1)
-    assert "round 1 is unfinished: 0 paper(s) traced so far" in done.out
+    assert "round 1 is unfinished: 1 paper(s) traced so far" in done.out
 
     outside.recovers()
     done = folder.run("trace", "--direction", "backward")
     assert "arXiv did not answer for 1 paper(s)" in done.out
     assert "SpecLA" in done.out
     assert ["--from", "k1"] in [argv[-2:] for argv in commands_in(done.out)]
-    (row,) = folder.meta()["traces"]
-    assert (row["sources"], row["no_refs"], row["arxiv_recovered"]) == (1, 2, 1)
+    assert "round 1: 2 paper(s) traced" in done.out
+    assert "for 2 of the traced papers" in done.out
+    assert "arXiv had 1\n" in done.out
 
 
 def test_a_resumed_round_in_which_nobody_answered_tells_so_until_someone_does(
@@ -742,12 +740,11 @@ def test_a_resumed_round_in_which_nobody_answered_tells_so_until_someone_does(
     done = folder.run("trace", "--direction", "backward")
     assert "arXiv did not answer for 1 paper(s)" in done.out
     status = folder.run("status").out
-    assert "backward only, from 0 paper(s), arXiv did not answer for 1: 0\n" in status
+    assert "no reference list for 1, and arXiv did not answer" in status
     outside.recovers()  # and k1 can be asked for at once
     outside.pages["2607.16673"] = "<html>no bibliography</html>"
     _ = folder.run("trace", "--direction", "backward", "--from", "k1")
     status = folder.run("status").out
-    assert "from 1 paper(s), 1 without a reference list: 0\n" in status
     assert "1 of the 1 traced in all have no reference list" in status
 
 

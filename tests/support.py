@@ -325,8 +325,6 @@ class Trace(TypedDict):
     discovered: int
     new: int
     edges_added: int
-    no_refs: int
-    arxiv_recovered: int
 
 
 class Partial(TypedDict):

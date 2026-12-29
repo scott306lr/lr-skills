@@ -36,20 +36,38 @@ from paper_survey.world import next_step, say, warn
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from paper_survey.folder import Direction, Paper, Survey
+    from paper_survey.folder import Direction, ListState, OpenRound, Paper, Survey
     from paper_survey.s2 import S2Paper
     from paper_survey.world import World
 
 
-def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
-    """Name the sources arXiv did not answer for, and how to ask again."""
-    if sources:
+def _say_lists(survey: Survey, closed: OpenRound) -> None:
+    """Say where the references were from that S2 does not have, which papers have none,
+    and how to ask again for those that nobody answered for."""
+
+    def those(state: ListState) -> list[Paper]:
+        return [p for p in closed.backward if p.reference_list == state]
+
+    from_arxiv, lost, unanswered = those("arXiv"), those("none"), those("unanswered")
+    if without := len(from_arxiv) + len(lost) + len(unanswered):
         say(
-            f"arXiv did not answer for {len(sources)} paper(s) without S2 references:",
-            "; ".join(map(_label, sources)),
+            f"  S2 has no reference list for {without} of the traced papers, as many",
+            f"publishers withhold theirs, and arXiv had {len(from_arxiv)}",
         )
-        again = ("--direction", "backward", "--from", *(p.id for p in sources))
+    if lost:
+        say(
+            f"  nobody looked at what {len(lost)} cite{titles_in_brackets(lost)}:",
+            "only searches in new words find that",
+        )
+    if unanswered:
+        say(
+            f"arXiv did not answer for {len(unanswered)} paper(s) without S2",
+            f"references: {'; '.join(map(_label, unanswered))}",
+        )
+        again = ("--direction", "backward", "--from", *(p.id for p in unanswered))
         say(next_step("asks arXiv again", "trace", survey.dir, *again))
+    elif not closed.is_news:
+        say("Tracing a paper again reads the same answers.")
 
 
 def _links(source: Paper, way: Direction) -> Links:
@@ -89,7 +107,6 @@ def trace(
     hubs = [p.id for p in sources if p.cites > max_cite and not named]
     survey.skip_hubs(hubs)
     done = survey.open_round.traced  # by a run that was cut short
-    skipped = 0  # sources traced in an earlier round, nothing left to do
     # What this round already finished is done; what an earlier round traced is skipped
     # unless it is named.
     todo: dict[str, list[Direction]] = {
@@ -140,7 +157,6 @@ def trace(
                 )
                 continue
             if not todo[source.id]:
-                skipped += not any((source.id, w) in done for w in ways)
                 continue
             title = (source.title or source.id)[:60]
             warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
@@ -151,44 +167,29 @@ def trace(
     except S2Error:
         so_far = survey.open_round
         say(
-            f"round {so_far.number} is unfinished: {so_far.sources} paper(s)",
+            f"round {so_far.number} is unfinished: {len(so_far.sources)} paper(s)",
             "traced so far",
         )
         raise
 
+    counted = survey.open_round.sources
+    # Those of an earlier round, of which nothing new came.
+    skipped = sum(p.id not in hubs and p.id not in counted for p in sources)
     closed = survey.close_round(skipped=skipped, hubs=len(hubs))
-    if not closed.is_news:
+    if closed.is_news:
         say(
-            f"nothing new: {skipped + closed.sources} paper(s) traced before,",
+            f"round {closed.number}: {len(closed.sources)} paper(s) traced, {skipped}",
+            f"already traced, {len(hubs)} hub(s) skipped (>{max_cite} cites)",
+        )
+        say(
+            f"  {closed.found} citing or cited papers seen, {closed.new} of them new;",
+            f"{closed.new_citations} new citations",
+        )
+    else:
+        say(
+            f"nothing new: {skipped} paper(s) traced before,",
             f"{len(hubs)} hub(s) skipped (>{max_cite} cites). No round recorded.",
         )
-        if closed.unanswered:
-            _say_unanswered(survey, closed.unanswered)
-        else:
-            say("Tracing a paper again reads the same answers.")
-        say_search(survey)
-        return 0
-
-    say(
-        f"round {closed.number}: {closed.sources} paper(s) traced, {skipped} already",
-        f"traced, {len(hubs)} hub(s) skipped (>{max_cite} cites)",
-    )
-    say(
-        f"  {closed.found} citing or cited papers seen, {closed.new} of them new;",
-        f"{closed.new_citations} new citations",
-    )
-    if closed.without_references:
-        say(
-            f"  S2 has no reference list for {len(closed.without_references)} of the",
-            "traced papers, as many publishers withhold theirs, and arXiv had",
-            f"{closed.recovered}",
-        )
-        if closed.lost:
-            which = titles_in_brackets(closed.lost)
-            say(
-                f"  nobody looked at what {len(closed.lost)} cite{which}:",
-                "only searches in new words find that",
-            )
-    _say_unanswered(survey, closed.unanswered)
+    _say_lists(survey, closed)
     say_search(survey)
     return 0

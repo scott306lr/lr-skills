@@ -165,8 +165,8 @@ def test_papers_traced_by_hand_prove_nothing(folder: Folder) -> None:
     assert "not saturated: none is left to trace" in out
     assert (
         """
-  - round 1, from 1 paper(s), 1 without a reference list: 0
-  - round 2, from 1 paper(s), 1 hand-picked, 1 without a reference list: 0
+  - round 1, from 1 paper(s): 0
+  - round 2, from 1 paper(s), 1 hand-picked: 0
   - round 3, forward only, from 1 paper(s), 1 hand-picked: 0
 """
         in out
@@ -176,7 +176,7 @@ def test_papers_traced_by_hand_prove_nothing(folder: Folder) -> None:
 def test_every_step_is_told_with_what_it_brought(folder: Folder) -> None:
     outside = folder.outside
     _ = search(folder, "one", record("s1", "First"), record("s2", "Second"))
-    folder.set_meta(traces=[{"round": 1, "sources": 3, "no_refs": 2}])
+    folder.set_meta(traces=[{"round": 1, "sources": 3}])
     folder.enter(KEEP, record("k2", "Keep two"), grade=4, round=1)
     # What someone names is no find of the searches made before.
     outside.papers["10.1/named"] = record("n1", "Named")
@@ -190,7 +190,7 @@ def test_every_step_is_told_with_what_it_brought(folder: Folder) -> None:
         """
   steps, each with its new papers of grade 4 and up:
     1 search(es) with 2 new paper(s): 1
-    round 1, from 3 paper(s), 2 without a reference list: 2
+    round 1, from 3 paper(s): 2
     1 paper(s) named by id or title: 1
     round 2, from 2 paper(s): 0
     3 search(es) with 2 new paper(s): 1
@@ -421,14 +421,16 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
 
 
 def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> None:
-    folder.enter(KEEP, grade=4, **TRACED)
+    # These rounds only counted them.
+    folder.enter(KEEP, *(record(f"m{n}", f"More {n}") for n in range(9)), **TRACED)
+    folder.enter(record("k2", "Never traced"), grade=4)
     rounds = [
-        {"round": 1, "sources": 75, "no_refs": 47, "arxiv_recovered": 2},
-        {"round": 2, "sources": 5, "no_refs": 1, "arxiv_recovered": 1},
+        {"round": 1, "sources": 8, "no_refs": 5, "arxiv_recovered": 2},
+        {"round": 2, "sources": 2, "no_refs": 2, "arxiv_recovered": 1},
     ]
     folder.set_meta(traces=rounds)
     said = (
-        "1 of 1 papers of grade 4 and up traced both ways; 45 of the 80 traced in all "
+        "0 of 1 papers of grade 4 and up traced both ways; 4 of the 10 traced in all "
         "have no reference list, so nobody looked at what they cite"
     )
     out = folder.run("status", "--provenance").out
@@ -457,6 +459,7 @@ def test_status_names_the_papers_without_a_reference_list_when_they_are_few(
     cite = "so nobody looked at what they cite"
     assert f"{cite} ({KEEP['title']})\n" in folder.run("status").out
     # A round from before their names were on record has only their number.
+    folder.enter(*(record(f"o{n}", f"Old {n}") for n in range(9)), grade=4, **TRACED)
     before = {"round": 1, "sources": 9, "no_refs": 3}
     folder.set_meta(traces=[before, *folder.meta()["traces"]])
     out = folder.run("status", "--provenance").out

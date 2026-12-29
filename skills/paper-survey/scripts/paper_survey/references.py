@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
     from pathlib import Path
 
-    from paper_survey.folder import Paper, Survey
+    from paper_survey.folder import ListState, Paper, Survey
     from paper_survey.s2 import S2, S2Paper
     from paper_survey.world import World
 
@@ -117,17 +117,20 @@ def bibliographies(
     """What each of these papers cites, S2 having no references for them. Enter each
     answer before taking the next, which goes by the titles that the survey then has."""
     for paper in papers:
-        found: list[S2Paper] | None = []
+        state: ListState = "none"
+        found: list[S2Paper] = []
         held: list[str] = []
+        page = ""
         if paper.arxiv:
             page = _arxiv_page(world, paper.arxiv, survey.files.cache)
-            if page is None:
-                found = None
-            else:
-                found, held = _listed(client, survey, page)
+        if page is None:
+            state = "unanswered"
+        elif page:
+            found, held = _listed(client, survey, page)
         if found or held:
+            state = "arXiv"
             warn(
-                f"  {len(found or []) + len(held)} references from the arXiv page of:",
+                f"  {len(found) + len(held)} references from the arXiv page of:",
                 paper.title,
             )
-        yield Answer(paper.id, "backward", found, from_arxiv=True, held=held)
+        yield Answer(paper.id, "backward", found, state, held)
