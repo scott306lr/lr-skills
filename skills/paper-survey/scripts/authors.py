@@ -1,6 +1,6 @@
 """Find the research groups behind the mapped works: co-author communities.
 
-  python3 authors.py DIR                 # writes DIR/authors.json (atlas.py reads it)
+  python3 authors.py DIR                 # writes authors.json (atlas.py reads it)
   python3 authors.py DIR --offline       # cache only: no S2 calls, no affiliations
   python3 authors.py DIR --print         # also list the groups
   python3 authors.py DIR --evidence mapped   # co-authorship from mapped works only
@@ -9,8 +9,8 @@ Works: the notes on a thread lane, the same set the atlas maps and shows.
 Evidence: the papers whose co-authorship forms the groups; by default every
 paper in the store (a lab with one mapped work is still a lab if the store
 holds its other papers), or only the mapped works. Author ids come from the
-raw S2 responses in DIR/.cache (papers.jsonl keeps names only); mapped works
-missing from the cache are fetched with /paper/batch, and core authors get
+cached raw S2 responses (the store keeps names only); mapped works missing
+from the cache are fetched with /paper/batch, and core authors get
 affiliations, h-index and paper count from /author/batch.
 
 Groups: label propagation over the co-author graph of the *core* authors
@@ -28,6 +28,7 @@ people under one id (merge) or one person under two ids (split):
          suggests; or the profile's name differs from the byline's surname
   split  another author id on the map carries the same name
 """
+
 from __future__ import annotations
 
 import argparse
@@ -37,51 +38,92 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import atlas  # noqa: E402
-import s2 as s2mod  # noqa: E402
-import store  # noqa: E402
-from world import World  # noqa: E402
+import atlas
+import store
+from s2 import S2, S2Author, S2Paper, S2Profile, cached_papers
+from world import World, say, warn
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
 MAX_ROUNDS = 50
+# An author of this many evidence papers helps form groups.
+CORE_PAPERS = 2
 # A profile with this many papers per h-index point (and at least MERGE_MIN_PAPERS
 # papers) is more likely several people than one very prolific one.
 MERGE_RATIO, MERGE_MIN_PAPERS = 12, 300
+_TIE = 1e-12
 
 
 def authors_path(d: Path) -> Path:
     return d / "authors.json"
 
 
-def _person_id(a: dict) -> str:
-    """S2 authorId, or a name key for authors S2 left unresolved."""
-    return a.get("authorId") or "name:" + re.sub(r"[^a-z]+", "", (a.get("name") or "").lower())
+# -- what authors.json holds ---------------------------------------------------
+class OtherPaper(TypedDict):
+    title: str
+    year: int | None
+    decision: str | None
+    cites: int
 
 
-def cached_authors(d: Path, alias: dict[str, str]) -> dict[str, list[dict]]:
-    """{canonical paperId: [{"authorId", "name"}, ...]} from every raw S2 response
-    in the cache: search pages, batches, single papers, references, citations."""
-    out: dict[str, list[dict]] = {}
-    for fp in sorted(store.cache_dir(d).glob("*.json")):
-        try:
-            j = json.loads(fp.read_text())
-        except (OSError, ValueError):
-            continue
-        rows = [j] if isinstance(j, dict) and "paperId" in j else (
-            j.get("data") if isinstance(j, dict) else j)
-        for row in rows or []:
-            if not isinstance(row, dict):
-                continue
-            for p in (row, row.get("citedPaper"), row.get("citingPaper")):
-                if (isinstance(p, dict) and alias.get(p.get("paperId")) and p.get("authors")
-                        and isinstance(p["authors"][0], dict)):
-                    out.setdefault(alias[p["paperId"]], p["authors"])
-    return out
+class OtherPapers(TypedDict):
+    """A group's evidence papers that are not on the map."""
+
+    count: int
+    decisions: dict[str, int]
+    top: list[OtherPaper]
 
 
-def label_propagation(nodes: list[str], w: dict[str, dict[str, float]]) -> dict[str, str]:
+class Group(TypedDict):
+    id: int
+    label: str
+    members: list[str]  # core authors
+    extended: list[str]  # one-paper co-authors
+    works: list[str]  # note keys
+    threads: dict[str, int]
+    thread: str | None
+    affiliations: list[str]
+    other: OtherPapers
+
+
+class Person(TypedDict):
+    name: str
+    works: list[str]
+    papers: int
+    group: int | None
+    core: bool
+    affiliations: list[str]
+    hIndex: int | None
+    paperCount: int | None
+    url: str
+    merge: str | None
+    split: str | None
+
+
+class Evidence(TypedDict):
+    scope: str
+    papers: int
+
+
+class Groups(TypedDict):
+    built: str
+    groups: list[Group]
+    people: dict[str, Person]
+    team: dict[str, list[str]]  # note key -> its authors
+    ungrouped: list[str]
+    evidence: Evidence
+
+
+# -- finding groups --------------------------------------------------------------
+Weights = dict[str, dict[str, float]]
+
+
+def label_propagation(nodes: Collection[str], weights: Weights) -> dict[str, str]:
     """Weighted asynchronous label propagation, deterministic: sorted update
     order, and a node keeps its label unless another label strictly wins."""
     label = {n: n for n in nodes}
@@ -89,222 +131,356 @@ def label_propagation(nodes: list[str], w: dict[str, dict[str, float]]) -> dict[
         changed = False
         for n in sorted(nodes):
             score: dict[str, float] = defaultdict(float)
-            for m, x in w.get(n, {}).items():
+            for m, x in weights.get(n, {}).items():
                 score[label[m]] += x
-            if not score:
-                continue
-            best = max(score.values())
-            if score.get(label[n], -1) >= best - 1e-12:
-                continue
-            new = min(l for l, v in score.items() if v >= best - 1e-12)
-            if new != label[n]:
-                label[n], changed = new, True
+            best = max(score.values(), default=0) - _TIE
+            if score and score.get(label[n], -1) < best:
+                label[n] = min(name for name, total in score.items() if total >= best)
+                changed = True
         if not changed:
             break
     return label
 
 
-def split_works(person: str, works: list[str], team: dict) -> list[list[str]]:
-    """A person's works grouped into sets linked by a shared co-author other than
-    them. More than one set suggests two people under one id."""
-    parent = {w: w for w in works}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-    for a, b in itertools.combinations(works, 2):
-        if (set(team[a]) & set(team[b])) - {person}:
-            parent[find(a)] = find(b)
-    sets: dict[str, list[str]] = {}
-    for w in works:
-        sets.setdefault(find(w), []).append(w)
-    return sorted(sets.values(), key=lambda s: (-len(s), s))
+def _coauthor_sets(person: str, papers: Sequence[Collection[str]]) -> list[int]:
+    """The sizes of the sets a person's papers fall into when papers are linked by a
+    shared co-author other than them. More than one suggests two people under one
+    id."""
+    sets: list[tuple[int, set[str]]] = []
+    for paper in papers:
+        others = set(paper) - {person}
+        linked = [s for s in sets if s[1] & others]
+        sets = [s for s in sets if not s[1] & others]
+        size = 1 + sum(n for n, _ in linked)
+        sets.append((size, others.union(*(who for _, who in linked))))
+    return sorted((n for n, _ in sets), reverse=True)
 
 
-def build(team: dict[str, list[str]], evidence: dict[str, list[str]], names: dict[str, str],
-          profiles: dict[str, dict], thread_of: dict[str, str], key_of: dict[str, str],
-          info: dict[str, dict], today: str) -> dict:
-    """Groups and people for the mapped works.
-      team      {work key: [person ids]}         the mapped works
-      evidence  {paperId: [person ids]}          co-authorship that forms groups
-                                                 (includes the mapped works)
-      key_of    {paperId: work key}              which evidence papers are mapped
-      info      {paperId: {title, year, decision, cites}}  for the other papers
-      profiles  {person id: S2 author record}    may be empty (offline)
-      today     the day to write down"""
+def _letters(name: str) -> list[str]:
+    return [m.group() for m in re.finditer(r"[a-z]+", name.lower())]
+
+
+@dataclass(frozen=True)
+class CoAuthors:
+    """Who wrote what: the input of the grouping. People are person ids."""
+
+    team: Mapping[str, list[str]]  # note key -> authors, for the mapped works
+    evidence: Mapping[str, list[str]]  # paper id -> authors; includes the mapped works
+    names: Mapping[str, str]
+
+    def core(self) -> list[str]:
+        """The authors on the map with enough evidence papers to form groups."""
+        count = Counter(a for people in self.evidence.values() for a in people)
+        on_map = {a for people in self.team.values() for a in people}
+        return sorted(a for a in on_map if count[a] >= CORE_PAPERS)
+
+    def labels(self) -> dict[str, str]:
+        """A label for each core author, the same within a group."""
+        core = self.core()
+        in_core = set(core)
+        weights: Weights = defaultdict(lambda: defaultdict(float))
+        for people in self.evidence.values():
+            for a, b in itertools.combinations([a for a in people if a in in_core], 2):
+                weights[a][b] += 1 / (len(people) - 1)
+                weights[b][a] += 1 / (len(people) - 1)
+        return label_propagation(core, weights)
+
+
+def build(
+    who: CoAuthors,
+    profiles: Mapping[str, S2Profile],
+    thread_of: Mapping[str, str],
+    unmapped: Mapping[str, OtherPaper],
+) -> tuple[list[Group], dict[str, Person]]:
+    """Groups and people for the mapped works. `profiles` may lack anyone (offline);
+    `thread_of` is by note key; `unmapped` are the evidence papers off the map."""
     papers_of: dict[str, list[str]] = defaultdict(list)
-    for pid, people in evidence.items():
+    for pid, people in who.evidence.items():
         for a in people:
             papers_of[a].append(pid)
-    on_map = {a for ps in team.values() for a in ps}
-    core = sorted(a for a in on_map if len(papers_of[a]) >= 2)
-    core_set = set(core)
-    w: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    for people in evidence.values():
-        if len(people) < 2:
-            continue
-        x = 1.0 / (len(people) - 1)
-        for a, b in itertools.combinations([a for a in people if a in core_set], 2):
-            w[a][b] += x
-            w[b][a] += x
-    label = label_propagation(core, w)
+    works_of: dict[str, list[str]] = defaultdict(list)
+    for key in sorted(who.team):
+        for a in who.team[key]:
+            works_of[a].append(key)
 
-    works_of = {a: sorted(k for k, ps in team.items() if a in ps) for a in on_map}
+    label = who.labels()
     members: dict[str, list[str]] = defaultdict(list)
-    for a in core:
-        members[label[a]].append(a)
-    gworks = {l: sorted({k for a in ms for k in works_of[a]}) for l, ms in members.items()}
-    gpapers = {l: sorted({p for a in ms for p in papers_of[a]}) for l, ms in members.items()}
-    order = sorted(members, key=lambda l: (-len(gworks[l]), -len(gpapers[l]), -len(members[l]), l))
-    gid = {l: i for i, l in enumerate(order)}
-    group_of = {a: gid[label[a]] for a in core}
-    for people in team.values():             # one-paper authors follow their work's core
-        votes = Counter(group_of[a] for a in people if a in group_of)
+    for a, name in label.items():
+        members[name].append(a)
+    works = {
+        g: sorted({k for a in ms for k in works_of[a]}) for g, ms in members.items()
+    }
+    papers = {
+        g: sorted({p for a in ms for p in papers_of[a]}) for g, ms in members.items()
+    }
+    order = sorted(
+        members, key=lambda g: (-len(works[g]), -len(papers[g]), -len(members[g]), g)
+    )
+    group_of = {a: order.index(name) for a, name in label.items()}
+    for people in who.team.values():  # one-paper authors follow their work's core
+        votes = Counter(group_of[a] for a in people if a in label)
         for a in people:
-            if a not in group_of and votes:
-                group_of[a] = min(g for g, v in votes.items() if v == max(votes.values()))
+            if votes and a not in group_of:
+                group_of[a] = min(votes, key=lambda g: (-votes[g], g))
 
-    def affil(a):
-        return [x for x in (profiles.get(a, {}).get("affiliations") or []) if x]
+    def affiliations(a: str) -> list[str]:
+        profile = profiles.get(a)
+        return [
+            x for x in (profile.get("affiliations") if profile else None) or [] if x
+        ]
 
-    def weight(a):                           # who names the group: most mapped works, then papers, then h
-        return (-len(works_of[a]), -len(papers_of[a]), -(profiles.get(a, {}).get("hIndex") or 0),
-                names.get(a, a))
+    def rank(a: str) -> tuple[int, int, int, str]:
+        """Who names the group: most mapped works, then papers, then h-index."""
+        profile = profiles.get(a)
+        h = (profile.get("hIndex") if profile else None) or 0
+        return (-len(works_of[a]), -len(papers_of[a]), -h, who.names.get(a, a))
 
-    groups = []
-    for l in order:
-        ms = sorted(members[l], key=weight)
-        aff = Counter(x for a in ms for x in affil(a))
-        threads = Counter(thread_of[k] for k in gworks[l])
-        other = sorted((p for p in gpapers[l] if p not in key_of),
-                       key=lambda p: (-(info.get(p, {}).get("cites") or 0), p))
-        groups.append({
-            "id": gid[l],
-            "label": names.get(ms[0], ms[0]) + (f" · {affil(ms[0])[0]}" if affil(ms[0]) else ""),
-            "members": ms,
-            "extended": sorted(a for a, g in group_of.items() if g == gid[l] and a not in core_set),
-            "works": gworks[l],
-            "threads": dict(threads.most_common()),
-            "thread": threads.most_common(1)[0][0] if threads else None,
-            "affiliations": [x for x, _ in aff.most_common(3)],
-            "other": {"count": len(other),
-                      "decisions": dict(Counter(info.get(p, {}).get("decision") or "untriaged"
-                                                for p in other).most_common()),
-                      "top": [info[p] for p in other[:5] if p in info]},
-        })
+    groups: list[Group] = []
+    for i, g in enumerate(order):
+        first, *_ = ranked = sorted(members[g], key=rank)
+        places = Counter(x for a in ranked for x in affiliations(a))
+        threads = Counter(thread_of[k] for k in works[g])
+        other = [unmapped[p] for p in papers[g] if p in unmapped]
+        other.sort(key=lambda p: -p["cites"])
+        decisions = Counter(p["decision"] or "untriaged" for p in other)
+        groups.append(
+            {
+                "id": i,
+                "label": " · ".join(
+                    [who.names.get(first, first), *affiliations(first)[:1]]
+                ),
+                "members": ranked,
+                "extended": sorted(
+                    a for a, at in group_of.items() if at == i and a not in label
+                ),
+                "works": works[g],
+                "threads": dict(threads.most_common()),
+                "thread": next((t for t, _ in threads.most_common(1)), None),
+                "affiliations": [x for x, _ in places.most_common(3)],
+                "other": {
+                    "count": len(other),
+                    "decisions": dict(decisions.most_common()),
+                    "top": other[:5],
+                },
+            }
+        )
 
-    def surname(n):
-        toks = re.findall(r"[a-z]+", (n or "").lower())
-        return toks[-1] if toks else ""
     same_name: dict[str, list[str]] = defaultdict(list)
-    for a in sorted(on_map):
-        same_name[" ".join(re.findall(r"[a-z]+", names.get(a, a).lower()))].append(a)
+    for a in sorted(works_of):
+        same_name[" ".join(_letters(who.names.get(a, a)))].append(a)
+    twins = {
+        a: [b for b in same if b != a] for same in same_name.values() for a in same
+    }
 
-    people = {}
-    for a in sorted(on_map):
-        prof = profiles.get(a, {})
-        flags = []
-        if a in core_set:
-            sets = split_works(a, papers_of[a], evidence)
-            if len(sets) > 1 and min(len(x) for x in sets) >= 2:
-                flags.append(f"{len(papers_of[a])} survey papers split into {len(sets)} co-author "
-                             f"sets of {'/'.join(str(len(x)) for x in sets)} that share no one else")
-        pc, h = prof.get("paperCount") or 0, prof.get("hIndex") or 0
-        if pc >= MERGE_MIN_PAPERS and pc > MERGE_RATIO * max(h, 1):
-            flags.append(f"S2 profile lists {pc} papers at h-index {h}")
-        if prof.get("name") and surname(prof["name"]) != surname(names.get(a)):
-            flags.append(f"S2 profile is named {prof['name']!r}, the byline {names.get(a)!r}")
-        twins = [b for b in same_name[" ".join(re.findall(r"[a-z]+", names.get(a, a).lower()))] if b != a]
-        split = [f"{b}" + (f" (group {group_of[b]})" if b in group_of else "") for b in twins]
-        people[a] = {"name": names.get(a, a), "works": works_of[a], "papers": len(papers_of[a]),
-                     "group": group_of.get(a), "core": a in core_set, "affiliations": affil(a),
-                     "hIndex": prof.get("hIndex"), "paperCount": prof.get("paperCount"),
-                     "url": prof.get("url") or ("" if a.startswith("name:")
-                                                else f"https://www.semanticscholar.org/author/{a}"),
-                     "merge": "; ".join(flags) or None,
-                     "split": (f"same name as S2 id {', '.join(split)}: one person split, or "
-                               f"two people") if split else None}
+    out: dict[str, Person] = {}
+    for a in sorted(works_of):
+        name = who.names.get(a, a)
+        profile = profiles.get(a)
+        flags: list[str] = []
+        if a in label:
+            sets = _coauthor_sets(a, [who.evidence[p] for p in papers_of[a]])
+            if len(sets) > 1 and min(sets) >= CORE_PAPERS:
+                sizes = "/".join(map(str, sets))
+                flag = (
+                    f"{len(papers_of[a])} survey papers split into {len(sets)} "
+                    f"co-author sets of {sizes} that share no one else"
+                )
+                flags.append(flag)
+        if profile:
+            count, h = profile.get("paperCount") or 0, profile.get("hIndex") or 0
+            if count >= MERGE_MIN_PAPERS and count > MERGE_RATIO * max(h, 1):
+                flags.append(f"S2 profile lists {count} papers at h-index {h}")
+            known_as = profile.get("name") or ""
+            if known_as and _letters(known_as)[-1:] != _letters(name)[-1:]:
+                flags.append(f"S2 profile is named {known_as!r}, the byline {name!r}")
+        split = ", ".join(
+            b + (f" (group {group_of[b]})" if b in group_of else "") for b in twins[a]
+        )
+        page = (
+            ""
+            if a.startswith("name:")
+            else f"https://www.semanticscholar.org/author/{a}"
+        )
+        out[a] = {
+            "name": name,
+            "works": works_of[a],
+            "papers": len(papers_of[a]),
+            "group": group_of.get(a),
+            "core": a in label,
+            "affiliations": affiliations(a),
+            "hIndex": profile.get("hIndex") if profile else None,
+            "paperCount": profile.get("paperCount") if profile else None,
+            "url": (profile.get("url") if profile else None) or page,
+            "merge": "; ".join(flags) or None,
+            "split": f"same name as S2 id {split}: one person split, or two people"
+            if split
+            else None,
+        }
+    return groups, out
+
+
+# -- reading the evidence --------------------------------------------------------
+def _person_id(a: S2Author) -> str:
+    """S2 authorId, or a name key for authors S2 left unresolved."""
+    return a.get("authorId") or "name:" + "".join(_letters(a.get("name") or ""))
+
+
+class _Note(TypedDict):
+    key: str
+    fm: dict[str, str]
+
+
+class _Node(TypedDict):
+    title: str | None
+    year: int | None
+    decision: str | None
+    citationCount: int | None
+
+
+def _bylines(
+    node_of: Mapping[str, str], records: Iterable[S2Paper]
+) -> dict[str, list[S2Author]]:
+    """The authors, with their S2 ids, of the survey's papers among `records`.
+    `node_of` gives the node of every id a paper is known by."""
+    out: dict[str, list[S2Author]] = {}
+    for record in records:
+        node, authors = node_of.get(record["paperId"]), record.get("authors")
+        if node and authors:
+            _ = out.setdefault(node, authors)
+    return out
+
+
+def find_groups(d: Path, client: S2 | None, scope: str, today: str) -> Groups | None:
+    """The groups behind the mapped works, or None when no work is mapped. Without
+    a client, only what the cache holds is used. `scope`: "store" or "mapped", the
+    papers that are evidence."""
+    meta, papers = store.load_meta(d), store.load_papers(d)
+    alias = atlas.alias_map(papers)
+    key_of: dict[str, str] = {}
+    thread_of: dict[str, str] = {}
+    for n, pid in atlas.mapped_notes(d, meta.get("threads") or {}, papers):
+        if pid:
+            note = cast("_Note", cast("object", n))
+            key_of[pid] = note["key"]
+            thread_of[note["key"]] = note["fm"]["thread"]
+    if not key_of:
+        return None
+    bylines = _bylines(alias, cached_papers(store.cache_dir(d)))
+    missing = [pid for pid in key_of if pid not in bylines]
+    if client and missing:
+        bylines |= _bylines(alias, client.batch(missing, fields="paperId,authors"))
+
+    names: dict[str, str] = {}
+    evidence: dict[str, list[str]] = {}
+    for pid, authors in bylines.items():
+        if scope == "store" or pid in key_of:
+            for a in authors:
+                _ = names.setdefault(_person_id(a), a.get("name") or _person_id(a))
+            evidence[pid] = list(dict.fromkeys(map(_person_id, authors)))
+    team = {key: evidence.get(pid, []) for pid, key in key_of.items()}
+    who = CoAuthors(team, evidence, names)
+    known = [a for a in who.core() if not a.startswith("name:")]
+    profiles = client.author_batch(known) if client and known else []
+    groups, people = build(
+        who,
+        {a: profile for profile in profiles if (a := profile.get("authorId"))},
+        thread_of,
+        {
+            pid: {
+                "title": r.get("title") or "",
+                "year": r.get("year"),
+                "decision": r.get("decision"),
+                "cites": r.get("citationCount") or 0,
+            }
+            for pid, r in cast("dict[str, _Node]", papers).items()
+            if pid in evidence and pid not in key_of
+        },
+    )
     grouped = {k for g in groups for k in g["works"]}
-    return {"built": today, "groups": groups, "people": people,
-            "team": team, "ungrouped": sorted(set(team) - grouped)}
+    return {
+        "built": today,
+        "groups": groups,
+        "people": people,
+        "team": team,
+        "ungrouped": sorted(set(team) - grouped),
+        "evidence": {"scope": scope, "papers": len(evidence)},
+    }
+
+
+def _list_groups(data: Groups) -> None:
+    people = data["people"]
+    for g in data["groups"]:
+        first = [people[a] for a in g["members"][:6]]
+        names = ", ".join(p["name"] + ("⚠" if p["merge"] else "") for p in first)
+        say(
+            f"  [{g['id']:>2}] {len(g['works']):>2} works",
+            f"+{g['other']['count']:>3} other  {g['thread']}  {g['label']}: {names}"
+            + (" …" if len(g["members"]) > len(first) else ""),
+        )
+    for p in people.values():
+        if p["merge"]:
+            say(f"  ⚠ {p['name']}: {p['merge']}")
+    for p in people.values():
+        if p["split"] and p["core"]:
+            say(f"  ⇄ {p['name']}: {p['split']}")
+
+
+class _Args(Protocol):
+    dir: str
+    offline: bool
+    print: bool
+    evidence: str
 
 
 def main(argv: list[str], world: World) -> int:
-    ap = argparse.ArgumentParser(description="co-author research groups of the mapped works")
-    ap.add_argument("dir")
-    ap.add_argument("--offline", action="store_true",
-                    help="use the S2 cache only (no affiliations; uncached works get no authors)")
-    ap.add_argument("--print", action="store_true", help="list the groups after writing")
-    ap.add_argument("--evidence", choices=["store", "mapped"], default="store",
-                    help="papers whose co-authorship forms groups: the whole store (default) "
-                         "or the mapped works only")
-    args = ap.parse_args(argv)
+    ap = argparse.ArgumentParser(
+        description="co-author research groups of the mapped works"
+    )
+    _ = ap.add_argument("dir")
+    _ = ap.add_argument(
+        "--offline",
+        action="store_true",
+        help="use the S2 cache only (no affiliations; uncached works get no authors)",
+    )
+    _ = ap.add_argument(
+        "--print", action="store_true", help="list the groups after writing"
+    )
+    _ = ap.add_argument(
+        "--evidence",
+        choices=["store", "mapped"],
+        default="store",
+        help=(
+            "papers whose co-authorship forms groups: the whole store (default) "
+            "or the mapped works only"
+        ),
+    )
+    args = cast("_Args", cast("object", ap.parse_args(argv)))
     d = Path(args.dir)
     if not store.papers_path(d).is_file():
-        print(f"{d} is not initialised", file=sys.stderr)
+        warn(f"{d} is not initialised")
         return 1
-    meta, papers = store.load_meta(d), store.load_papers(d)
-    alias = atlas.alias_map(papers)
-    key_of, thread_of = {}, {}
-    for n, pid in atlas.mapped_notes(d, meta.get("threads") or {}, papers):
-        if pid:
-            key_of[pid] = n["key"]
-            thread_of[n["key"]] = n["fm"]["thread"]
-    if not key_of:
-        print("no mapped works: notes need a `thread:` from meta.json threads", file=sys.stderr)
-        return 1
-    have = cached_authors(d, alias)
-    missing = [pid for pid in key_of if pid not in have]
-    client = None if args.offline else s2mod.S2(world, store.cache_dir(d))
-    if missing and client:
-        for p in client.batch(missing, fields="paperId,authors"):
-            if alias.get(p.get("paperId")) and p.get("authors"):
-                have[alias[p["paperId"]]] = p["authors"]
-    names: dict[str, str] = {}
-    evidence = {}
-    for pid, au in have.items():
-        if args.evidence == "store" or pid in key_of:
-            people = []
-            for a in au:
-                i = _person_id(a)
-                names.setdefault(i, a.get("name") or i)
-                if i not in people:
-                    people.append(i)
-            evidence[pid] = people
-    team = {key: evidence.get(pid, []) for pid, key in key_of.items()}
-    no_authors = sorted(k for k, ps in team.items() if not ps)
-    info = {pid: {"title": r.get("title"), "year": r.get("year"), "decision": r.get("decision"),
-                  "cites": r.get("citationCount") or 0} for pid, r in papers.items() if pid in evidence}
-    counts = Counter(a for ps in evidence.values() for a in ps)
-    core_ids = sorted({a for ps in team.values() for a in ps
-                       if counts[a] >= 2 and not a.startswith("name:")})
-    profiles = {}
-    if client and core_ids:
-        profiles = {a["authorId"]: a for a in client.author_batch(core_ids) if a.get("authorId")}
+    client = None if args.offline else S2(world, store.cache_dir(d))
     today = time.strftime("%Y-%m-%d", time.localtime(world.now()))
-    data = build(team, evidence, names, profiles, thread_of, key_of, info, today)
-    data["evidence"] = {"scope": args.evidence, "papers": len(evidence)}
-    authors_path(d).write_text(json.dumps(data, indent=1, ensure_ascii=False))
-    flagged = [p for p in data["people"].values() if p["merge"]]
-    print(f"wrote {authors_path(d)}: {len(team)} works, {len(data['people'])} authors, "
-          f"{len(data['groups'])} groups from {len(evidence)} evidence papers, "
-          f"{len(data['ungrouped'])} works with no repeat author, {len(flagged)} suspected merge(s)"
-          + (f"; {len(no_authors)} work(s) without author data" if no_authors else "")
-          + ("" if profiles or not core_ids else "; no affiliations (offline)"))
+    data = find_groups(d, client, args.evidence, today)
+    if not data:
+        warn("no mapped works: notes need a `thread:` from meta.json threads")
+        return 1
+    text = json.dumps(data, indent=1, ensure_ascii=False)
+    _ = authors_path(d).write_text(text, encoding="utf-8")
+    people = data["people"].values()
+    flagged = sum(bool(p["merge"]) for p in people)
+    anonymous = sum(not authors for authors in data["team"].values())
+    say(
+        f"wrote {authors_path(d)}: {len(data['team'])} works,",
+        f"{len(people)} authors, {len(data['groups'])} groups from",
+        f"{data['evidence']['papers']} evidence papers,",
+        f"{len(data['ungrouped'])} works with no repeat author,",
+        f"{flagged} suspected merge(s)"
+        + (f"; {anonymous} work(s) without author data" if anonymous else "")
+        + ("; no affiliations (offline)" if args.offline else ""),
+    )
     if args.print:
-        for g in data["groups"]:
-            ppl = ", ".join(data["people"][a]["name"] + ("⚠" if data["people"][a]["merge"] else "")
-                            for a in g["members"][:6])
-            print(f"  [{g['id']:>2}] {len(g['works']):>2} works +{g['other']['count']:>3} other  "
-                  f"{g['thread']}  {g['label']}: {ppl}"
-                  + (" …" if len(g["members"]) > 6 else ""))
-        for p in flagged:
-            print(f"  ⚠ {p['name']}: {p['merge']}")
-        for p in data["people"].values():
-            if p["split"] and p["core"]:
-                print(f"  ⇄ {p['name']}: {p['split']}")
+        _list_groups(data)
     return 0
 
 

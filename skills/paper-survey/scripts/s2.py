@@ -394,6 +394,28 @@ class S2:
         return self._linked(f"/paper/{pid}/citations", "citingPaper", limit)
 
 
+def cached_papers(cache_dir: Path) -> Iterator[S2Paper]:
+    """Every paper record in the answers cached there, whatever request brought it.
+    The same paper may come up more than once, with different fields."""
+    for path in sorted(cache_dir.glob("*.json")):
+        try:
+            answer = cast("object", json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+        rows = [answer]
+        if isinstance(answer, list):
+            rows = cast("list[object]", answer)
+        elif isinstance(answer, dict) and "paperId" not in answer:
+            page = cast("dict[str, object]", answer)
+            rows = cast("list[object]", page.get("data") or [])
+        links = [cast("dict[str, S2Paper]", r) for r in rows if isinstance(r, dict)]
+        for link in links:
+            itself = cast("S2Paper", cast("object", link))
+            for record in (itself, link.get("citedPaper"), link.get("citingPaper")):
+                if record and record.get("paperId"):
+                    yield record
+
+
 # -- CLI -------------------------------------------------------------------
 def check(world: World) -> int:
     """Say whether S2 accepts the key, and if not, why."""
