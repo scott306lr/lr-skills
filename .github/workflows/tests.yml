@@ -19,4 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv run --locked --python ${{ matrix.python }} pytest -q
+      # Without what `evals` needs, so that the skill cannot come to need it.
+      - run: uv run --locked --no-group evals --python ${{ matrix.python }} pytest -q tests
+
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --locked pytest -q evals
