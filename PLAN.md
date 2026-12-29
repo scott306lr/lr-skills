@@ -33,14 +33,7 @@ What results rely on:
   my-claude-setup is private. The README's install commands already name that repo.
 
 # Next
-- Land one injected `World` for network and clock (branch `network-world-2`, being
-  corrected after review).
-- One deep `Survey` class owns the folder: loading, saving, ids, duplicates and
-  config. No other module knows file names or JSON layout. A draft is the last
-  commit of branch `survey-store`. It also has to end these data losses: a U+2028 or
-  U+0085 in an abstract makes the store unreadable, and triage done while a trace or
-  seed runs is overwritten (waiting for `World`).
 - Replace the nine scripts' own command lines with `survey.py`, and rewrite
-  `SKILL.md` around the new commands (waiting for `Survey`).
+  `SKILL.md` around the new commands.
 - Trial as a stranger: install into an empty config, small real survey, a picture of
-  the map in the README, fix what hurts (waiting for all above).
+  the map in the README, fix what hurts (waiting for `survey.py`).
