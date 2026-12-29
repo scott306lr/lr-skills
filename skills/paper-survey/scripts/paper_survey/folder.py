@@ -30,6 +30,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from paper_survey.stopping import enough
+from paper_survey.titles import normal_title
 from paper_survey.words import likeness
 from paper_survey.world import next_step
 
@@ -609,17 +610,6 @@ def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
 
 
 # -- which papers are one work -----------------------------------------------
-def normal_title(title: str) -> str:
-    """Lower-case alphanumerics only, so case and punctuation make no difference."""
-    return re.sub(r"[^a-z0-9]+", "", title.lower())
-
-
-def title_similarity(a: str, b: str) -> float:
-    """1.0 when two titles are the same up to case and punctuation, 0.0 when they
-    share nothing."""
-    return difflib.SequenceMatcher(None, normal_title(a), normal_title(b)).ratio()
-
-
 # Enough of an S2 id, 40 hexadecimal digits, to tell the papers of most surveys apart.
 _SHORT = 8
 # Titles shorter than this ("Mixture-of-Experts") match by accident.

@@ -26,9 +26,9 @@ from paper_survey.folder import (
     TO_TRACE,
     Answer,
     Survey,
-    normal_title,
 )
 from paper_survey.stopping import enough
+from paper_survey.titles import normal_title
 from paper_survey.world import World
 
 from evals import ROOT
