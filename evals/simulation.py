@@ -97,7 +97,7 @@ class Run(TypedDict):
     found_at: list[int]
 
 
-def _lots(purpose: str, review: Review, start: int) -> Lots:
+def lots_for(purpose: str, review: Review, start: int) -> Lots:
     """Lots that are the same on every machine and in every run. Each purpose has its
     own, or the papers known would say something about the order of the others."""
     seed = f"{purpose} {review.name} {start} "
@@ -122,7 +122,7 @@ def _known(review: Review, start: int) -> dict[str, bool]:
     if not count:
         msg = f"{review.name}: needs two included papers and one that is not"
         raise ValueError(msg)
-    lots = _lots("known", review, start)
+    lots = lots_for("known", review, start)
     return {
         pid: group is review.included
         for group in (review.included, others)
@@ -137,7 +137,7 @@ def screen(review: Review, make: MakeOrder, start: int) -> Run:
     to_find = len(review.included - answers.keys())
     run: Run = {"unread": len(unread), "found_at": []}
     batch = -(-len(unread) // BATCHES)
-    lots = _lots("ties", review, start)
+    lots = lots_for("ties", review, start)
     with TemporaryDirectory(prefix="paper-survey-evals-") as folder:
         order = make(_by_lot(review.corpus, lots), lots, folder)
         # What comes after the last included paper changes no measure.

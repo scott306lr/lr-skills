@@ -12,7 +12,7 @@ import io
 import shutil
 import subprocess
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
@@ -26,7 +26,7 @@ from evals import ROOT
 from evals.simulation import Corpus, Paper, Review
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from paper_survey.s2 import S2Paper
 
@@ -160,13 +160,20 @@ def _sent(pid: str, p: Paper) -> S2Paper:
     return cast("S2Paper", cast("object", said))
 
 
-def read_survey(folder: Path) -> Review:
-    """The papers of a survey folder that someone judged, as a review to screen again.
-    The folder is only read: opening one leaves a lock in it, so a copy is opened."""
+@contextmanager
+def _opened(folder: Path) -> Generator[Survey]:
+    """A survey that is only read: opening one leaves a lock in it, so this opens a
+    copy."""
     with TemporaryDirectory(prefix="paper-survey-evals-") as copy:
         skip = shutil.ignore_patterns(".cache", "notes", "*.html")
         _ = shutil.copytree(folder, copy, ignore=skip, dirs_exist_ok=True)
-        survey = Survey.open(Path(copy), _world())
+        yield Survey.open(Path(copy), _world())
+
+
+def read_survey(folder: Path) -> Review:
+    """The papers of a survey folder that someone judged, as a review to screen
+    again."""
+    with _opened(folder) as survey:
         judged = {
             p.id
             for p in survey.papers.values()

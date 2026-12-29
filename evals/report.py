@@ -73,7 +73,8 @@ def _groups(reviews: Sequence[Screened]) -> list[tuple[str, list[Screened]]]:
     return [*groups, ("field Computer Science", computing)]
 
 
-def _table(title: str, head: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+def table(title: str, head: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    """Rows of cells under a title, in Markdown."""
     lines = [head, ["---", *("---:" for _ in head[1:])], *rows]
     return "\n".join([f"{title}\n", *(f"| {' | '.join(line)} |" for line in lines)])
 
@@ -131,7 +132,7 @@ def _stopping(reviews: Sequence[Screened], order: str) -> str:
         cells = [_middle(read), _middle(found), f"{tenth:.1f}", f"{min(found):.1f}"]
         rows.append([name, *cells])
     head = ["stop after", "read", "found", "a tenth find less than", "the worst finds"]
-    return _table(f"{order}, when it stops early, {_INTERVAL}:", head, rows)
+    return table(f"{order}, when it stops early, {_INTERVAL}:", head, rows)
 
 
 def report(results: Results, ours: str) -> str:
@@ -153,7 +154,7 @@ def report(results: Results, ours: str) -> str:
     )
     parts = [
         f"{about} of {papers} papers, {included} of them included. {protocol}.",
-        _table(
+        table(
             f"In % of the papers to read, {_INTERVAL}:",
             ["order", *names],
             [[o, *(_middle(of(reviews, o, m)) for m in MEASURES)] for o in orders],
@@ -162,12 +163,10 @@ def report(results: Results, ours: str) -> str:
     if len(reviews) > 1:
         spread = [[o, *(_spread(of(reviews, o, m)) for m in MEASURES)] for o in orders]
         parts.append(
-            _table(
-                "What the middle half of the reviews has:", ["order", *names], spread
-            )
+            table("What the middle half of the reviews has:", ["order", *names], spread)
         )
         parts += [
-            _table(
+            table(
                 f"{measure.name}, {_INTERVAL}:",
                 ["reviews", "n", *orders],
                 [
@@ -185,7 +184,7 @@ def report(results: Results, ours: str) -> str:
             parts.append(_stopping(reviews, ours))
     if others := [o for o in orders if o != ours and ours in orders]:
         parts.append(
-            _table(
+            table(
                 f"{ours} less another order, {_CHANGE}, in reviews:",
                 [f"{ours} less", *names],
                 [
@@ -229,13 +228,13 @@ def compare(old: Results, new: Results, order: str) -> str:
     head = ["n", old["program"], new["program"], "change"]
     return "\n\n".join(
         [
-            _table(
+            table(
                 f"{order} on {new['data']}, {_CHANGE}, in reviews:",
                 ["measure", *head],
                 [row(m.name, new["reviews"], m) for m in MEASURES],
             ),
             *(
-                _table(
+                table(
                     f"{measure.name}:",
                     ["reviews", *head],
                     [
