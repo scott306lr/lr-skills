@@ -9,9 +9,9 @@ that candidates can be ranked by how many papers in the survey they are tied to.
 S2 often has no references yet for a fresh arXiv preprint (referenceCount 0).
 For such a source, backward tracing falls back to the bibliography of its
 arXiv HTML page (cached in the folder): arXiv ids found there resolve through
-/paper/batch, a title that a paper of the survey has is that paper, and the
-other entries resolve through a title match that must be >= 0.9 similar. The
-summary counts the sources that had no references either way.
+/paper/batch, a title that a paper of the survey has is that paper, and S2 is
+asked for the other titles. The summary counts the sources that had no references
+either way.
 
 A source that arXiv did not answer for is marked as traced too, so that the survey
 can converge on a machine that arXiv never answers; the summary ends with the
@@ -39,7 +39,7 @@ from paper_survey.folder import (
 )
 from paper_survey.s2 import NOT_FOUND, S2, Links, S2Error, S2Paper
 from paper_survey.status import say_search
-from paper_survey.titles import normal_title, title_similarity
+from paper_survey.titles import normal_title
 from paper_survey.world import NO_ANSWER, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
@@ -58,10 +58,9 @@ _ARXIV_ID = re.compile(
 )
 # arXiv asks automated clients for at most one request per 3 s.
 _ARXIV_PAUSE = 3
-# A title match is S2's guess: it counts from this similarity, and is not asked for
-# at all when the title is too short to tell papers apart.
-_SAME_TITLE = 0.9
-_TELLING_TITLE = 16
+# An entry of a bibliography is worth a request to S2 when its title has so many letters
+# and digits.
+_WORTH_ASKING = 16
 _TITLES_SHOWN = 5
 
 
@@ -125,13 +124,12 @@ def _listed(client: S2, survey: Survey, page: str) -> tuple[list[S2Paper], list[
     held: list[str] = []
     for b in bibliography:
         title = normal_title(b.title)
-        if b.arxiv or len(title) < _TELLING_TITLE:
+        if b.arxiv or len(title) < _WORTH_ASKING:
             continue
         if title in by_title:
             held.append(by_title[title])
             continue
-        p = client.match(b.title)
-        if p and title_similarity(p.get("title") or "", b.title) >= _SAME_TITLE:
+        if p := client.match(b.title):
             found.append(p)
     return list({p["paperId"]: p for p in found}.values()), held
 

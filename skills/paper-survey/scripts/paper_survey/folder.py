@@ -30,7 +30,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from paper_survey.stopping import enough
-from paper_survey.titles import normal_title
+from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
 from paper_survey.world import next_step
 
@@ -612,8 +612,6 @@ def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
 # -- which papers are one work -----------------------------------------------
 # Enough of an S2 id, 40 hexadecimal digits, to tell the papers of most surveys apart.
 _SHORT = 8
-# Titles shorter than this ("Mixture-of-Experts") match by accident.
-_TELLING_TITLE = 24
 
 
 def _identity(p: Paper) -> list[str]:
@@ -625,7 +623,7 @@ def _identity(p: Paper) -> list[str]:
     if p.doi:
         keys.append("doi:" + p.doi.lower())
     title = normal_title(p.title)
-    if len(title) >= _TELLING_TITLE:
+    if len(title) >= TELLING_TITLE:
         keys.append(f"title:{title}:{p.year}")
     return keys
 
@@ -1418,10 +1416,10 @@ class Survey:
         titles = {
             pid: title
             for pid, p in self._papers.items()
-            if len(title := normal_title(p.title)) >= _TELLING_TITLE
+            if len(title := normal_title(p.title)) >= TELLING_TITLE
         }
         words: dict[str, set[str]] = {
-            pid: set(re.findall(r"[a-z0-9]+", self._papers[pid].title.lower()))
+            pid: set(re.findall(r"[^\W_]+", self._papers[pid].title.lower()))
             for pid in titles
         }
         having: dict[str, list[str]] = {}

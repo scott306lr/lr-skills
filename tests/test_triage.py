@@ -1017,6 +1017,12 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     assert sum("ee" in pair for pair in pairs) == 3
 
 
+def test_near_titles_are_reported_in_any_script(folder: Folder) -> None:
+    title = "Спекулятивное декодирование {} больших языковых моделей"
+    folder.enter(record("aa", title.format("для")), record("bb", title.format("при")))
+    assert "# 1 group(s) that may be one work" in folder.run("dupes").out
+
+
 def test_a_retitled_work_is_known_by_its_name_and_first_author(folder: Folder) -> None:
     def named(pid: str, title: str, year: int, author: str = "Zi-Kun Li") -> Record:
         return {**record(pid, title, year), "authors": [{"name": author}]}

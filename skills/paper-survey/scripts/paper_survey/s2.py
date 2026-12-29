@@ -43,6 +43,7 @@ from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from urllib.error import HTTPError
 
+from paper_survey.titles import same_title
 from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
 if TYPE_CHECKING:
@@ -566,9 +567,9 @@ class S2:
         return cast("list[S2Profile]", list(filter(None, profiles)))
 
     def match(self, title: str) -> S2Paper | None:
-        """S2's single best title match, or None (S2 answers 404 for no match, and
-        400 for a title it cannot search). Callers should still compare titles: the
-        match is S2's guess."""
+        """The paper with this title, or None. S2 answers with its best guess, which
+        may have another title, or with 404 for no match and 400 for a title it cannot
+        search."""
         request = _Request(
             "/paper/search/match", {"query": title, "fields": PAPER_FIELDS}
         )
@@ -578,8 +579,10 @@ class S2:
             if e.code in (MALFORMED, NOT_FOUND):
                 return None
             raise
-        data = page.get("data") or []
-        return data[0] if data and data[0].get("paperId") else None
+        for guess in page.get("data") or []:
+            if guess.get("paperId") and same_title(guess.get("title") or "", title):
+                return guess
+        return None
 
     def links(
         self, asked: Sequence[Links], limit: int

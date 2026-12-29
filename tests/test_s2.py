@@ -42,6 +42,29 @@ def test_ids_are_put_as_s2_wants_them(given: str, ref: str) -> None:
     assert paper_ref(given) == ref
 
 
+@pytest.mark.parametrize(
+    ("title", "guess", "is_it"),
+    [
+        ("Routing at scale: a study", "Routing at Scale - A Study", True),
+        ("Routing at scale: a study", "Routing in networks", False),
+        ("Routing Experts at Scale: A Study", "Routing Expert at Scale: A Study", True),
+        ("DeepSeek-V2 Technical Report", "DeepSeek-V3 Technical Report", False),
+        ("基于BERT的文本分类", "基于BERT的文本聚类", False),
+        ("基于BERT的文本分类", "基于BERT的情感分析", False),
+        ("基于BERT的文本分类", "基于 BERT 的文本分类", True),
+        ("भाषा की पहचान", "भाषा का पहचान", False),
+        ("Poincaré maps", "Poincare\u0301 maps", True),
+    ],
+)
+def test_a_title_brings_the_paper_that_has_it(
+    outside: Outside, tmp_path: Path, title: str, guess: str, *, is_it: bool
+) -> None:
+    there = record("m1", guess)
+    outside.titles[title] = there
+    found = S2(outside.world(), tmp_path).match(title)
+    assert found == (there if is_it else None)
+
+
 def test_a_retry_waits_as_long_as_the_server_asks_else_backs_off() -> None:
     now = 1_800_000_000.0
     soon = email.utils.formatdate(now + 30, usegmt=True)

@@ -28,7 +28,7 @@ from paper_survey.folder import (
     Survey,
 )
 from paper_survey.stopping import enough
-from paper_survey.titles import normal_title
+from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.world import World
 
 from evals import ROOT
@@ -50,11 +50,6 @@ STOP_RULE = enough
 # The best grade, the one from which the citations of a paper are followed, and the one
 # from which it is in the survey.
 BEST, FOLLOWED, KEPT = GRADES[-1], TO_TRACE, IN_SURVEY
-# To the program two titles that are the same are one work when they are at least so
-# long, in letters and digits, and of one year. Shorter ones, such as "Editorial", may
-# be the same by accident. The year is left out here, as a preprint and what came of it,
-# or two sources, often differ in it.
-_TELLING_TITLE = 24
 
 
 def version() -> str:
@@ -183,7 +178,9 @@ def _sent(pid: str, p: Paper) -> S2Paper:
 def telling_title(title: str) -> str:
     """The same for titles that name one work, and "" for one too short to tell."""
     plain = normal_title(title)
-    return plain if len(plain) >= _TELLING_TITLE else ""
+    # The program also asks for one year. That is left out here, as a preprint and what
+    # came of it, or two sources, often differ in it.
+    return plain if len(plain) >= TELLING_TITLE else ""
 
 
 def grade_rules() -> str:
