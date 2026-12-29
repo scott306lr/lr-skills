@@ -504,7 +504,7 @@ class Folder:
     def page(self) -> Page:
         """What the atlas shows."""
         data = data_block((self.dir / "atlas.html").read_text(encoding="utf-8"))
-        return cast("Page", json.loads(data.replace("<\\/", "</")))
+        return cast("Page", json.loads(data))
 
     def files(self) -> dict[str, str]:
         """The text of every file a command may change."""

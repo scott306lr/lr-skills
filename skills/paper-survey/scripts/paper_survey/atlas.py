@@ -491,7 +491,7 @@ def _page_data(page: Path) -> dict[str, object]:
     try:
         text = page.read_text(encoding="utf-8")
         data = text.split(_DATA[0], 1)[1].split(_DATA[1], 1)[0]
-        return cast("dict[str, object]", json.loads(data.replace("<\\/", "</")))
+        return cast("dict[str, object]", json.loads(data))
     except OSError as e:
         msg = f"cannot read {page}: {e.strerror}"
         raise SurveyError(msg) from e
@@ -554,7 +554,8 @@ def render(data: Mapping[str, object]) -> str:
         return "".join((ASSETS / name).read_text(encoding="utf-8") for name in names)
 
     js = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    js = js.replace("</", "<\\/")  # a '</script>' inside a field would end the block
+    # In a text '</script>' would end the block, and '<!--<script>' keep it open.
+    js = js.replace("<", "\\u003c")
     return (
         joined(["page.html"])
         .replace("/*ATLAS_CSS*/\n", joined(STYLES))

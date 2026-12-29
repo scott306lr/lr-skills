@@ -858,11 +858,12 @@ def test_without_a_word_from_the_web_the_page_has_none(
 
 
 # -- the page itself -----------------------------------------------------------------
-def test_a_title_cannot_end_the_script_of_the_page(two: Map) -> None:
-    _ = two.build()
+def test_no_text_can_end_the_script_of_the_page_or_keep_it_open(two: Map) -> None:
+    _ = two.build(lede="<!-- <script>")
     page = two.page()
-    assert "</script" not in data_block(page)  # though the title of k2 holds one
-    assert "routing<\\/script>" in data_block(page)
+    assert "<" not in data_block(page)  # though the title of k2 has "</script>"
+    assert two.works()[two.k2]["title"].endswith("routing</script>")
+    assert two.data()["lede"] == "<!-- <script>"
     assert "/*ATLAS_" not in page  # every placeholder is filled
 
 
