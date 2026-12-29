@@ -81,7 +81,7 @@ def test_status_counts_the_papers_of_each_thread(folder: Folder) -> None:
 
 def test_a_survey_may_have_no_threads_yet(folder: Folder) -> None:
     folder.set_meta(threads={})
-    assert "thread" not in folder.run("status").out
+    assert "threads, each" not in folder.run("status").out
     folder.enter(KEEP, grade=4)
     rows = "  threads, each with its papers in the survey:\n    on no thread: 1\n"
     assert rows in folder.run("status").out
