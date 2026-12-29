@@ -168,6 +168,14 @@ class Connection:
 
 
 @dataclass(frozen=True)
+class Entry:
+    """A paper in a list, with what its place there goes by."""
+
+    paper: Paper
+    tie: Connection
+
+
+@dataclass(frozen=True)
 class SetAside:
     """A rule that gave the lowest grade to papers nobody had judged, as it is on
     record."""

@@ -10,8 +10,8 @@ from paper_survey.folder import (
     DEEP_READ,
     GRADES,
     IN_SURVEY,
-    Connection,
     Duplicates,
+    Entry,
     Order,
     Paper,
     Survey,
@@ -22,7 +22,7 @@ from paper_survey.status import by_grade, say_search
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 # -- listing papers ------------------------------------------------------------------
 View = Literal["frontier", "survey", "left-out", "hubs"]
@@ -57,8 +57,24 @@ class Filter:
     to_read: bool = False
     top: int | None = None
 
+    def takes(self, entry: Entry) -> bool:
+        """Whether to list this paper, but for `top`."""
+        p = entry.paper
+        return (
+            entry.tie.conn >= self.min_conn
+            and (p.grade or 0) >= self.min_grade
+            and not (self.to_read and p.reading_pass >= DEEP_READ)
+            and (not self.title or p.title_has(self.title))
+            and not p.title_has(self.not_title)
+        )
 
-def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
+
+def _entries(survey: Survey, papers: Iterable[Paper]) -> list[Entry]:
+    ties = survey.connections()
+    return [Entry(p, ties[p.id]) for p in papers]
+
+
+def _ranked(survey: Survey, view: View, order: Order) -> list[Entry]:
     """All papers of a view. The hubs have an order of their own, as they are there to
     find what the survey builds on and leaves out, which a low grade would hide."""
     match view:
@@ -69,12 +85,12 @@ def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
         case "left-out":
             papers = survey.left_out
         case "hubs":
-            ties = survey.connections()
-            cited = [p for p in survey.papers.values() if ties[p.id].citing]
+            cited = _entries(survey, survey.papers.values())
             return sorted(
-                cited, key=lambda p: (-ties[p.id].citing, -ties[p.id].weight, p.id)
+                (e for e in cited if e.tie.citing),
+                key=lambda e: (-e.tie.citing, -e.tie.weight, e.paper.id),
             )
-    return survey.by_importance(papers, order)
+    return _entries(survey, survey.by_importance(papers, order))
 
 
 def _state(p: Paper) -> str:
@@ -106,7 +122,8 @@ def _legend(columns: Sequence[str]) -> str:
     return f"{'|'.join(columns)}   ({told})"
 
 
-def _row(survey: Survey, p: Paper, tie: Connection, columns: Sequence[str]) -> str:
+def _row(survey: Survey, entry: Entry, columns: Sequence[str]) -> str:
+    p, tie = entry.paper, entry.tie
     cells = {
         "id": survey.short_id(p),
         "conn": str(tie.conn),
@@ -120,8 +137,9 @@ def _row(survey: Survey, p: Paper, tie: Connection, columns: Sequence[str]) -> s
     return "|".join(cells[column] for column in columns)
 
 
-def _block(survey: Survey, p: Paper, rank: int, tie: Connection) -> str:
+def _block(survey: Survey, entry: Entry, rank: int) -> str:
     """A paper with its abstract."""
+    p, tie = entry.paper, entry.tie
     authors = p.authors[0].split()[-1] if p.authors and p.authors[0] else "?"
     authors += " et al." if len(p.authors) > 1 else ""
     link = p.url
@@ -143,28 +161,18 @@ def _block(survey: Survey, p: Paper, rank: int, tie: Connection) -> str:
 
 def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) -> int:
     """List the papers of a view: a line for each, or with `full` a paragraph."""
-    ties = survey.connections()
-    papers = [
-        p
-        for p in _ranked(survey, view, order)
-        if ties[p.id].conn >= only.min_conn
-        and (p.grade or 0) >= only.min_grade
-        and not (only.to_read and p.reading_pass >= DEEP_READ)
-        and (not only.title or p.title_has(only.title))
-        and not p.title_has(only.not_title)
-    ]
-    shown = papers[: only.top]
+    entries = [e for e in _ranked(survey, view, order) if only.takes(e)]
+    shown = entries[: only.top]
     for name, text in survey.config.aims:
         say(f"# {name}: {text}")
     goes_by = _GOES_BY["foundations" if view == "hubs" else order]
     by = f"grade, then {goes_by}" if view in ("survey", "left-out") else goes_by
-    say(f"# {view} ({len(papers)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
+    say(f"# {view} ({len(entries)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
     columns = _columns(goes_by)
     if shown and not full:
         say(f"# {_legend(columns)}")
-    for rank, p in enumerate(shown, 1):
-        tie = ties[p.id]
-        say(_block(survey, p, rank, tie) if full else _row(survey, p, tie, columns))
+    for rank, entry in enumerate(shown, 1):
+        say(_block(survey, entry, rank) if full else _row(survey, entry, columns))
     if not shown:
         return 0
     if view == "survey":
@@ -264,7 +272,7 @@ def dupes(survey: Survey) -> int:
     def report(same: Duplicates) -> list[str]:
         say(f"{same.reason}:")
         for p in same.papers:
-            say(f"  {_row(survey, p, ties[p.id], _columns())}")
+            say(f"  {_row(survey, Entry(p, ties[p.id]), _columns())}")
         return [survey.short_id(p) for p in same.papers]
 
     certain = survey.duplicates()
