@@ -97,10 +97,11 @@ summary is in: its new candidates are the next step 2.
 
 **4. Loop until saturation.** Repeat 2 and 3. `store.py stats DIR` reports
 SATURATED once `--k` consecutive traced rounds (default 2) add zero new keeps;
-a run that traced no source is not a round. When it reports *stalled* (an
-empty round left no untraced keeps), test it with one forced round
-(`trace.py --force --from` the latest keeps) or state the streak reached in
-the footer instead of claiming saturation. Corroborate before trusting it: the
+a run that neither traced a source for the first time nor brought in a new
+citation is not a round, and nothing is
+known while papers wait to be judged. When it reports *stalled* (an empty round
+left no untraced keeps), test it with a new phrasing (`seed.py`) or state the
+streak reached in the footer instead of claiming saturation. Corroborate before trusting it: the
 top `--graph` hubs are already keeps, and the last round's new keeps are
 on-thesis (a drifting round calls for re-centering, see Guardrails). Cap at
 5–6 rounds; hitting the cap unsaturated means the question is too broad, so

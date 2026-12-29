@@ -628,6 +628,15 @@ def test_a_round_that_traced_nothing_is_no_evidence(folder: Folder) -> None:
     assert "converging: 1/2" in stats_after(folder, 5, 0)
 
 
+def test_nothing_is_saturated_while_a_paper_waits_to_be_judged(
+    frontier: Folder,
+) -> None:
+    frontier.enter(KEEP, decision="keep")
+    assert "not known yet: 3 paper(s) wait" in stats_after(frontier, 5, 3)
+    _ = frontier.store("discard-rest", "--all", "--reviewed")
+    assert "SATURATED" in frontier.store("stats").out
+
+
 def test_a_round_with_a_new_keep_means_go_on(folder: Folder) -> None:
     folder.enter(KEEP, decision="keep", round=2)
     assert "keep looping" in stats_after(folder, 5, 3)

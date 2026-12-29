@@ -23,8 +23,10 @@ similar. The summary counts the sources that had no references either way.
 
 A source that arXiv did not answer for is marked as traced too, so that the survey
 can converge on a machine that arXiv never answers; the summary ends with the
-command that asks again. It is no evidence of saturation, though: a run that got
-no other answer records no round.
+command that asks again.
+
+A run goes on record as a round if it is evidence of how much is still unseen: a source
+was traced for the first time and answered for, or a new citation came up.
 """
 
 from __future__ import annotations
@@ -296,13 +298,18 @@ def main(argv: list[str], world: World) -> int:
             return 1
 
     closed = survey.close_round(args.direction, skipped=skipped, hubs=len(hubs))
-    if not closed.sources:
+    if not closed.is_evidence:
         say(
-            f"nothing traced: {skipped} source(s) already traced, {len(hubs)}",
-            f"hub-skipped (>{args.max_cite}c). No round recorded. Add new keeps,",
-            "or --force / --max-cite 0 to re-expand.",
+            f"nothing new: {skipped + closed.sources} source(s) traced before,",
+            f"{len(hubs)} hub-skipped (>{args.max_cite}c). No round recorded.",
         )
-        say_unanswered(args.dir, closed.unanswered)
+        if closed.unanswered:
+            say_unanswered(args.dir, closed.unanswered)
+        else:
+            say(
+                "Tracing a paper again reads the same answers. Add new keeps, or",
+                "--max-cite 0 to expand hubs.",
+            )
         return 0
 
     hub_note = f", {len(hubs)} hub(s) skipped (>{args.max_cite}c)" if hubs else ""

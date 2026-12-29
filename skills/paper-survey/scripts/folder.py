@@ -176,6 +176,11 @@ class OpenRound:
     without_references: tuple[Paper, ...]
     lost: tuple[Paper, ...]
     unanswered: tuple[Paper, ...]
+    # Whether it says something about the field: a source was traced for the first time
+    # and answered for, or a new citation came up, as when arXiv answers at last.
+    # Else tracing a source again only read the answers kept in the folder, which hold
+    # nothing new however much there is to find.
+    is_evidence: bool
 
     @property
     def saturation(self) -> float:
@@ -248,6 +253,7 @@ class _Traced(TypedDict, total=False):
 
     found: int
     new: int
+    again: bool  # an earlier round traced it too
     no_refs: bool  # S2 has none
     recovered: bool  # but its bibliography gave some
     unanswered: bool  # or could not be read, so nobody knows
@@ -844,6 +850,8 @@ class Survey:
             without_references=those(lambda t: t.get("no_refs")),
             lost=those(lambda t: t.get("no_refs") and not t.get("recovered")),
             unanswered=those(lambda t: t.get("unanswered")),
+            is_evidence=progress["edges"] > 0
+            or any(not (t.get("again") or t.get("unanswered")) for t in lines),
         )
 
     def add_trace(
@@ -875,6 +883,7 @@ class Survey:
         with self._change() as c:
             r = self._node(c, source)
             node = r["paperId"]
+            again = bool(r.get(_TRACED_KEY[direction]))
             r[_TRACED_KEY[direction]] = True
             number = self.open_round.number
             origin = self._origin(direction, f"{via}:{node}", number)
@@ -886,7 +895,7 @@ class Survey:
                 else:
                     c.cite(other, node)
             progress = c.progress()
-            line = {"found": len(others), "new": new, **line}
+            line = {"found": len(others), "new": new, "again": again, **line}
             # By the id asked for: if it was merged into another source of this
             # round meanwhile, that one has a line of its own.
             progress["finished"][f"{source}:{direction}"] = line
@@ -902,14 +911,14 @@ class Survey:
                 r["hub_skipped"] = r.get("citationCount") or 0
 
     def close_round(self, direction: str, *, skipped: int, hubs: int) -> OpenRound:
-        """End the round and return what it came to. It goes on record, unless no
-        source got an answer: that is no evidence that the field is exhausted.
+        """End the round and return what it came to. It goes on record if it is
+        evidence on how much of the field is still unseen.
         `direction` is what was asked for, and the counts are of the sources passed
         over, as already traced or as hubs."""
         with self._change() as c:
             done = self.open_round
             _ = c.meta.pop("trace_partial", None)
-            if done.sources:
+            if done.is_evidence:
                 c.meta.setdefault("traces", []).append(
                     {
                         "round": done.number,

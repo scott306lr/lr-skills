@@ -115,7 +115,7 @@ def test_an_edge_is_recorded_once_and_never_to_itself(
     outside.references["k1"] = [KEEP1, KEEP2, REFERENCE1]
     outside.citations["k2"] = [KEEP1]
     assert "2 new edges" in folder.run("trace").out
-    assert "0 new edges" in folder.run("trace", "--force").out
+    _ = folder.run("trace", "--force")
     assert folder.edges() == [("k1", "k2"), ("k1", "r1")]
 
 
@@ -248,8 +248,29 @@ def test_a_run_that_traces_nothing_records_no_round(
     outside.references["k1"] = [REFERENCE1]
     _ = folder.run("trace", "--direction", "backward")
     done = folder.run("trace", "--direction", "backward")
+    assert "1 source(s) traced before, 0 hub-skipped" in done.out
     assert "No round recorded" in done.out
     assert len(folder.meta()["traces"]) == 1
+
+
+def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP1, decision="keep")
+    outside.references["k1"] = [REFERENCE1]
+    _ = folder.run("trace")
+    _ = folder.store("set", "r1", "--decision", "discard")
+    # S2 is not even asked: the answers are in the folder.
+    done = folder.run("trace", "--force")
+    assert "1 source(s) traced before, 0 hub-skipped" in done.out
+    assert "No round recorded" in done.out
+    assert "Tracing a paper again reads the same answers" in done.out
+    assert "converging, stalled: 1/2" in folder.store("stats").out
+    outside.references["k1"] = [REFERENCE1, REFERENCE2]
+    for answer in (folder.dir / ".cache").glob("*.json"):
+        answer.unlink()
+    assert "trace done (round 2)" in folder.run("trace", "--force").out
+    assert folder.meta()["traces"][1]["new"] == 1
 
 
 def test_a_hub_is_skipped_and_not_left_pending(folder: Folder) -> None:
@@ -429,7 +450,9 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     script, survey, *flags = shlex.split(done.out.partition("`")[2].partition("`")[0])
     assert (script, survey) == ("trace.py", str(folder.dir))
     again = folder.run("trace", *flags)
+    assert "0 source(s) traced before" in again.out
     assert "No round recorded" in again.out
+    assert "reads the same answers" not in again.out
     assert f"`{shlex.join([script, survey, *flags])}`" in again.out
     # Nobody looked, so it is no second round without a new keep.
     assert "converging, stalled: 1/2" in folder.store("stats").out
@@ -437,6 +460,21 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     outside.recovers()
     done = folder.run("trace", *flags)
     assert "arXiv did not answer" not in done.out
+    assert folder.edges() == [("k1", "me")]
+
+
+def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, decision="keep")
+    folder.enter(record("me", MEDUSA), decision="discard")
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    outside.fails(PAGE, lambda: URLError("down"))
+    _ = folder.run("trace")
+    outside.recovers()
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    done = folder.run("trace", "--direction", "backward", "--force", "--from", "k1")
+    assert "trace done (round 2): 1 source(s) traced" in done.out
     assert folder.edges() == [("k1", "me")]
 
 

@@ -187,6 +187,12 @@ def _saturation(survey: Survey, new_keeps: Counter[int | None], k: int) -> str:
             "convergence signal unavailable: traces predate round-stamping. "
             "New rounds will show new-keeps-by-round."
         )
+    waiting = len(survey.frontier)
+    if waiting:
+        return (
+            f"not known yet: {waiting} paper(s) wait to be judged, and any of them may "
+            "be a new keep. Triage them, then re-check."
+        )
     empty = len(list(takewhile(lambda n: not new_keeps[n], reversed(rounds))))
     if empty >= k:
         return (
@@ -205,13 +211,13 @@ def _saturation(survey: Survey, new_keeps: Counter[int | None], k: int) -> str:
             f"converging: {empty}/{k} empty traced round(s). "
             f"Loop {k - empty} more; STOP if it stays 0."
         )
-    # The last round added no keeps, so there is nothing new to trace: another
-    # plain trace records no round and the streak can never reach k.
+    # The last round added no keeps, so there is nothing new to trace, and tracing the
+    # old ones again is no evidence. Only papers from elsewhere can go on from here.
     return (
         f"converging, stalled: {empty}/{k} empty traced round(s) and "
-        f"no untraced keeps. Either accept saturation at k={empty} and "
-        "say so in the provenance footer, or test it: `trace.py --force "
-        "--from <latest keeps>` (or seed a new phrasing) to run one more round."
+        "no untraced keeps. Either stop here and say in the provenance footer that "
+        f"the streak ended at {empty}, or test it: seed a new phrasing, and triage "
+        "and trace what it finds."
     )
 
 
