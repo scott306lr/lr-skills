@@ -190,8 +190,8 @@ def test_every_view_can_be_narrowed(linked: Folder) -> None:
 def test_how_often_a_paper_is_cited_does_not_lift_it(folder: Folder) -> None:
     for grade in (None, 4):
         folder.enter(
-            record(f"a{grade}", "Many", year=2020, cites=9999),
-            record(f"b{grade}", "Few", year=2021, cites=1),
+            record(f"a{grade}", "Same", year=2020, cites=9999),
+            record(f"b{grade}", "Same", year=2021, cites=1),
             grade=grade,
         )
     assert folder.listed("frontier") == ["bNone", "aNone"]
@@ -345,8 +345,8 @@ def test_before_the_first_grade_the_frontier_goes_by_what_was_asked(
 
 def test_the_scope_does_not_count_as_it_names_what_is_out_too(folder: Folder) -> None:
     unjudged(folder, vision=VISION, loops=LOOPS, other=OTHER)
-    folder.set_meta(question="Repetition loops", scope=f"Out: {OTHER}")
-    assert folder.listed("frontier") == ["loops", "vision", "other"]
+    folder.set_meta(question="Repetition loops", scope=f"Out: {VISION}")
+    assert folder.listed("frontier") == ["loops", "other", "vision"]
 
 
 def test_a_named_paper_is_an_example_until_it_has_a_grade(folder: Folder) -> None:
