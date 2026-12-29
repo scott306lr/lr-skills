@@ -180,7 +180,8 @@ def _counted_rounds(survey: Survey) -> list[int]:
 
 def _saturation(survey: Survey, new_keeps: Counter[int | None], k: int) -> str:
     """The stop rule (Wohlin/SYMBALS): `k` traced rounds in a row without a new
-    keep. It counts keeps, not raw papers, which off-topic citation tails inflate."""
+    keep. It counts keeps, not raw papers, which off-topic citation tails inflate.
+    A keep that came in later by a search and was never traced is not in the count."""
     rounds = _counted_rounds(survey)
     if not rounds:
         return (
@@ -194,19 +195,23 @@ def _saturation(survey: Survey, new_keeps: Counter[int | None], k: int) -> str:
             "be a new keep. Triage them, then re-check."
         )
     empty = len(list(takewhile(lambda n: not new_keeps[n], reversed(rounds))))
+    untraced = sum(
+        not p.is_hub and len(p.traced) < len(DIRECTIONS) for p in survey.decided("keep")
+    )
     if empty >= k:
-        return (
-            f"SATURATED: {empty} consecutive traced round(s) added "
-            f"0 new keeps (k={k}). Stop looping; move to deep reads."
-        )
+        streak = f"{empty} consecutive traced round(s) added 0 new keeps (k={k})"
+        if untraced:
+            return (
+                f"SATURATED but for {untraced} keep(s) not traced both ways: {streak}. "
+                "Trace them, unless you left them out on purpose."
+            )
+        return f"SATURATED: {streak}. Stop looping; move to deep reads."
     if not empty:
         return (
             "keep looping: last traced round added new keeps. Trace the "
             "newly-added keeps, triage, re-check."
         )
-    if any(
-        not p.is_hub and len(p.traced) < len(DIRECTIONS) for p in survey.decided("keep")
-    ):
+    if untraced:
         return (
             f"converging: {empty}/{k} empty traced round(s). "
             f"Loop {k - empty} more; STOP if it stays 0."

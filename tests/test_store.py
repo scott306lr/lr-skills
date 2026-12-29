@@ -617,10 +617,20 @@ def test_stats_count_the_papers(frontier: Folder) -> None:
 
 
 def test_two_rounds_without_a_new_keep_saturate(folder: Folder) -> None:
-    folder.enter(KEEP, decision="keep")
-    assert "converging: 1/2" in stats_after(folder, 5)
-    assert "SATURATED" in stats_after(folder, 5, 3)
-    assert "converging: 2/3" in folder.store("stats", "--k", 3).out
+    folder.enter(KEEP, decision="keep", traced_back=True, traced_fwd=True)
+    assert "stalled: 1/2" in stats_after(folder, 5)
+    assert "SATURATED: 2 consecutive traced round(s)" in stats_after(folder, 5, 3)
+    assert "stalled: 2/3" in folder.store("stats", "--k", 3).out
+
+
+def test_a_keep_from_after_the_last_round_is_still_to_be_traced(folder: Folder) -> None:
+    folder.enter(KEEP, decision="keep", traced_back=True, traced_fwd=True)
+    folder.enter(record("k2", "A hub"), decision="keep", hub_skipped=9000)
+    assert "SATURATED: " in stats_after(folder, 5, 3)
+    folder.enter(record("k3", "Seeded when the question changed"), decision="keep")
+    out = folder.store("stats").out
+    assert "SATURATED but for 1 keep(s) not traced both ways: 2 consecutive" in out
+    assert "Trace them, unless you left them out on purpose" in out
 
 
 def test_a_round_that_traced_nothing_is_no_evidence(folder: Folder) -> None:
