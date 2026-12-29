@@ -75,8 +75,8 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 `show DIR frontier` lists what nobody has judged, the most promising first: papers tied
 to the survey, and papers that read like those you graded 3 and up and unlike those you
 graded lower. Every batch of grades makes the order better, so read fifty or so from the
-top with `--top`, record the grades, and list again. The first list goes by the question,
-the target, the criteria, the searches and the must-includes.
+top with `--top`, record all their grades in one call, and list again. The first list
+goes by the question, the target, the criteria, the searches and the must-includes.
 
 Judge by title, and by abstract with `show DIR frontier --full`. The criteria, which every
 list shows, say what the question asks for, and a paper gets one grade, for how much it
@@ -103,10 +103,13 @@ Define threads, the sub-topics of the survey, as soon as clusters show
 (`init DIR --thread ID:NAME`), and give every paper in the survey one: each thread gets
 its own reader and its own lane of the atlas.
 
-A long tail takes two steps, so that the summary can say what was read.
-`discard-rest DIR --max-conn N --not-title WORDS` sets aside what is barely connected:
-those papers get a 1, and count as never read. A high N sets aside papers that matter, so
-leave it at 0 or 1. Read every title that is left, then `discard-rest DIR --reviewed`.
+A long tail may stay unread. After enough papers in a row, from the top of the list, that
+held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
+counts as never read, and the coverage says what that rests on. The more you have found,
+the fewer in a row are enough. The count stops at the first paper that you pass over, so
+grade the top of the list without gaps. Two flags do not wait for it: `--reviewed` when
+you read every title that is left and none matters, and `--early` when the human wants a
+small survey.
 
 When the scope widens, give the new thread title words
 (`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the papers left out
@@ -126,12 +129,14 @@ frontier. Go back to step 3 until `status DIR` says SATURATED.
   you left them out for drift.
 - **Watch for drift**: a round whose new papers all belong to one downstream sub-field
   that cites the topic but does not answer the question. Trace only the papers that do
-  (`trace DIR --from ID ID`), and leave the cluster out with `--not-title`.
+  (`trace DIR --from ID ID`). List the cluster with `show DIR frontier --title WORDS`
+  and grade it 1 or 2, as papers without a grade hold up the end of step 3.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
 - **You may stop sooner** when the human wants a small survey, or when the search has
-  stalled and new phrasings bring nothing. Empty the frontier first, leave the "not
-  saturated" that the coverage then has, and say beside it why you stopped.
+  stalled and new phrasings bring nothing. Empty the frontier first, with `set-aside DIR
+  --early` if need be. Leave the "not saturated" that the coverage then has, and say
+  beside it why you stopped.
 - When arXiv did not answer, run the command it prints later. Papers it still lists as
   without references go into the summary.
 

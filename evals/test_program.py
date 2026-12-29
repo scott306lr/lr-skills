@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
@@ -95,13 +96,10 @@ def test_a_survey_is_a_review_of_its_judged_papers(survey: Path) -> None:
 
 
 def test_papers_that_a_rule_set_aside_have_no_label(survey: Path) -> None:
-    def left(*flags: str) -> int:
-        assert cli.main(["discard-rest", str(survey), *flags], World()) == 0
-        return len(read_survey(survey).corpus.papers)
-
-    # Someone read the titles of 39 of them, and nobody that of the last.
-    assert left("--reviewed", "--not-title", "out39") == 49
-    assert left("--max-conn", "0") == 49
+    unread = shutil.copytree(survey, survey.with_name("unread"))
+    for folder, how, judged in ((survey, "--reviewed", 50), (unread, "--early", 10)):
+        assert cli.main(["set-aside", str(folder), how], World()) == 0
+        assert len(read_survey(folder).corpus.papers) == judged
 
 
 def test_the_commands_measure_a_survey_and_compare(

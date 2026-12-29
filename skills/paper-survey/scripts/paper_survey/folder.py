@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
+from paper_survey.stopping import enough
 from paper_survey.words import likeness
 from paper_survey.world import next_step
 
@@ -179,15 +180,45 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class Stretch:
+    """The papers read one after another, from the top of the frontier, since the last
+    one that belongs in the survey. New papers start it again, and so does a change of
+    what the papers are judged against."""
+
+    read: int
+    enough: int  # that many in a row, and the rest may go unread
+    left: int  # the rest, but for papers that the user named or someone has read
+
+    @property
+    def is_enough(self) -> bool:
+        """Whether there is a rest, and it may go unread."""
+        return self.left > 0 and self.read >= self.enough
+
+    @property
+    def takes_all(self) -> bool:
+        """Whether every paper that is left has to be read."""
+        return self.enough >= self.read + self.left
+
+    @property
+    def so_far(self) -> str:
+        """How far that is, in words."""
+        row = f"the last {self.read} from the top held nothing for the survey"
+        if self.takes_all:
+            return f"{row}, and none of the rest may go unread yet"
+        return f"{row}, and {self.enough} in a row are enough to leave the rest unread"
+
+
+@dataclass(frozen=True)
 class SetAside:
-    """A rule that gave the lowest grade to papers nobody had judged, as it is on
-    record."""
+    """What was left of the frontier and got the lowest grade, as it is on record."""
 
     date: str
     count: int
-    max_conn: int | None  # papers with a higher conn were spared; None: no such limit
-    unless_title: str  # what titles were spared, as a regex
     reviewed: bool  # someone had read the titles
+    stretch: Stretch | None  # before it; None when it went by the rule from before that
+    # That rule: papers with a higher conn were spared, and titles that fit this regex.
+    max_conn: int | None
+    unless_title: str
 
 
 @dataclass(frozen=True)
@@ -323,11 +354,13 @@ class _Trace(TypedDict, total=False):
 
 class _Rule(TypedDict, total=False):
     date: str
-    max_conn: int | None
-    all: bool
-    unless_title: str | None
     count: int
     reviewed: bool
+    read_in_a_row: int
+    enough_in_a_row: int
+    # What the rule was before it went by those two.
+    max_conn: int | None
+    unless_title: str | None
 
 
 class _Thread(TypedDict, total=False):
@@ -347,6 +380,7 @@ class _Meta(TypedDict, total=False):
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
     auto_rules: list[_Rule]
+    read_in_a_row: int  # see Stretch
     fields: list[dict[str, str]]
     facets: dict[str, list[str]]
     facet_rules: dict[str, str]
@@ -442,6 +476,21 @@ def _as_paper(r: _Record) -> Paper:
     )
 
 
+def _as_set_aside(r: _Rule) -> SetAside:
+    count = r.get("count") or 0
+    stretch = None
+    if "read_in_a_row" in r and "enough_in_a_row" in r:
+        stretch = Stretch(r["read_in_a_row"], r["enough_in_a_row"], left=count)
+    return SetAside(
+        date=r.get("date") or "",
+        count=count,
+        reviewed=r.get("reviewed") or False,
+        stretch=stretch,
+        max_conn=r.get("max_conn"),
+        unless_title=r.get("unless_title") or "",
+    )
+
+
 def _as_config(meta: _Meta) -> Config:
     rules = meta.get("facet_rules") or {}
     return Config(
@@ -475,6 +524,8 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["target"] = config.target
     if config.criteria != was.criteria:
         meta["criteria"] = list(config.criteria)
+    if (config.question, config.aims) != (was.question, was.aims):
+        _ = meta.pop("read_in_a_row", None)  # judged against something else
     if [*config.fields.items()] != [*was.fields.items()]:
         rows = {f["name"]: f for f in meta.get("fields") or []}
         meta["fields"] = [
@@ -658,6 +709,8 @@ class _Contents:
             for key in keys:
                 _ = holder.setdefault(key, node)
             nodes.append(node)
+        if new:
+            _ = self.meta.pop("read_in_a_row", None)
         return nodes, new
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
@@ -908,67 +961,85 @@ class Survey:
                     r["pass"] = t.reading_pass
                 if t.thread is not None:
                     r["thread"] = t.thread
-            return sum(_as_paper(c.papers[pid]) != self._papers[pid] for pid in judged)
+            now = {pid: _as_paper(c.papers[pid]) for pid in judged}
+            row = self._read_in_a_row(now)
+            if row != self.stretch.read:
+                c.meta["read_in_a_row"] = row
+            return sum(paper != self._papers[pid] for pid, paper in now.items())
 
-    def discard_rest(
-        self,
-        *,
-        max_conn: int | None,
-        spare: Collection[str] = (),
-        reviewed: bool = False,
-        dry_run: bool = False,
-    ) -> list[Paper]:
-        """Give the lowest grade to the frontier papers tied to at most `max_conn`
-        papers in the survey (None: however many), and put the rule on record. Spared
-        are titles that have one of the words `spare`, and always the papers that the
-        user named or someone has read. `reviewed` says that someone read the titles
-        first, which is pass 1; else the papers stay at pass 0. Returns the papers it
-        sets aside, or with `dry_run` would."""
+    def _read_in_a_row(self, now: Mapping[str, Paper]) -> int:
+        """`Stretch.read` when papers have become what `now` says."""
 
-        def covered() -> list[Paper]:
-            ties = self.connections()
-            named = {p.id for p in self.must_include.values() if p}
-            return [
-                p
-                for p in self.frontier
-                if (max_conn is None or ties[p.id].conn <= max_conn)
-                and p.reading_pass == 0
-                and p.id not in named
-                and not p.title_has(spare)
-            ]
+        def belongs(p: Paper) -> bool:
+            return (p.grade or 0) >= IN_SURVEY
 
-        if dry_run:
-            return covered()
+        found = any(
+            belongs(p) and not belongs(self._papers[pid]) for pid, p in now.items()
+        )
+        row = 0 if found else self.stretch.read
+        read = {
+            pid
+            for pid, p in now.items()
+            if p.grade is not None and self._papers[pid].grade is None
+        }
+        if not read:
+            return row
+        # Up to the first paper that was passed over: what lies below it says nothing of
+        # the rest, when the rest holds one that looked better. Those that are never set
+        # aside may be passed over.
+        rest = {p.id for p in self._rest()}
+        for entry in self.by_promise(self.frontier):
+            if entry.paper.id in read:
+                row = 0 if belongs(now[entry.paper.id]) else row + 1
+            elif entry.paper.id in rest:
+                break
+        return row
+
+    @property
+    def stretch(self) -> Stretch:
+        """How far the reading has come towards leaving the rest of the frontier
+        unread."""
+        read = self._contents.meta.get("read_in_a_row") or 0
+        left = len(self._rest())
+        return Stretch(
+            read, enough(len(self.graded(IN_SURVEY)), unread=read + left), left
+        )
+
+    def _rest(self) -> list[Paper]:
+        """What of the frontier may be set aside."""
+        named = {p.id for p in self.must_include.values() if p}
+        return [p for p in self.frontier if not p.reading_pass and p.id not in named]
+
+    def set_aside(self, *, reviewed: bool = False, early: bool = False) -> SetAside:
+        """Give the lowest grade to what is left of the frontier, and put on record what
+        that rests on. The papers that the user named stay, and so do those that someone
+        has read. `reviewed` says that someone read the titles first, which is pass 1.
+        Else the papers stay at pass 0, and it takes a `stretch` that is enough, or it
+        raises SurveyError; `early` does not ask for one."""
         with self._change() as c:
-            hit = covered()
-            for p in hit:
+            rest, stretch = self._rest(), self.stretch
+            if rest and not (reviewed or early or stretch.is_enough):
+                lists = next_step("lists them", "show", self.dir, "frontier")
+                msg = f"nothing set aside: read on, as {stretch.so_far}\n{lists}"
+                raise SurveyError(msg)
+            for p in rest:
                 r = c.papers[p.id]
                 r["grade"], r["pass"] = _SET_ASIDE, int(reviewed)
-            c.meta.setdefault("auto_rules", []).append(
-                {
-                    "date": self._world.today(),
-                    "max_conn": max_conn,
-                    "all": max_conn is None,
-                    "unless_title": "|".join(map(re.escape, spare)) or None,
-                    "count": len(hit),
-                    "reviewed": reviewed,
-                }
-            )
-        return hit
+            rule: _Rule = {
+                "date": self._world.today(),
+                "count": len(rest),
+                "reviewed": reviewed,
+                "read_in_a_row": stretch.read,
+                "enough_in_a_row": stretch.enough,
+            }
+            if rest:
+                c.meta.setdefault("auto_rules", []).append(rule)
+        return _as_set_aside(rule)
 
     @property
     def set_asides(self) -> list[SetAside]:
-        """What `discard_rest` did so far."""
-        return [
-            SetAside(
-                date=r.get("date") or "",
-                count=r.get("count") or 0,
-                max_conn=r.get("max_conn"),
-                unless_title=r.get("unless_title") or "",
-                reviewed=r.get("reviewed") or False,
-            )
-            for r in self._contents.meta.get("auto_rules") or []
-        ]
+        """What `set_aside` did so far."""
+        return [_as_set_aside(r) for r in self._contents.meta.get("auto_rules") or []]
 
     # -- seeding
     @property

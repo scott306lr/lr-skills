@@ -5,13 +5,15 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
+from paper_survey.folder import Survey, SurveyError
+from paper_survey.world import World
 
 from tests.support import Folder, commands_in, record
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.support import Record, Runner
+    from tests.support import Record, Result, Runner
 
 KEEP = record("k1", "Keep paper number one with title")
 
@@ -122,7 +124,6 @@ def test_the_frontier_shows_what_was_read_and_only_lacks_a_grade(
     folder: Folder,
 ) -> None:
     folder.enter(record("a1", "Read in depth"), **{"pass": 2}, thread="A")
-    _ = folder.run("discard-rest", "--reviewed")  # which spares it for that
     assert (
         "a1|0|0.00|1|2025|10|- p2 A|Read in depth\n"
         in folder.run("show", "frontier").out
@@ -420,7 +421,7 @@ KEPT = {
             {"grade": 5, "thread": "A", "pass": 1},
         ),
         (
-            ("discard-rest", "--reviewed", "--not-title", "candidate 2"),
+            ("set-aside", "--reviewed"),
             "",
             {"grade": 1, "pass": 1},
         ),
@@ -433,7 +434,8 @@ def test_a_save_changes_nothing_else(
     accented = {"authors": [{"name": "Zoë Ångström"}]}
     paper = {**record("aaaa1111", "The candidaté 1", arxiv="2401.1"), **accented}
     folder.enter(paper, **KEPT)
-    folder.enter(record("bbbb2222", "The candidate 2", arxiv="2401.2"), **KEPT)
+    other = record("bbbb2222", "The candidate 2", arxiv="2401.2")
+    folder.enter(other, **KEPT, **{"pass": 1})  # someone saw it, so no rule takes it
     folder.enter(record("cccc4444", "The candidate 2 again"), **KEPT)
     folder.set_meta(target="Qwen", traces=[{"round": 1, "sources": 1}], extra="kept")
     papers, meta = folder.papers(), folder.meta()
@@ -560,83 +562,211 @@ def test_a_thread_may_have_the_name_of_an_old_decision(frontier: Folder) -> None
     assert frontier.papers()["bbbb3333"]["thread"] == "keep"
 
 
-def test_a_rule_sets_aside_papers_with_few_ties_to_the_survey(frontier: Folder) -> None:
-    frontier.enter(KEEP, record("k2", "Keep paper number two"), grade=4)
-    frontier.cite(("k1", "aaaa1111"), ("aaaa1111", "k2"), ("k1", "aaaa2222"))
-    spared = ("--not-title", "SPECULAT, two")
-    done = frontier.run("discard-rest", "--max-conn", 1, *spared)
-    assert (
-        "set aside 1 paper(s) that nobody read, even by title\n"
-        "search: not known yet: 2 paper(s) wait"
-    ) in done.out
-    others = {"k1": 4, "k2": 4, "aaaa1111": None, "bbbb3333": None}
-    assert grades(frontier) == {**others, "aaaa2222": 1}
-    (rule,) = frontier.meta()["auto_rules"]
-    assert re.fullmatch(r"\d{4}-\d\d-\d\d", str(rule.pop("date")))
-    settings = {"max_conn": 1, "all": False, "unless_title": "SPECULAT|two"}
-    assert rule == {**settings, "count": 1, "reviewed": False}
-    out = frontier.run("status", "--provenance").out
-    assert "1 papers with ≤1 ties to the survey and titles not matching" in out
-    assert "never read, even by title: 1 of 5 papers, set aside by a rule\n" in out
-    assert "- **Never read, even by title:** 1 of 5 papers, set aside by a rule." in out
-    assert "aaaa2222|1|" in frontier.run("show", "left-out").out
-    assert "|1 p0|" in frontier.run("show", "left-out").out
+# -- leaving the rest unread ---------------------------------------------------------
+@pytest.fixture
+def long(folder: Folder) -> Folder:
+    """A paper in the survey and 100 candidates, each newer than the next, that nothing
+    else tells apart. So they are listed from c000 on. With one paper found it takes 96
+    of them in a row."""
+    folder.enter(KEEP, grade=4)
+    for n in range(100):
+        candidate = {**record(f"c{n:03}", "Crop yields", year=2020 - n)}
+        folder.enter({**candidate, "abstract": None})
+    return folder
+
+
+def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
+    return folder.judge(*(f"c{n:03} {to}" for n in numbers))
+
+
+def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) -> None:
+    out = grade(long, *range(95)).out
+    row = "the last 95 from the top held nothing for the survey, and 96 in a row are"
+    assert f"5 paper(s) wait to be judged; {row} enough to leave the rest" in out
+    assert commands_in(out) == [["show", str(long.dir), "frontier"]]
+    before = long.files()
+    done = long.run("set-aside", code=1)
+    assert f"nothing set aside: read on, as {row}" in done.err
+    assert long.files() == before
+
+    assert commands_in(grade(long, 95).out) == [["set-aside", str(long.dir)]]
+    why = "after 96 in a row that held nothing for the survey; if more than 1 in 5 of "
+    why += "all that belong were left, as many drawn blindly would show one in 95% of "
+    done = long.run("set-aside")
+    assert "set aside 4 paper(s)\nnobody read them, even by title. " in done.out
+    assert f"They were left {why}cases\nsearch: not saturated" in done.out
+    out = long.run("status", "--provenance").out
+    assert "never read, even by title: 4 of 101 papers, set aside by a rule\n" in out
+    assert "- **Never read, even by title:** 4 of 101 papers, set aside by a" in out
+    assert re.search(
+        r"Set aside unread \(\d{4}-\d\d-\d\d\):\*\* 4 papers, after 96", out
+    )
+    assert "|1 p0|" in long.run("show", "left-out").out
+    assert long.listed("frontier") == []
+
+
+def read_in_a_row(folder: Folder) -> int:
+    """As the refusal to set the rest aside has it."""
+    found = re.search(r"the last (\d+) from", folder.run("set-aside", code=1).err)
+    return int(found[1]) if found else -1
+
+
+def test_a_paper_that_belongs_starts_the_row_again(long: Folder) -> None:
+    _ = grade(long, *range(20))
+    assert read_in_a_row(long) == 20
+    # One batch holds papers from before and after it, in whatever order they are told.
+    _ = long.judge("c022 2", "c023 1", "c021 3", "c020 2")
+    assert read_in_a_row(long) == 2
+    _ = grade(long, 5, to=4)  # on second thoughts
+    assert read_in_a_row(long) == 0
+
+
+def test_only_papers_from_the_top_count_as_read_in_a_row(long: Folder) -> None:
+    _ = grade(long, *range(60, 80))  # as from a list of titles with some word
+    assert read_in_a_row(long) == 0
+    _ = grade(long, *range(10), *range(12, 40))  # two are passed over
+    assert read_in_a_row(long) == 10
+    _ = grade(long, *range(40, 60))  # and still are
+    assert read_in_a_row(long) == 10
+    _ = grade(long, 0, 2)  # they have a grade, so they are not read again
+    _ = long.judge("c010 - A")
+    assert read_in_a_row(long) == 10
+    _ = grade(long, 10, 11)
+    assert read_in_a_row(long) == 12
+
+
+def test_a_paper_that_is_never_set_aside_may_be_passed_over(long: Folder) -> None:
+    long.set_meta(must_include={"2606.13705": "c005"})
+    _ = grade(long, *range(5), *range(6, 10))
+    assert read_in_a_row(long) == 9
+
+
+@pytest.mark.parametrize(("read", "code"), [(range(50), 0), (range(50, 100), 1)])
+def test_only_the_worse_half_of_a_list_can_be_set_aside(
+    long: Folder, read: range, code: int
+) -> None:
+    # With 21 found 50 in a row are enough, and that is half of the list.
+    long.enter(*(record(f"k{n}", f"Kept {n}") for n in range(20)), grade=4)
+    _ = grade(long, *read)
+    assert ("set aside 50" in long.run("set-aside", code=code).out) == (code == 0)
+
+
+def test_new_papers_start_the_row_again(long: Folder) -> None:
+    _ = grade(long, *range(20))
+    hits = [record("c000", "Crop yields")]
+    long.outside.hits["crops"] = hits
+    _ = long.run("seed", "--query", "crops")
+    assert read_in_a_row(long) == 20
+    hits.append(record("n1", "A new one"))
+    long.outside.hits["other crops"] = hits
+    _ = long.run("seed", "--query", "other crops")
+    assert read_in_a_row(long) == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "row"),
+    [
+        (("--question", "Something else"), 0),
+        (("--scope", "In: more"), 0),
+        (("--target", "Another system"), 0),
+        (("--criterion", "Has code"), 0),
+        (("--thread", "A:Yields"), 20),
+        (("--field", "size=How large it is"), 20),
+    ],
+)
+def test_what_the_papers_are_judged_against_starts_the_row_again(
+    long: Folder, change: tuple[str, str], row: int
+) -> None:
+    _ = grade(long, *range(20))
+    _ = long.run("init", *change)
+    assert read_in_a_row(long) == row
+
+
+def test_papers_that_come_in_meanwhile_are_not_set_aside(long: Folder) -> None:
+    _ = grade(long, *range(96))
+    survey = Survey.open(long.dir, World())
+    assert survey.stretch.is_enough
+    long.outside.hits["new"] = [record("n1", "A new one")]
+    _ = long.run("seed", "--query", "new")
+    with pytest.raises(SurveyError, match="nothing set aside: read on"):
+        _ = survey.set_aside()
+    assert grades(long)["n1"] is None
+
+
+def test_the_count_is_over_when_nothing_is_left_to_set_aside(long: Folder) -> None:
+    long.set_meta(must_include={"2606.13705": "c099"})
+    _ = grade(long, *range(95))
+    out = long.run("set-aside").out
+    assert "set aside 4 paper(s)" in out
+    assert "search: not known yet: 1 paper(s) wait to be judged\n" in out
+
+
+def test_a_short_list_is_read_to_its_end(frontier: Folder) -> None:
+    frontier.enter(KEEP, grade=4)
+    out = frontier.judge("aaaa1 2", "aaaa2 1").out
+    assert "not known yet: 1 paper(s) wait to be judged\n" in out
+    done = frontier.run("set-aside", code=1)
+    assert "held nothing for the survey, and none of the rest may go unread" in done.err
+
+
+def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
+    long: Folder,
+) -> None:
+    _ = grade(long, *range(20))
+    assert "set aside 80 paper(s)\n" in long.run("set-aside", "--early").out
+    why = "after 20 in a row that held nothing for the survey, where the stop rule asks"
+    assert f"80 papers, {why} for 96.\n" in long.run("status", "--provenance").out
+    done = long.run("set-aside", "--early", "--reviewed", code=2)
+    assert "not allowed with" in done.err
 
 
 @pytest.mark.parametrize("line", ["aaaa1111 1", "aaaa1111 4 A"])
 def test_a_paper_set_aside_unread_is_read_once_someone_grades_it(
     frontier: Folder, line: str
 ) -> None:
-    _ = frontier.run("discard-rest", "--max-conn", 0)
+    _ = frontier.run("set-aside", "--early")
     _ = frontier.judge("aaaa1111 - A")  # says nothing of having read it
     assert "never read, even by title: 3 of 3" in frontier.run("status").out
     _ = frontier.judge(line)
     assert "never read, even by title: 2 of 3" in frontier.run("status").out
 
 
-def test_a_rule_spares_the_papers_the_user_named(frontier: Folder) -> None:
+@pytest.mark.parametrize("how", ["--reviewed", "--early"])
+def test_what_the_user_named_or_someone_read_is_not_set_aside(
+    frontier: Folder, how: str
+) -> None:
+    frontier.enter(record("j1", "Judged, unread"), grade=4, **{"pass": 0})
+    frontier.enter(record("r1", "Read, not judged"), **{"pass": 1})
     frontier.set_meta(must_include={"2606.13705": "bbbb3333"})
-    done = frontier.run("discard-rest", "--reviewed")
-    assert "set aside 2 paper(s)\nsearch: not known yet: 1 paper(s) wait" in done.out
-    assert frontier.listed("frontier") == ["bbbb3333"]
+    done = frontier.run("set-aside", how)
+    assert done.out.startswith("set aside 2 paper(s)\n")
+    assert "search: not known yet: 2 paper(s) wait to be judged\n" in done.out
+    others = {"j1": 4, "r1": None, "bbbb3333": None}
+    assert grades(frontier) == {**others, "aaaa1111": 1, "aaaa2222": 1}
+    # Nothing that is left may go, so no step leads there and none goes on record.
+    assert commands_in(done.out) == [["show", str(frontier.dir), "frontier"]]
+    assert "set aside 0 paper(s)\n" in frontier.run("set-aside").out
+    assert len(frontier.meta()["auto_rules"]) == 1
 
 
-def test_the_words_of_a_rule_are_taken_as_they_are(folder: Folder) -> None:
-    folder.enter(record("c1", "C++ (fast) for a.b"), record("c2", "C for aXb"))
-    spared = ("--not-title", "c++ (,a.b")
-    _ = folder.run("discard-rest", "--reviewed", *spared)
-    assert grades(folder) == {"c1": None, "c2": 1}
-    (rule,) = folder.meta()["auto_rules"]
-    # On record is a regex, as in the folders people already have.
-    assert rule["unless_title"] == r"c\+\+\ \(|a\.b"
-
-
-def test_a_rule_on_read_titles_is_recorded_as_reviewed(frontier: Folder) -> None:
-    _ = frontier.run("discard-rest", "--max-conn", 9, "--reviewed")
-    (rule,) = frontier.meta()["auto_rules"]
-    assert (rule["all"], rule["max_conn"], rule["reviewed"]) == (False, 9, True)
+def test_papers_whose_titles_were_read_do_not_count_as_unread(frontier: Folder) -> None:
+    done = frontier.run("set-aside", "--reviewed")
+    assert "set aside 3 paper(s)\nsearch:" in done.out
     stats = frontier.run("status", "--provenance").out
     assert "Set aside by title:** 3 papers" in stats
     assert "never read, even by title: 0 of 3" in stats
-    assert "without a look at each" not in stats
+    assert "Set aside unread" not in stats
 
 
-def test_every_rule_stays_on_record(frontier: Folder) -> None:
-    earlier = {"date": "2026-01-02", "max_conn": 1, "count": 7}
-    frontier.set_meta(auto_rules=[earlier])
-    _ = frontier.run("discard-rest", "--max-conn", 0)
+def test_a_rule_from_before_stays_on_record(frontier: Folder) -> None:
+    few_ties = {"date": "2026-01-02", "max_conn": 1, "count": 7, "unless_title": "a|b"}
+    frontier.set_meta(auto_rules=[few_ties])
+    _ = frontier.run("set-aside", "--early")
     first, second = frontier.meta()["auto_rules"]
-    assert (first, second["count"]) == (earlier, 3)
-
-
-def test_a_rule_leaves_what_someone_has_judged_or_read(folder: Folder) -> None:
-    folder.enter(record("j1", "Judged, unread"), grade=4, **{"pass": 0})
-    folder.enter(record("r1", "Read, not judged"), **{"pass": 1})
-    folder.enter(record("n1", "New"))
-    # A note says how deeply a paper was read, and not how much it matters.
-    assert set(folder.listed("frontier")) == {"n1", "r1"}
-    _ = folder.run("discard-rest", "--max-conn", 1)
-    assert grades(folder) == {"j1": 4, "r1": None, "n1": 1}
+    assert (first, second["count"]) == (few_ties, 3)
+    out = frontier.run("status", "--provenance").out
+    assert "- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the " in out
+    assert "survey and titles not matching `a|b`.\n" in out
 
 
 def test_a_hint_can_be_typed_as_it_is(tmp_path: Path, runner: Runner) -> None:
@@ -645,31 +775,6 @@ def test_a_hint_can_be_typed_as_it_is(tmp_path: Path, runner: Runner) -> None:
     there.enter(KEEP)
     ((command, place, view),) = commands_in(there.run("status").out)
     assert (command, place, view) == ("show", str(there.dir), "frontier")
-
-
-def test_a_dry_run_writes_nothing(frontier: Folder) -> None:
-    before = frontier.files()
-    done = frontier.run("discard-rest", "--max-conn", 0, "--dry-run")
-    assert done.out == (
-        "would set aside 3 paper(s) that nobody read, even by title, and leave 0 to "
-        "judge\n"
-    )
-    assert frontier.files() == before
-
-
-def test_the_whole_frontier_goes_only_after_a_review(frontier: Folder) -> None:
-    done = frontier.run("discard-rest", "--not-title", "speculat", code=2)
-    assert "give --max-conn for the unread tail, or --reviewed" in done.err
-    assert set(grades(frontier).values()) == {None}
-
-    _ = frontier.run("discard-rest", "--reviewed", "--not-title", "speculat")
-    found = grades(frontier)
-    assert [pid for pid, grade in found.items() if not grade] == ["bbbb3333"]
-    (rule,) = frontier.meta()["auto_rules"]
-    assert (rule["all"], rule["reviewed"], rule["count"]) == (True, True, 2)
-    stats = frontier.run("status", "--provenance").out
-    assert "Set aside by title:** 2 papers" in stats
-    assert "without a look at each" not in stats
 
 
 # -- duplicates ----------------------------------------------------------------------
@@ -964,7 +1069,7 @@ def test_papers_of_which_little_is_known_can_be_triaged(
     assert "2 note(s) created" in folder.run("note").out
     assert "2 of grade 3" in folder.run("status").out
     assert "# 0 group(s)" in folder.run("dupes").out
-    _ = folder.run("discard-rest", "--max-conn", 1)
+    _ = folder.run("set-aside", "--early")
     assert grades(folder) == {
         "b1": 1,
         "b2": 3,

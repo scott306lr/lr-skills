@@ -13,8 +13,10 @@ from paper_survey.folder import (
     IN_SURVEY,
     TO_TRACE,
     Paper,
+    Stretch,
     Survey,
 )
+from paper_survey.stopping import FOUND_PER_MISSED, SURPRISE
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
@@ -45,6 +47,18 @@ def _unread(survey: Survey) -> str:
     return f"{unread} of {len(survey.papers)} papers, set aside by a rule"
 
 
+def rests_on(stretch: Stretch) -> str:
+    """After what papers were left unread, and how safe that is."""
+    row = f"after {stretch.read} in a row that held nothing for the survey"
+    if not stretch.is_enough:
+        return f"{row}, where the stop rule asks for {stretch.enough}"
+    sure = f"{float(1 - SURPRISE):.0%}"
+    return (
+        f"{row}; if more than 1 in {FOUND_PER_MISSED + 1} of all that belong were "
+        f"left, as many drawn blindly would show one in {sure} of cases"
+    )
+
+
 def _new_by_round(survey: Survey) -> Counter[int | None]:
     """How many papers worth tracing each round found (0 = seeding)."""
     return Counter(p.round for p in survey.graded(TO_TRACE))
@@ -73,8 +87,15 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     trace = next_step("follows the citations of the new papers", "trace", folder)
     waiting = len(survey.frontier)
     if waiting:
-        judge = next_step("lists them", "show", folder, "frontier")
-        return f"not known yet: {waiting} paper(s) wait to be judged", judge
+        verdict = f"not known yet: {waiting} paper(s) wait to be judged"
+        stretch = survey.stretch
+        # Nothing to count when no paper may be set aside, or in so short a list that
+        # every one is to be read.
+        if stretch.read and stretch.left and not stretch.takes_all:
+            verdict += f"; {stretch.so_far}"
+        if stretch.is_enough:
+            return verdict, next_step("leaves the rest unread", "set-aside", folder)
+        return verdict, next_step("lists them", "show", folder, "frontier")
     sources = survey.graded(TO_TRACE)
     if not sources:
         none = f"no paper {_WORTH_TRACING} to trace from"
@@ -167,15 +188,13 @@ def _provenance(survey: Survey) -> str:
     ]
     for rule in survey.set_asides:
         if not rule.reviewed:
-            titles = f" and titles not matching `{rule.unless_title}`"
-            covered = (
-                f"{rule.count} papers with ≤{rule.max_conn} ties to the survey"
-                f"{titles if rule.unless_title else ''}"
-            )
-            note = (
-                f"- **Set aside by rule ({rule.date}):** {covered}, without a "
-                "look at each."
-            )
+            if rule.stretch:
+                why = rests_on(rule.stretch)
+            else:
+                why = f"with ≤{rule.max_conn} ties to the survey"
+                if rule.unless_title:
+                    why += f" and titles not matching `{rule.unless_title}`"
+            note = f"- **Set aside unread ({rule.date}):** {rule.count} papers, {why}."
             lines.append(note)
     reviewed = [rule.count for rule in survey.set_asides if rule.reviewed]
     if reviewed:

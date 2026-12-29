@@ -18,7 +18,7 @@ from paper_survey.folder import (
     SurveyError,
     Triage,
 )
-from paper_survey.status import by_grade, say_search
+from paper_survey.status import by_grade, rests_on, say_search
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
@@ -267,25 +267,13 @@ def triage(survey: Survey, text: str) -> int:
     return 0
 
 
-def discard_rest(
-    survey: Survey,
-    max_conn: int | None,
-    not_title: Sequence[str],
-    *,
-    reviewed: bool,
-    dry_run: bool,
-) -> int:
-    """Set aside the frontier papers with few ties to the survey, or with no `max_conn`
-    all."""
-    gone = survey.discard_rest(
-        max_conn=max_conn, spare=not_title, reviewed=reviewed, dry_run=dry_run
-    )
-    how = "" if reviewed else " that nobody read, even by title"
-    if dry_run:
-        left = len(survey.frontier) - len(gone)
-        say(f"would set aside {len(gone)} paper(s){how}, and leave {left} to judge")
-        return 0
-    say(f"set aside {len(gone)} paper(s){how}")
+def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
+    """Set aside what is left of the frontier, and say what that rests on."""
+    done = survey.set_aside(reviewed=reviewed, early=early)
+    say(f"set aside {done.count} paper(s)")
+    if done.count and done.stretch and not reviewed:
+        why = rests_on(done.stretch)
+        say(f"nobody read them, even by title. They were left {why}")
     say_search(survey)
     return 0
 

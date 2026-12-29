@@ -68,7 +68,7 @@ class _Args(Protocol):
     year: str | None
     direction: Literal["backward", "forward", "both"]
     max_cite: int
-    # show, discard-rest
+    # show, set-aside
     view: triage.View
     title: tuple[str, ...]
     not_title: tuple[str, ...]
@@ -76,11 +76,10 @@ class _Args(Protocol):
     min_grade: int
     to_read: bool
     by: Order | None
-    max_conn: int | None
     top: int | None
     full: bool
     reviewed: bool
-    dry_run: bool
+    early: bool
     # status
     provenance: bool
     # note, brief, note-find, check-notes, atlas-diff, repos
@@ -217,18 +216,6 @@ def _show(args: _Args, world: World) -> int:
     )
     survey = _open(args, world)
     return triage.show(survey, args.view, only, args.by or "links", full=args.full)
-
-
-def _discard_rest(args: _Args, world: World) -> int:
-    if args.max_conn is None and not args.reviewed:
-        args.usage.error("give --max-conn for the unread tail, or --reviewed")
-    return triage.discard_rest(
-        _open(args, world),
-        args.max_conn,
-        args.not_title,
-        reviewed=args.reviewed,
-        dry_run=args.dry_run,
-    )
 
 
 def _note(args: _Args, world: World) -> int:
@@ -436,7 +423,13 @@ def parser() -> argparse.ArgumentParser:
         metavar="WORD,WORD",
         help="only titles with one of these",
     )
-    _add_not_title(p, "no titles with one of these")
+    _ = p.add_argument(
+        "--not-title",
+        type=_words,
+        default=(),
+        metavar="WORD,WORD",
+        help="no titles with one of these",
+    )
     _ = p.add_argument(
         "--min-conn",
         type=int,
@@ -465,31 +458,33 @@ def parser() -> argparse.ArgumentParser:
     )
 
     p = add(
-        "discard-rest",
-        "DIR [--max-conn N] [--reviewed] [flags]",
-        _discard_rest,
-        "set aside what is left of the frontier by a rule",
+        "set-aside",
+        "DIR [--reviewed | --early]",
+        lambda args, world: triage.set_aside(
+            _open(args, world), reviewed=args.reviewed, early=args.early
+        ),
+        "leave the rest of the frontier unread, once it holds next to nothing",
         (
-            "The papers get grade 1, and the rule goes into the coverage that status "
-            "reports. Must-includes stay, and so do papers that someone has read."
+            "It may go when enough papers in a row, read from the top, held nothing "
+            "for the survey; status says how many are enough. The rest gets grade 1, "
+            "and the coverage that status reports says what that rests on. "
+            "Must-includes stay, and so do papers that someone has read."
         ),
     )
-    _ = p.add_argument(
-        "--max-conn",
-        type=int,
-        metavar="N",
-        help="only papers that cite or are cited by at most N papers in the survey",
-    )
-    _ = p.add_argument(
+    how = p.add_mutually_exclusive_group()
+    _ = how.add_argument(
         "--reviewed",
         action="store_true",
+        help="you read every title that is left, so they count as read",
+    )
+    _ = how.add_argument(
+        "--early",
+        action="store_true",
         help=(
-            "you read every title this sets aside; alone it takes all it may. "
-            "Without it the papers count as never read"
+            "do not wait for enough in a row, as when the human wants a small survey; "
+            "the coverage then says so"
         ),
     )
-    _add_not_title(p, "leave papers whose title has one of these")
-    _ = p.add_argument("--dry-run", action="store_true", help="only count them")
 
     p = add(
         "trace",
@@ -637,12 +632,6 @@ def parser() -> argparse.ArgumentParser:
         "texts", nargs="+", metavar="REPO", help="a GitHub or Hugging Face link"
     )
     return ap
-
-
-def _add_not_title(p: argparse.ArgumentParser, does: str) -> None:
-    _ = p.add_argument(
-        "--not-title", type=_words, default=(), metavar="WORD,WORD", help=does
-    )
 
 
 def main(argv: list[str], world: World) -> int:

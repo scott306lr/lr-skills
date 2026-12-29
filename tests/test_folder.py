@@ -93,7 +93,9 @@ def test_a_folder_people_already_have_opens(old: Folder) -> None:
     assert "new papers of grade 4 and up by round: r0=1, r?=1\n" in out
     assert "last trace: both from 1 paper(s) → 4 found, 1 new" in out
     assert "2 paper(s) named by id; not in S2: 2601.22484." in out
-    assert "Set aside by rule (2026-01-03):** 1 papers" in out
+    assert (
+        "Set aside unread (2026-01-03):** 1 papers, with ≤1 ties to the survey." in out
+    )
     out = old.run("show", "frontier", "--full").out
     assert out.startswith("# target: Qwen")
     assert "· conn 2 (0 cite it), weight " in out
@@ -306,16 +308,16 @@ def test_a_change_that_dies_at_any_step_is_made_whole_or_not_at_all(
         assert not list(folder.dir.glob(".commit*"))
         return seen, folder.files()
 
-    rule = ("--max-conn", 9)
     made = copied("made")
-    _ = runner.run_apart(SURVEY_PY, "discard-rest", made.dir, *rule)  # dated today too
+    # Dated today too.
+    _ = runner.run_apart(SURVEY_PY, "set-aside", made.dir, "--early")
     before, after = state(copied("before")), state(made)
     found: list[tuple[str, dict[str, str]]] = []
     ended = 9  # as BREAK_OFF does
     while ended == 9:
         broken = copied(f"broken{len(found)}")
         steps = ("-c", BREAK_OFF, "steps", len(found), broken.dir)
-        command = (SURVEY_PY, "discard-rest", broken.dir, *rule)
+        command = (SURVEY_PY, "set-aside", broken.dir, "--early")
         ended = runner.exit_code(*steps, *command)
         found.append(state(broken))
     made_at = found.index(after)
@@ -329,10 +331,10 @@ def test_a_change_that_finds_no_room_changes_nothing(
     old.enter(*(record(f"p{n}", f"Paper {n}") for n in range(100)))
     before = old.files()
     room = ("-c", BREAK_OFF, "bytes", 20_000, old.dir)
-    command = (SURVEY_PY, "discard-rest", old.dir, "--max-conn", 9)
+    command = (SURVEY_PY, "set-aside", old.dir, "--early")
     assert "File too large" in runner.run_apart(*room, *command, code=1).err
     assert old.files() == before
-    _ = old.run("discard-rest", "--max-conn", 9)
+    _ = old.run("set-aside", "--early")
     assert old.papers()["dddd4444"]["grade"] == 1
 
 

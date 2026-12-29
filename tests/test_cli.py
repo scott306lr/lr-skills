@@ -22,7 +22,7 @@ ON_A_SURVEY = {
     "seed": ("--query", "q"),
     "show": ("frontier",),
     "triage": (),
-    "discard-rest": ("--reviewed",),
+    "set-aside": ("--reviewed",),
     "trace": (),
     "status": (),
     "dupes": (),

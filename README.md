@@ -60,7 +60,9 @@ page is detail.
 1. **Frame.** You agree on the question, the scope, what makes a paper matter to you, and
    the papers that must be in.
 2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
-   to 5 by title and abstract. From 3 up it is in the survey.
+   to 5 by title and abstract. From 3 up it is in the survey. What is tied to it by
+   citations, or reads like it, comes first in the list, and after enough papers in a row
+   that do not belong the rest may stay unread. The summary says how many.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
    and 3 repeat until new rounds bring no more of them.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a

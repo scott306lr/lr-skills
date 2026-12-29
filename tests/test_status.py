@@ -98,7 +98,7 @@ def test_nothing_is_saturated_while_a_paper_waits_to_be_judged(
 ) -> None:
     frontier.enter(KEEP, grade=4)
     assert "not known yet: 3 paper(s) wait" in status_after(frontier, 5, 3)
-    _ = frontier.run("discard-rest", "--reviewed")
+    _ = frontier.run("set-aside", "--reviewed")
     assert "SATURATED" in frontier.run("status").out
 
 
@@ -204,10 +204,9 @@ ways; new ones by round: r0=1, r1=2 (stop rule k=2).
 - **Grades:** 4 of grade 4, 1 of grade 1, 1 without a grade.
 - **Never read, even by title:** 0 of 6 papers, set aside by a rule.
 - **Reading depth, from grade 3 up:** pass 1: 3, pass 2: 1.
-- **Set aside by rule (2026-01-02):** 7 papers with ≤1 ties to the survey, without a \
-look at each.
-- **Set aside by rule (2026-01-02):** 7 papers with ≤1 ties to the survey and titles \
-not matching `moe`, without a look at each.
+- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the survey.
+- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the survey and titles \
+not matching `moe`.
 - **Set aside by title:** 10 papers in 2 batch(es), after a read of their titles.
 - **Duplicates folded:** 2 S2 record(s) merged into existing nodes as aliases.
 """
