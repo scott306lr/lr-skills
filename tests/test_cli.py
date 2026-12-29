@@ -3,6 +3,7 @@ readers' prompts and the program's own hints name."""
 
 from __future__ import annotations
 
+import ast
 import re
 import shlex
 from typing import TYPE_CHECKING
@@ -131,6 +132,19 @@ def test_a_prompt_names_commands_that_exist(folder: Folder) -> None:
 
 
 # -- starting it ---------------------------------------------------------------------
+def test_an_old_python_is_told_what_is_needed(runner: Runner) -> None:
+    pretend = (
+        "import runpy, sys; sys.version_info = (3, 9, 6); "
+        "runpy.run_path(sys.argv[1], run_name='__main__')"
+    )
+    done = runner.run_apart("-c", pretend, SURVEY_PY, code=1)
+    assert done.out == ""
+    assert done.err.startswith("survey.py needs Python 3.10 or newer, and this is 3.9.")
+    assert len(done.err.splitlines()) == 1
+    # It gets as far as saying so only if that Python can read the file.
+    _ = ast.parse(SURVEY_PY.read_text(encoding="utf-8"), feature_version=(3, 6))
+
+
 def test_it_starts_from_any_folder_and_by_itself(runner: Runner) -> None:
     out = runner.run_apart(SURVEY_PY, "--help").out
     assert out.startswith("usage: survey.py COMMAND DIR ...")
