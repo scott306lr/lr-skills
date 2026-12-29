@@ -111,6 +111,9 @@ python3 .../survey.py triage DIR <<'END'
 END
 ```
 
+A list ends with an ID like `rest-9c0d`, which stands for all papers on it that have no
+line of their own: once you have read every title, a last line `rest-9c0d 1` grades them.
+
 Define threads, the sub-topics of the survey, as soon as clusters show
 (`init DIR --thread ID:NAME`), and give every paper in the survey one: each thread gets
 its own reader and its own lane of the atlas.

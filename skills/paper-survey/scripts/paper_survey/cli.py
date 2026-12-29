@@ -513,7 +513,9 @@ def parser() -> argparse.ArgumentParser:
             f"One line per paper: {triage.LINE}. ID may be the start of one. GRADE is "
             "how much the paper matters to the question, from 1 (off topic) to 5 "
             f"(answers it). From {IN_SURVEY} up it is in the survey, and from "
-            f"{TO_TRACE} up trace follows its citations. '-' leaves a part as it is."
+            f"{TO_TRACE} up trace follows its citations. '-' leaves a part as it is. "
+            "A list of the frontier ends with the ID that stands for all of its papers "
+            "that have no line of their own."
         ),
     )
 

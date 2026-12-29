@@ -91,7 +91,7 @@ Each survey is one folder of plain files:
 | `atlas.html` | the interactive map, in a single file |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
 | `meta.json` | the question, the scope, your criteria, the sub-topics and the search history |
-| `.cache/` | answers from Semantic Scholar, so nothing is asked twice |
+| `.cache/` | answers from Semantic Scholar, so nothing is asked twice, and the last list that Claude saw |
 
 ## Your key
 

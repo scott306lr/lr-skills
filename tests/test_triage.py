@@ -78,7 +78,8 @@ is cited; words: its place among all of these, before any filter, by how its tit
 abstract alone read, against those you graded and the question; equal ones share the \
 last place; state: grade, reading pass (p0: nobody read it), thread)
 c1|2|0.87|3|2025|10|- p0|Niche
-next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
+next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
+{name_of_rest(out)} is all papers above without a line of their own
 """
     )
     out = linked.run("show", "survey", "--top", 1).out
@@ -94,6 +95,13 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
         "# question: Q?\n# left-out (0, 0 shown): papers with a grade below 3"
     )
     assert "next:" not in out
+
+
+def name_of_rest(listing: str) -> str:
+    """What stands for the rest of a list, as the list itself says."""
+    found = re.search(r"the ID (rest-\w+) is all papers above", listing)
+    assert found
+    return found[1]
 
 
 @pytest.mark.parametrize("view", ["frontier", "left-out", "hubs"])
@@ -522,6 +530,34 @@ def test_the_file_has_papers_by_grade_then_citations(folder: Folder) -> None:
     folder.enter(record("c", "Of little use"), grade=2)
     _ = folder.judge("a - A")
     assert list(folder.papers()) == ["c", "b", "a"]
+
+
+def test_the_rest_of_a_list_takes_one_line(folder: Folder) -> None:
+    folder.enter(*(record(f"p{n}", f"Paper {n}") for n in range(9)))
+    shown = folder.listed("frontier", "--top", 6)
+    rest = name_of_rest(folder.run("show", "frontier", "--top", 6).out)
+    # Someone else grades one of them meanwhile.
+    _ = folder.judge(f"{shown[1]} 3")
+    _ = folder.run("init", "--thread", "A:Alpha")
+    out = folder.judge(f"{rest} 1", f"{shown[0]} 5 A", f"{shown[2]} 2").out
+    assert "recorded 5 paper(s): 1 of grade 5, 1 of grade 2, 3 of grade 1" in out
+    given = grades(folder)
+    assert [given[pid] for pid in shown] == [5, 3, 2, 1, 1, 1]
+    # Nobody has seen the others.
+    others = given.keys() - set(shown)
+    assert {given[pid] for pid in others} == {None}
+
+
+def test_the_rest_is_of_the_last_list_only(folder: Folder) -> None:
+    folder.enter(*(record(f"p{n}", f"Paper {n}") for n in range(9)))
+    rest = name_of_rest(folder.run("show", "frontier", "--top", 6).out)
+    _ = folder.run("show", "frontier", "--top", 3)
+    before = folder.files()
+    for name in (rest, "rest-", "rest-0000"):
+        done = folder.judge(f"{name} 1", code=1)
+        assert f"{name!r} is not the last list that was shown: list again" in done.err
+        assert "nothing recorded" in done.err
+    assert folder.files() == before
 
 
 def test_a_full_id_is_no_prefix(folder: Folder) -> None:

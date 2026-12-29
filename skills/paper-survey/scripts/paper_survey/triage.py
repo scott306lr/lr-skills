@@ -11,6 +11,7 @@ from paper_survey.folder import (
     DEEP_READ,
     GRADES,
     IN_SURVEY,
+    REST,
     Duplicates,
     Entry,
     Order,
@@ -244,7 +245,12 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
         choose = "names the ones to read: some of each thread, and the counter-papers"
         say(next_step(choose, "note", survey.dir, "ID"))
     elif view != "hubs":
-        say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
+        takes = f"takes '{LINE}' lines"
+        if view == "frontier" and (
+            rest := survey.remember_list([entry.paper for entry in shown])
+        ):
+            takes += f"; the ID {rest} is all papers above without a line of their own"
+        say(next_step(takes, "triage", survey.dir))
     if view == "regrade":
         hold = "says that the others hold, once two lists in a row moved none"
         say(next_step(hold, "init", survey.dir, "--grades-hold"))
@@ -252,22 +258,23 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
 
 
 # -- recording grades ----------------------------------------------------------------
-def _judgement(survey: Survey, line: str) -> tuple[str, Triage, list[str]]:
-    """What one line says, of which paper, and every problem with it but for a thread
+def _judgement(survey: Survey, line: str) -> tuple[list[str], Triage, list[str]]:
+    """What one line says, of which papers, and every problem with it but for a thread
     that the survey does not have."""
     match line.split():
         case [_, _, word, *_] if word in _OLD_WORDS - survey.config.threads.keys():
             now = f"the grade says it all, and {IN_SURVEY} and up is in the survey"
             problem = f"want '{LINE}' without {word!r}, as {now}"
-            return "", Triage(), [f"{problem}: got {line.strip()!r}"]
+            return [], Triage(), [f"{problem}: got {line.strip()!r}"]
         case [token, grade, *rest] if len(rest) <= 1:
             pass
         case _:
-            return "", Triage(), [f"want '{LINE}', got {line.strip()!r}"]
+            return [], Triage(), [f"want '{LINE}', got {line.strip()!r}"]
     problems: list[str] = []
-    pid = ""
+    papers: list[Paper] = []
     try:
-        pid = survey.find(token).id
+        is_list = token.startswith(REST)
+        papers = survey.listed(token) if is_list else [survey.find(token)]
     except SurveyError as e:
         problems.append(str(e))
     # "-" leaves that part as it is.
@@ -277,28 +284,33 @@ def _judgement(survey: Survey, line: str) -> tuple[str, Triage, list[str]]:
         grade=next((g for g in GRADES if str(g) == grade), None),
         thread=next((t for t in rest if t != "-"), None),
     )
-    return pid, said, problems
+    return [p.id for p in papers], said, problems
 
 
 def triage(survey: Survey, text: str) -> int:
-    """Record the judgements in `text`, a line each ('#' starts a comment). When one is
-    wrong none is recorded, so that the same text can be corrected and sent again."""
+    """Record the judgements in `text`, a line each ('#' starts a comment). A line for
+    the rest of a list leaves out the papers with a line of their own. When one is wrong
+    none is recorded, so that the same text can be corrected and sent again."""
     judgements: list[tuple[str, Triage]] = []
+    for_rest: list[tuple[str, Triage]] = []
     errors: list[str] = []
     missing: dict[str, None] = {}  # threads, each once however many lines name it
     for n, line in enumerate(text.splitlines(), 1):
         if written := line.partition("#")[0].strip():
-            pid, said, problems = _judgement(survey, written)
+            pids, said, problems = _judgement(survey, written)
             if said.thread and (unknown := survey.config.no_thread(said.thread)):
                 problems.append(unknown)
                 missing[said.thread] = None
             if problems:
                 errors.append(f"line {n}: {'; '.join(problems)}")
             else:
-                judgements.append((pid, said))
+                those = for_rest if written.startswith(REST) else judgements
+                those += [(pid, said) for pid in pids]
     if errors:
         steps = map(survey.step_to_define, missing)
         raise SurveyError("\n".join([*errors, "nothing recorded", *steps]))
+    alone = {pid for pid, _ in judgements}
+    judgements += [(pid, said) for pid, said in for_rest if pid not in alone]
     if not judgements:
         msg = f"nothing to record: write a '{LINE}' line per paper to standard input"
         raise SurveyError(msg)

@@ -4,7 +4,8 @@
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
   meta.json      question, scope, years, target, criteria, seed queries, trace history,
                  config
-  .cache/        raw answers of S2 and arXiv (never refetched), and the lock
+  .cache/        raw answers of S2 and arXiv (never refetched), the lock, and the
+                 last list that was shown
   notes/         per-paper @citekey.md notes
   SUMMARY.md, atlas.json, atlas.html   written later
 
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import difflib
 import fcntl
+import hashlib
 import json
 import math
 import re
@@ -35,7 +37,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
-from paper_survey.world import next_step
+from paper_survey.world import next_step, save_text
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -396,7 +398,9 @@ class Duplicates:
 class Files:
     """The parts of the folder that other modules read and write."""
 
-    cache: Path  # answers of S2 and arXiv; deleting it only costs refetching them
+    # Answers of S2 and arXiv, and the last list that was shown. Deleting it only costs
+    # refetching them and listing again.
+    cache: Path
     notes: Path
     summary: Path
     atlas_config: Path
@@ -818,6 +822,10 @@ def _put_config(meta: _Meta, config: Config) -> None:
 
 def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
     return {**(old or {}), "name": t.name, "sub": t.sub}
+
+
+# How the name of a list begins, which no id does.
+REST = "rest-"
 
 
 # -- which papers are one work -----------------------------------------------
@@ -1398,6 +1406,37 @@ class Survey:
         return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- triage
+    def remember_list(self, papers: Sequence[Paper]) -> str:
+        """Keep a list that was shown, in place of the one before. Returns the name that
+        `listed` takes, or "" in a folder that nobody may write to. The name comes from
+        what is on the list, so that only who saw its end can know it."""
+        ids = [p.id for p in papers]
+        name = REST + hashlib.sha256(" ".join(ids).encode()).hexdigest()[:4]
+        try:
+            save_text(self._last_list, json.dumps({name: ids}))
+        except OSError:
+            return ""
+        return name
+
+    def listed(self, name: str) -> list[Paper]:
+        """The papers of the list with this name that have no grade yet. Raises
+        SurveyError when it is not the last one."""
+        try:
+            kept = cast("object", json.loads(self._last_list.read_text("utf-8")))
+        except (OSError, ValueError):
+            kept = {}
+        lists = cast("dict[str, list[str]]", kept)
+        if name not in lists:
+            msg = f"{name!r} is not the last list that was shown: list again"
+            raise SurveyError(msg)
+        waiting = {p.id for p in self.frontier}
+        papers = {p.id: p for pid in lists[name] if (p := self.get(pid))}
+        return [p for pid, p in papers.items() if pid in waiting]
+
+    @property
+    def _last_list(self) -> Path:
+        return self.files.cache / "last-list"  # no .json, as no answer of S2
+
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
         """Record judgements of papers, by id, one after the other. Returns how many
         papers changed."""

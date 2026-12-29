@@ -180,6 +180,9 @@ def test_a_folder_nobody_may_write_to_can_be_read(old: Folder) -> None:
     old.dir.chmod(0o555)
     try:
         assert "papers: 4" in old.run("status").out
+        out = old.run("show", "frontier").out
+        assert "# frontier (1, 1 shown)" in out
+        assert "rest-" not in out
     finally:
         old.dir.chmod(0o755)
 
