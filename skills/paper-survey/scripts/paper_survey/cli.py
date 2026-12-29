@@ -457,7 +457,7 @@ def parser() -> argparse.ArgumentParser:
         help=(
             "the order within a grade, for the survey: links, the closest ties to the "
             "others first (the default); foundations, those that most of them cite; "
-            "recent, the latest year"
+            "recent, the latest date"
         ),
     )
     _ = p.add_argument(

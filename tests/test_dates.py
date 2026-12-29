@@ -52,6 +52,26 @@ def test_the_newest_come_first_also_within_a_year(folder: Folder) -> None:
     assert folder.listed("survey", "--by", "recent") == in_time
 
 
+def test_a_list_shows_the_date_and_no_more_than_is_known(folder: Folder) -> None:
+    unknown = {**record("none", "Of nobody knows when"), "year": None}
+    folder.enter(BETWEEN, record("some", "Of some day", year=2025), unknown, grade=4)
+    out = folder.run("show", "survey", "--by", "recent").out
+    dates = re.findall(r"^\w+\|0\|0\.00\|(.+?)\|", out, re.MULTILINE)
+    assert dates == ["2025", "2025-03-02", "?"]
+    in_full = folder.run("show", "mid", "some", "none").out
+    assert re.findall(r"^### \w+ · (\S+) ·", in_full, re.MULTILINE) == [
+        "2025-03-02",
+        "2025",
+        "?",
+    ]
+
+
+def test_a_new_note_has_the_date(folder: Folder) -> None:
+    folder.enter(BETWEEN, grade=4)
+    _ = folder.run("note", "mid")
+    assert "\ndate: 2025-03-02\n" in folder.note("mid").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("found", [[PREPRINT, PRINTED], [PRINTED, PREPRINT]])
 def test_a_work_is_as_old_as_its_first_record(
     folder: Folder, outside: Outside, found: list[dict[str, object]]
@@ -114,7 +134,7 @@ def test_a_day_that_was_known_stays_known(folder: Folder, outside: Outside) -> N
         _ = folder.run("seed", "--query", "q")
         # Else the kept answer would come again.
         _ = [path.unlink() for path in (folder.dir / ".cache").glob("*.json")]
-        assert "|2024|" in folder.run("show", "survey").out
+        assert "|2024-01-30|" in folder.run("show", "survey").out
 
 
 def test_a_near_title_from_the_year_beside_that_of_any_record_is_one_to_check(

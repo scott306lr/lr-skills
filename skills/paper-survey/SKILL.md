@@ -213,7 +213,7 @@ One coherent account of the field as it stands, with these sections:
 
 - **Reading list**, first, as this is what the human came for: the papers to read
   themselves, in reading order, from the core and the counter-papers. For each, why it
-  matters, what to look for, its year, and whether it is read for the idea (old, its
+  matters, what to look for, its date, and whether it is read for the idea (old, its
   numbers dated), the evidence (recent) or the framing.
 - **The direction**: the problem, why it matters, the threads.
 - **Foundations**: the hubs in the survey, a line each.

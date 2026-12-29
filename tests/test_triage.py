@@ -72,11 +72,12 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
         == f"""# question: Q?
 # frontier (3, 1 shown): papers nobody has judged yet, by words and \
 weight together
-# id|conn|weight|words|year|cites|state|title   (conn: how many papers in the survey \
+# id|conn|weight|words|date|cites|state|title   (conn: how many papers in the survey \
 it cites or is cited by; weight: conn, with a tie worth less the more its cited paper \
 is cited; words: its place among all of these, before any filter, by how its title and \
 abstract alone read, against those you graded and the question; equal ones share the \
-last place; state: grade, reading pass (p0: nobody read it), thread)
+last place; date: when it first came out, be it as a preprint; state: grade, reading \
+pass (p0: nobody read it), thread)
 c1|2|0.87|3|2025|10|- p0|Niche
 next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
 {name_of_rest(out)} is all papers above without a line of their own
@@ -284,10 +285,11 @@ def test_the_hubs_are_what_the_survey_builds_on(linked: Folder) -> None:
         == """# question: Q?
 # hubs (4, 4 shown): what the survey builds on, whatever its grade: the \
 papers it cites most, by in-cites
-# id|conn|weight|in-cites|year|cites|state|title   (conn: how many papers in the \
+# id|conn|weight|in-cites|date|cites|state|title   (conn: how many papers in the \
 survey it cites or is cited by; weight: conn, with a tie worth less the more its cited \
-paper is cited; in-cites: how many papers in the survey cite it; state: grade, reading \
-pass (p0: nobody read it), thread)
+paper is cited; in-cites: how many papers in the survey cite it; date: when \
+it first came out, be it as a preprint; state: grade, reading pass (p0: nobody read \
+it), thread)
 c2|3|0.26|3|2025|100000|- p0|Famous
 c1|2|0.87|2|2025|10|2 p1|Niche
 c0|1|0.43|1|2025|10|- p0|Unconnected
@@ -435,7 +437,7 @@ def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
     assert ", by grade, then in-cites\n" in out
     assert "b4|2|0.18|2|2019|90000|4 p1|Most built on\n" in out
     out = ranked.run("show", "survey", "--by", "recent").out
-    assert ", by grade, then year\n" in out
+    assert ", by grade, then date\n" in out
     assert "c4|0|0.00|2026|10|4 p1|Newest\n" in out
 
 

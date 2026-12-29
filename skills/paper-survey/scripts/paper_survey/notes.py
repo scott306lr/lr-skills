@@ -134,7 +134,7 @@ type: paper note
 title: "{p.title.replace('"', "'")}"
 authors: {", ".join(p.authors) or "?"}
 venue: "{p.venue or "Preprint"}"
-date: {p.year or ""}
+date: {p.date}
 grade: {p.grade or ""}
 pass: {p.reading_pass}
 s2id: {p.id}

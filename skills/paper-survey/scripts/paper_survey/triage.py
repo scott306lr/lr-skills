@@ -72,7 +72,7 @@ OWN_ORDER: Mapping[View, _GoesBy] = {
 _WITHIN_GRADE: Mapping[Order, _GoesBy] = {
     "links": _GoesBy("weight"),
     "foundations": _GoesBy("in-cites", "in-cites"),
-    "recent": _GoesBy("year"),
+    "recent": _GoesBy("date"),
 }
 LINE = "ID GRADE [THREAD]"
 _OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
@@ -151,7 +151,7 @@ def _mark(survey: Survey, p: Paper) -> str:
 def _columns(more: str | None = None) -> list[str]:
     """The columns of a list, with one `more` if its order goes by that."""
     extra = [more] if more else []
-    return ["id", "conn", "weight", *extra, "year", "cites", "state", "title"]
+    return ["id", "conn", "weight", *extra, "date", "cites", "state", "title"]
 
 
 def _legend(columns: Sequence[str]) -> str:
@@ -165,6 +165,7 @@ def _legend(columns: Sequence[str]) -> str:
             "ones share the last place"
         ),
         "in-cites": "how many papers in the survey cite it",
+        "date": "when it first came out, be it as a preprint",
         "state": "grade, reading pass (p0: nobody read it), thread",
     }
     told = "; ".join(f"{c}: {meanings[c]}" for c in columns if c in meanings)
@@ -179,7 +180,7 @@ def _row(survey: Survey, entry: Entry, columns: Sequence[str]) -> str:
         "weight": f"{tie.weight:.2f}",
         "words": str(entry.by_words),
         "in-cites": str(tie.citing),
-        "year": str(p.year or "?"),
+        "date": p.date or "?",
         "cites": str(p.cites),
         "state": _state(p),
         "title": _mark(survey, p) + p.title[:_TITLE],
@@ -196,7 +197,7 @@ def _block(survey: Survey, p: Paper) -> str:
     """A paper with what a grade goes by."""
     head = [
         survey.short_id(p),
-        str(p.year or "?"),
+        p.date or "?",
         _state(p),
         _mark(survey, p) + p.title,
     ]
