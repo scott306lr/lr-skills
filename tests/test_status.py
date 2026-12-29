@@ -64,6 +64,29 @@ def test_status_counts_the_papers(frontier: Folder) -> None:
     assert "never read, even by title: 0 of 4 papers" in out
 
 
+def test_status_counts_the_papers_of_each_thread(folder: Folder) -> None:
+    folder.enter(KEEP, grade=4, thread="A")
+    folder.enter(record("k2", "One more case"), grade=3, thread="A")
+    folder.enter(record("d1", "Left out"), grade=2, thread="B")
+    folder.enter(record("k3", "Without a thread"), grade=3)
+    # The thread that nobody found a paper for is the one to see.
+    rows = """\
+  threads, each with its papers in the survey:
+    A Alpha: 2, of them 1 of grade 4 and up
+    B Beta: none
+    on no thread: 1
+"""
+    assert rows in folder.run("status").out
+
+
+def test_a_survey_may_have_no_threads_yet(folder: Folder) -> None:
+    folder.set_meta(threads={})
+    assert "thread" not in folder.run("status").out
+    folder.enter(KEEP, grade=4)
+    rows = "  threads, each with its papers in the survey:\n    on no thread: 1\n"
+    assert rows in folder.run("status").out
+
+
 def test_a_search_is_saturated_once_citations_and_new_searches_have_run_dry(
     folder: Folder,
 ) -> None:

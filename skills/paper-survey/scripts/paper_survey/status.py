@@ -58,6 +58,23 @@ def _outside(survey: Survey) -> str:
     return f"{len(survey.outside)} paper(s), which nobody had to judge"
 
 
+def _threads(survey: Survey) -> list[str]:
+    """How many papers each thread has in the survey, a line each, and how many are on
+    none. A thread without any is there too, as nobody would miss it otherwise."""
+    names = {tid: f"{tid} {t.name}" for tid, t in survey.config.threads.items()}
+    held = Counter(p.thread for p in survey.graded(IN_SURVEY))
+    key = Counter(p.thread for p in survey.graded(TO_TRACE))
+    rows = [
+        f"{name}: {held[tid]}, of them {key[tid]} {_WORTH_TRACING}"
+        if held[tid]
+        else f"{name}: none"
+        for tid, name in names.items()
+    ]
+    if loose := held.total() - sum(held[tid] for tid in names):
+        rows.append(f"on no thread: {loose}")
+    return rows
+
+
 def rests_on(stretch: Stretch) -> str:
     """When papers were left unread, and how safe that is."""
     if not stretch.is_enough:
@@ -309,6 +326,10 @@ def status(survey: Survey, *, provenance: bool) -> int:
     if passes:
         depth = ", ".join(f"{n} at pass {p}" for p, n in sorted(passes.items()))
         say(f"  in the survey, from grade {IN_SURVEY} up: {depth}")
+    if threads := _threads(survey):
+        say("  threads, each with its papers in the survey:")
+        for thread in threads:
+            say(f"    {thread}")
     if steps := survey.steps:
         say(f"  steps, each with its new papers {_WORTH_TRACING}:")
         for step in steps:
