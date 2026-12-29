@@ -1,0 +1,113 @@
+# paper-survey
+
+A Claude Code plugin that surveys a research field for you. It follows citations
+until nothing new turns up, reads the core papers in depth, and hands you a ranked
+reading list, a summary and an interactive map.
+
+It is for a researcher who enters a field and wants to know what to read, and why.
+A chat answer names the papers a model remembers. This builds the citation graph
+from [Semantic Scholar](https://www.semanticscholar.org/), keeps every decision on
+disk, and tells you what it did not read.
+
+## Quickstart
+
+You need Claude Code, Python 3.10 or newer, and macOS or Linux.
+
+**1. Install the plugin**
+
+```bash
+claude plugin marketplace add scott306lr/paper-survey
+claude plugin install paper-survey@paper-survey
+```
+
+To undo, run `claude plugin uninstall paper-survey@paper-survey`.
+
+**2. Set up your Semantic Scholar key**
+
+A survey sends far more requests than Semantic Scholar allows without a key. Keys
+are free: [request one](https://www.semanticscholar.org/product/api#api-key-form)
+and it comes by email. Then paste this into your terminal, and paste the key when
+it asks:
+
+```bash
+{ mkdir -p ~/.config/s2 && chmod 700 ~/.config/s2
+printf 'Paste your key, then press Enter: '; read -rs S2_KEY; echo
+printf '%s\n' "$S2_KEY" > ~/.config/s2/api_key; unset S2_KEY; }
+```
+
+The key does not show as you paste it. It stays out of your shell history, and only
+your account can read the file.
+
+**3. Start a survey**, inside Claude Code, in the folder where it should live:
+
+```
+/paper-survey:paper-survey how can speculative decoding stay fast at large batch sizes?
+```
+
+It tests your key first and says what is wrong if it does not work. The rest of this
+page is detail.
+
+## What happens in a survey
+
+1. **Frame.** You agree on the question, the scope and the papers that must be in.
+2. **Search and triage.** Claude searches several phrasings and judges each paper by
+   title and abstract.
+3. **Follow citations**, in both directions, from the papers it kept. Steps 2 and 3
+   repeat until new rounds add nothing worth keeping.
+4. **Read the core.** One reader per sub-topic takes the full text and fills in a
+   note for each paper.
+5. **Summarize.** You get the reading list, the state of the field, open questions,
+   and what stayed unread.
+6. **Map**, if you want one: a web page with a timeline per sub-topic, the citation
+   links and the research groups.
+
+Claude decides what to keep, and you correct it at the end. Its judgments rest on
+abstracts for most papers, so read the ones that matter to you yourself.
+
+## What you get
+
+Each survey is one folder of plain files:
+
+| File | Holds |
+|---|---|
+| `SUMMARY.md` | the reading list and the state of the field |
+| `notes/` | one note per paper read in depth |
+| `atlas.html` | the interactive map, in a single file |
+| `papers.jsonl`, `edges.jsonl` | every paper seen, with its verdict, and who cites whom |
+| `meta.json` | the question, the sub-topics and the search history |
+| `.cache/` | answers from Semantic Scholar, so nothing is asked twice |
+
+## Your key
+
+- `S2_API_KEY` in the environment is used before the file. Start Claude Code from a
+  shell that has it.
+- To replace the key, run the commands of step 2 again. To remove it, delete
+  `~/.config/s2/api_key`.
+- The key is sent only to `api.semanticscholar.org`. It is never written into the
+  survey folder.
+- A new key allows one request per second. All surveys on your machine share that
+  pace, so a large one takes a while. An interrupted search or trace can be resumed.
+
+| It says | Do this |
+|---|---|
+| no S2 API key | do step 2, or check that Claude Code sees `S2_API_KEY` |
+| the key contains non-alphanumeric characters, or has the wrong length | paste it again: something else came along with it |
+| S2 rejected the API key (403) | the key was mistyped or is no longer valid: paste it again or request a new one |
+| rate-limited | wait; it slows down and tries again by itself |
+
+## What it touches
+
+- It reads from Semantic Scholar and arXiv, and from GitHub and Hugging Face to check
+  code links. For GitHub it uses `GITHUB_TOKEN` or your `gh` login if there is one.
+- Claude reads papers in full on arXiv or its mirror ar5iv. When your question is
+  about tools or practice, it also reads documentation, blogs and forums on the web.
+- The map loads its fonts from Google each time it is opened.
+- It writes to the survey folder, and one small file in `~/.cache/s2` that keeps the
+  pace.
+- Nothing is published unless you ask to share it. If you share a survey, credit Semantic
+  Scholar, as [its license](https://www.semanticscholar.org/product/api/license)
+  requires.
+
+## License
+
+[MIT](LICENSE)

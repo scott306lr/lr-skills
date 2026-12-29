@@ -52,12 +52,10 @@ resume command once S2 answers `check` again.
 **0. Frame the direction (with the human).** First search the working
 directory for surveys, related-work files and prior-art notes already
 written: the papers they cite are must-includes, and what they cover narrows
-the question. Then call the Skill tool for `grilling` and align before any
-seeding: the survey question in one or two lines (the destination that fixes
+the question. Then align with the human before any seeding, asking what is
+unclear and recommending an answer to each question: the survey question in one or two lines (the destination that fixes
 scope), the adjacent topics in and out of scope, the must-include papers, and
-what the human will do with the result. Scope found late costs a re-survey.
-When the human wants the decisions recorded as docs, point them to
-`/grill-with-docs`. Then `store.py init DIR` with `--question`, `--target`
+what the human will do with the result. Scope found late costs a re-survey. Then `store.py init DIR` with `--question`, `--target`
 (what the survey serves: the system, architecture or experiment; every
 worksheet view prints it, so triage judges papers against it), the starting
 `--query`s, `--field`s, `--facet`s and a `--facet-rule` per facet. Re-running
@@ -173,8 +171,8 @@ seven standard tabs, filled as follows:
 
 Map one facet to marker shape and one to a ring; others become `filters`, and
 one can add a `badge` after each label. Done when the build reports `standard
-views: all present`; publish that page as it is with the Artifact tool (CI
-checks the page code, and the data is escaped JSON). To update a published
+views: all present`; give the human the path of the page. Publish it only when
+they ask to share it: as it is, with the Artifact tool. To update a published
 atlas, read the live page and run `atlas.py --diff LIVE.html DIR/atlas.html`
 first, so the republish changes only what you meant. A new view is a module
 in `assets/atlas/` registered with `addTab()`; the `atlas.py` docstring has
