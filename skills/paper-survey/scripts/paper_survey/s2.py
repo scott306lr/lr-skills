@@ -581,26 +581,40 @@ class S2:
         data = page.get("data") or []
         return data[0] if data and data[0].get("paperId") else None
 
-    def links(self, asked: Sequence[Links], limit: int) -> Iterator[list[S2Paper]]:
-        """The papers at the other end of each of these links: a list for each, in the
-        order asked, of up to `limit` papers in S2's own order. It is empty when S2 no
-        longer has the paper.
+    def links(
+        self, asked: Sequence[Links], limit: int
+    ) -> Iterator[list[tuple[Links, list[S2Paper]]]]:
+        """Each of these links, in the order asked, with up to `limit` papers at the
+        other end, in S2's own order. There are none when S2 withholds them or no longer
+        has the paper. They come as many at a time as are there before S2 has to be
+        asked for the next.
 
         The links of many papers come in one request where that brings all of them, and
         are kept as the answers to the requests for one paper each. So whatever S2 has
         answered is not asked for again, whichever papers are asked for next."""
         packs = _Packs(
-            links
-            for links in asked
-            if self._kept(_page_request(links, 0, limit)) is None
+            links for links in asked if self._kept_page(links, limit) is None
         )
         pages: dict[Links, _LinkPage] = {}
+        there: list[tuple[Links, list[S2Paper]]] = []
         for links in asked:
+            page = pages.pop(links, None) or self._kept_page(links, limit)
+            goes_on = page and page.get("next") and limit > _PAGE
+            if there and (page is None or goes_on):
+                yield there
+                there = []
             while pack := packs.pack(links):
                 for one, found in packs.came(pack, self._ask_together(pack)):
                     pages[one] = _first_page(one, found, limit)
                     self._keep(_page_request(one, 0, limit), pages[one])
-            yield self._read(links, limit, pages.pop(links, None))
+            page = page or pages.pop(links, None)
+            there.append((links, self._read(links, limit, page)))
+        if there:
+            yield there
+
+    def _kept_page(self, links: Links, limit: int) -> _LinkPage | None:
+        """The first page of these links, if it is in the cache."""
+        return cast("_LinkPage | None", self._kept(_page_request(links, 0, limit)))
 
     def _ask_together(self, pack: Sequence[Links]) -> list[_Linked | None]:
         """What S2 has of each paper of a pack; nothing at all if that is too much."""

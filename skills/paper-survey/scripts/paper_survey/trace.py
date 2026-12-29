@@ -32,6 +32,7 @@ from urllib.error import HTTPError
 from paper_survey.folder import (
     DIRECTIONS,
     TO_TRACE,
+    Answer,
     Paper,
     Survey,
     SurveyError,
@@ -136,20 +137,22 @@ def _listed(client: S2, survey: Survey, page: str) -> tuple[list[S2Paper], list[
     return list({p["paperId"]: p for p in found}.values()), held
 
 
-def _add_bibliography(survey: Survey, world: World, client: S2, source: Paper) -> None:
-    """Enter what a paper cites from its arXiv page, if it has one and arXiv answers."""
-    cache = survey.files.cache
-    page = fetch_arxiv_html(world, source.arxiv, cache) if source.arxiv else ""
-    if page is None:
-        survey.add_bibliography(source.id, None)
-        return
-    found, held = _listed(client, survey, page)
+def _bibliography(survey: Survey, world: World, client: S2, source: Paper) -> Answer:
+    """What a paper cites from its arXiv page, if it has one."""
+    found: list[S2Paper] | None = []
+    held: list[str] = []
+    if source.arxiv:
+        page = fetch_arxiv_html(world, source.arxiv, survey.files.cache)
+        if page is None:
+            found = None
+        else:
+            found, held = _listed(client, survey, page)
     if found or held:
         warn(
-            f"      no S2 references; {len(found) + len(held)} from the arXiv HTML",
-            "bibliography",
+            f"      no S2 references; {len(found or []) + len(held)} from the arXiv",
+            "HTML bibliography",
         )
-    survey.add_bibliography(source.id, found, held)
+    return Answer(source.id, "backward", found, from_arxiv=True, held=held)
 
 
 def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
@@ -218,6 +221,15 @@ def trace(
     answers = client.links(
         [_links(source, way) for source in sources for way in todo[source.id]], limit
     )
+    came: dict[Links, list[S2Paper]] = {}
+    # What came at once is entered at once, before anything is waited for.
+    to_enter: list[Answer] = []
+
+    def enter() -> None:
+        if to_enter:
+            survey.add_traces(to_enter)
+            to_enter.clear()
+
     warn(f"tracing {direction} from {len(sources)} paper(s)")
     for i, source in enumerate(sources, 1):
         if source.id in hubs:
@@ -233,11 +245,17 @@ def trace(
         warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
         try:
             for way in todo[source.id]:
-                found = next(answers)
+                links = _links(source, way)
+                if links not in came:
+                    enter()
+                    came = dict(next(answers))
+                found = came.pop(links)
                 if found or way == "forward":
-                    survey.add_trace(source.id, way, found)
-                else:
-                    _add_bibliography(survey, world, client, source)
+                    to_enter.append(Answer(source.id, way, found))
+                    continue
+                if source.arxiv:
+                    enter()
+                to_enter.append(_bibliography(survey, world, client, source))
         except S2Error:
             so_far = survey.open_round
             say(
@@ -246,6 +264,7 @@ def trace(
             )
             raise
 
+    enter()
     closed = survey.close_round(direction, skipped=skipped, hubs=len(hubs))
     if not closed.is_evidence:
         say(

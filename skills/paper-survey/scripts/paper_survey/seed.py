@@ -21,9 +21,11 @@ if TYPE_CHECKING:
 
 def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int:
     """Look papers up and enter them. Returns the number of new papers."""
-    new = 0
-    for ident, p in zip(idents, client.lookup(idents), strict=True):
-        new += survey.add_named(ident, p)
+    if not idents:
+        return 0
+    records = dict(zip(idents, client.lookup(idents), strict=True))
+    new = survey.add_named(records)
+    for ident, p in records.items():
         found = (p.get("title") or "")[:70] if p else "not in S2"
         warn(f"must-include {ident}: {found}")
     return new

@@ -246,6 +246,20 @@ class Round:
 
 
 @dataclass(frozen=True)
+class Answer:
+    """What tracing one way from a paper gave: the papers that it cites (backward) or
+    that cite it (forward)."""
+
+    source: str  # its id
+    direction: Direction
+    found: Sequence[S2Paper] | None  # None when its bibliography could not be read
+    # S2 lists no references, so they are from its own bibliography. `held` has the ids
+    # of those that the survey has already. It counts as traced whatever that gave.
+    from_arxiv: bool = False
+    held: Collection[str] = ()
+
+
+@dataclass(frozen=True)
 class OpenRound:
     """What the round of citation tracing in progress has come to, over all its runs."""
 
@@ -668,6 +682,9 @@ class _Contents:
     papers: dict[str, _Record]
     citations: dict[Citation, _Edge]
     meta: _Meta
+    # What `enter` finds a work by: its node by every id, and by every mark of it (see
+    # `_identity`). Made when first needed, as that takes a look at every paper.
+    _known: tuple[dict[str, str], dict[str, str]] | None = None
 
     def text(self) -> dict[str, str]:
         """The files that hold this, by name."""
@@ -765,11 +782,13 @@ class _Contents:
         held under another id becomes an alias of that node. `origin` is what a new node
         says of how it got here. Returns the node of each record, and how many are
         new."""
-        owner = self.owner()
-        holder: dict[str, str] = {}
-        for pid, r in self.papers.items():
-            for key in _identity(_as_paper(r)):
-                _ = holder.setdefault(key, pid)
+        if self._known is None:
+            holder: dict[str, str] = {}
+            for pid, r in self.papers.items():
+                for key in _identity(_as_paper(r)):
+                    _ = holder.setdefault(key, pid)
+            self._known = self.owner(), holder
+        owner, holder = self._known
         nodes: list[str] = []
         new = 0
         for p in found:
@@ -823,6 +842,7 @@ class _Contents:
                     k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
         k["aliases"] = [pid for pid in aliases if pid != keep]
+        self._known = None
         self.move_citations(dict.fromkeys(drops, keep))
 
 
@@ -1220,14 +1240,18 @@ class Survey:
             _, new = c.enter(found, self._origin("seed", f"search:{query}", 0))
         return new
 
-    def add_named(self, ident: str, found: S2Paper | None) -> int:
-        """Enter a paper the user named by `ident` as a must-include; `found` is
-        None when S2 has no such paper. Returns how many papers are new."""
+    def add_named(self, records: Mapping[str, S2Paper | None]) -> int:
+        """Enter papers the user named as must-includes, by what the user called them;
+        None for one that S2 does not have. Returns how many papers are new."""
+        total = 0
         with self._change() as c:
-            origin = self._origin("seed", f"id:{ident}", 0)
-            nodes, new = c.enter([found] if found else [], origin)
-            c.meta.setdefault("must_include", {})[ident] = nodes[0] if nodes else None
-        return new
+            named = c.meta.setdefault("must_include", {})
+            for ident, found in records.items():
+                origin = self._origin("seed", f"id:{ident}", 0)
+                nodes, new = c.enter([found] if found else [], origin)
+                named[ident] = nodes[0] if nodes else None
+                total += new
+        return total
 
     def _origin(self, role: str, via: str, number: int) -> dict[str, object]:
         """What a node says of how it got here."""
@@ -1275,59 +1299,43 @@ class Survey:
             or any(not (t.get("again") or t.get("unanswered")) for t in lines),
         )
 
-    def add_trace(
-        self, source: str, direction: Direction, found: Sequence[S2Paper]
-    ) -> None:
-        """Enter what S2 says that a paper cites (backward) or is cited by (forward)."""
-        via = "ref_of" if direction == "backward" else "cited_by"
-        self._add_trace(source, direction, via, found, {})
-
-    def add_bibliography(
-        self, source: str, found: Sequence[S2Paper] | None, held: Collection[str] = ()
-    ) -> None:
-        """What to enter backward for a paper that S2 lists no references for: those its
-        own bibliography gave, or None when that could not be read. `held` has the ids
-        of those that the survey has already. The paper counts as traced all the
-        same."""
-        line: _Traced = {
-            "no_refs": True,
-            "recovered": bool(found or held),
-            "unanswered": found is None,
-        }
-        self._add_trace(source, "backward", "arxiv_ref_of", found or [], line, held)
-
-    def _add_trace(
-        self,
-        source: str,
-        direction: Direction,
-        via: str,
-        found: Sequence[S2Paper],
-        line: _Traced,
-        held: Collection[str] = (),
-    ) -> None:
+    def add_traces(self, answers: Iterable[Answer]) -> None:
+        """Enter what tracing gave. It is one change, whose cost goes by the size of the
+        survey: so give many answers at once, when many are there."""
         with self._change() as c:
-            r = self._node(c, source)
-            node = r["paperId"]
-            again = bool(r.get(_TRACED_KEY[direction]))
-            r[_TRACED_KEY[direction]] = True
-            number = self.open_round.number
-            origin = self._origin(direction, f"{via}:{node}", number)
-            others, new = c.enter(found, origin)
-            nodes = (self._node(c, pid)["paperId"] for pid in held)
-            others += [pid for pid in dict.fromkeys(nodes) if pid not in others]
-            before = len(c.citations)
-            for other in others:
-                if direction == "backward":
-                    c.cite(node, other)
-                else:
-                    c.cite(other, node)
-            progress = c.progress()
-            line = {"found": len(others), "new": new, "again": again, **line}
-            # By the id asked for: if it was merged into another source of this
-            # round meanwhile, that one has a line of its own.
-            progress["finished"][f"{source}:{direction}"] = line
-            progress["edges"] += len(c.citations) - before
-            c.meta["trace_partial"] = progress
+            for answer in answers:
+                self._add_trace(c, answer)
+
+    def _add_trace(self, c: _Contents, answer: Answer) -> None:
+        r = self._node(c, answer.source)
+        node = r["paperId"]
+        direction = answer.direction
+        again = bool(r.get(_TRACED_KEY[direction]))
+        r[_TRACED_KEY[direction]] = True
+        via = "ref_of" if direction == "backward" else "cited_by"
+        if answer.from_arxiv:
+            via = f"arxiv_{via}"
+        origin = self._origin(direction, f"{via}:{node}", self.open_round.number)
+        others, new = c.enter(answer.found or [], origin)
+        held = (self._node(c, pid)["paperId"] for pid in answer.held)
+        others += [pid for pid in dict.fromkeys(held) if pid not in others]
+        before = len(c.citations)
+        for other in others:
+            if direction == "backward":
+                c.cite(node, other)
+            else:
+                c.cite(other, node)
+        line: _Traced = {"found": len(others), "new": new, "again": again}
+        if answer.from_arxiv:
+            line["no_refs"] = True
+            line["recovered"] = bool(others)
+            line["unanswered"] = answer.found is None
+        progress = c.progress()
+        # By the id asked for: if it was merged into another source of this round
+        # meanwhile, that one has a line of its own.
+        progress["finished"][f"{answer.source}:{direction}"] = line
+        progress["edges"] += len(c.citations) - before
+        c.meta["trace_partial"] = progress
 
     def skip_hubs(self, sources: Iterable[str]) -> None:
         """Mark papers too widely cited to trace from, so that they do not count as

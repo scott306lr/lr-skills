@@ -168,11 +168,9 @@ def _links(
 ) -> dict[str, list[str]]:
     """The ids of what cites each paper, asked for with these counts."""
     asked = [Links(pid, "citations", count) for pid, count in counts.items()]
-    found = client.links(asked, limit)
-    return {
-        pid: [p["paperId"] for p in papers]
-        for pid, papers in zip(counts, found, strict=True)
-    }
+    found = [each for some in client.links(asked, limit) for each in some]
+    assert [links for links, _ in found] == asked
+    return {links.paper: [p["paperId"] for p in papers] for links, papers in found}
 
 
 def _cite(outside: Outside, size: int = 0, **counts: int) -> dict[str, list[str]]:
@@ -192,6 +190,35 @@ def test_links_that_fit_in_one_answer_are_one_request(outside: Outside) -> None:
     asked = [address.partition("?")[0].rpartition("v1")[2] for address in outside.asked]
     # The fourth would not fit in a page, and the fifth not beside those before it.
     assert asked == ["/paper/batch", "/paper/p4/citations", "/paper/p5/citations"]
+
+
+def test_links_are_handed_over_before_s2_is_asked_for_more(outside: Outside) -> None:
+    counts = {"p1": 5, "p2": 5, "p3": 1200, "p4": 5, "p5": 5}
+    _ = _cite(outside, **counts)
+    asked = [Links(pid, "citations", count) for pid, count in counts.items()]
+    seen = [
+        ([links.paper for links, _ in some], len(outside.asked))
+        for some in S2(outside.world()).links(asked, 1000)
+    ]
+    assert seen == [(["p1", "p2"], 1), (["p3", "p4", "p5"], 2)]
+
+
+def test_links_are_handed_over_before_a_paper_takes_more_pages(
+    outside: Outside, tmp_path: Path
+) -> None:
+    counts = {"p1": 5, "p2": 1200, "p3": 5}
+    all_of_them = _cite(outside, **counts)
+    client = S2(outside.world(), tmp_path)
+    _ = _links(client, counts)  # the first page of each is kept
+    asked = [Links(pid, "citations", count) for pid, count in counts.items()]
+    before = len(outside.asked)
+    answers = client.links(asked, 3000)
+    assert [links.paper for links, _ in next(answers)] == ["p1"]
+    assert len(outside.asked) == before
+    rest = {
+        links.paper: [p["paperId"] for p in found] for links, found in next(answers)
+    }
+    assert rest == {pid: all_of_them[pid] for pid in ("p2", "p3")}
 
 
 @pytest.mark.parametrize("limit", [1, 3, 1200, 3000])

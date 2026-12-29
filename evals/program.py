@@ -20,7 +20,14 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
-from paper_survey.folder import GRADES, IN_SURVEY, TO_TRACE, Survey, normal_title
+from paper_survey.folder import (
+    GRADES,
+    IN_SURVEY,
+    TO_TRACE,
+    Answer,
+    Survey,
+    normal_title,
+)
 from paper_survey.stopping import enough
 from paper_survey.world import World
 
@@ -143,12 +150,15 @@ class ProgramOrder:
         _ = _run("triage", self._dir, typed="\n".join(lines))
         self._judged |= works
         survey = Survey.open(Path(self._dir), _world())
+        # What `trace` enters, but for papers that the review does not have.
+        found: list[Answer] = []
         for pid in sorted(pid for pid, yes in answers.items() if yes):
-            # What `trace` enters, but for papers that the review does not have.
             if cited := self._cited[pid]:
-                survey.add_trace(self._node[pid], "backward", cited)
+                found.append(Answer(self._node[pid], "backward", cited))
             if citing := self._citing[pid]:
-                survey.add_trace(self._node[pid], "forward", citing)
+                found.append(Answer(self._node[pid], "forward", citing))
+        if found:
+            survey.add_traces(found)
 
     def next(self, count: int) -> list[str]:
         # Another record of a paper that was judged is known at sight.

@@ -11,13 +11,15 @@ from multiprocessing import get_context
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from paper_survey.folder import Survey, Triage
+from paper_survey.folder import Answer, Survey, SurveyError, Triage
 from paper_survey.world import World
 
 from tests.support import SURVEY_PY, Folder, record
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from paper_survey.s2 import S2Paper
 
     from tests.support import Outside, Record, Runner
 
@@ -347,6 +349,30 @@ def test_a_change_that_cannot_be_saved_is_not_shown_either(old: Folder) -> None:
     finally:
         old.dir.chmod(0o755)
     assert survey.queries == ["q"]
+
+
+def test_what_many_traces_gave_is_entered_whole_or_not_at_all(old: Folder) -> None:
+    survey = Survey.open(old.dir, World())
+    before = old.files()
+    good = Answer("aaaa1111", "backward", [])
+    with pytest.raises(SurveyError):
+        survey.add_traces([good, Answer("no such paper", "backward", [])])
+    assert old.files() == before
+    survey.add_traces([good, Answer("cccc3333", "backward", [])])
+    assert old.papers()["aaaa1111"]["traced_back"]
+    assert old.papers()["cccc3333"]["traced_back"]
+
+
+def test_a_work_that_two_answers_bring_under_two_ids_is_one_paper(old: Folder) -> None:
+    title = "One work that S2 has two records of"
+    found = [cast("S2Paper", cast("object", record(p, title))) for p in ("x1", "x2")]
+    survey = Survey.open(old.dir, World())
+    survey.add_traces(
+        Answer(source, "backward", [paper])
+        for source, paper in zip(("aaaa1111", "bbbb2222"), found, strict=True)
+    )
+    assert old.papers()["x1"]["aliases"] == ["x2"]
+    assert ("bbbb2222", "x1") in old.edges()
 
 
 # -- none undoes another -------------------------------------------------------------

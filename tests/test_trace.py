@@ -457,6 +457,23 @@ def test_a_resume_in_more_directions_keeps_the_round_straight(
     assert (row["sources"], row["skipped"], row["discovered"]) == (2, 0, 2)
 
 
+def test_a_stop_during_a_bibliography_keeps_the_papers_before_it(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter({**KEEP1, "paperId": "a1"}, SPECLA, grade=4)
+    # What the first brings in is known by its title when the second names it.
+    outside.references["a1"] = [record("me", MEDUSA)]
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.goes_down_for(WORKSHOP)
+    done = folder.run("trace", "--direction", "backward", code=1)
+    assert "round 1 is unfinished: 1 paper(s) traced so far" in done.out
+    assert folder.edges() == [("a1", "me")]
+    assert not any("Medusa" in address for address in outside.asked)
+    outside.recovers()
+    _ = folder.run("trace", "--direction", "backward")
+    assert folder.edges() == [("a1", "me"), ("k1", "me")]
+
+
 def test_a_stop_keeps_what_s2_had_answered_for_papers_not_yet_entered(
     folder: Folder, outside: Outside
 ) -> None:
