@@ -47,6 +47,7 @@ def test_a_round_goes_from_grade_4_and_up_to_what_they_cite_and_who_cites_them(
             "no_refs": 0,
             "arxiv_recovered": 0,
             "unanswered": {},
+            "named": 0,
         }
     ]
     assert "round 1: 1 paper(s) traced, 0 already traced" in done.out
@@ -224,7 +225,8 @@ def test_a_source_without_a_bibliography_is_reported(
     done = folder.run("trace", "--direction", "backward")
     assert "S2 has no reference list for 2 of the traced papers" in done.out
     assert "and arXiv had 0\n" in done.out
-    assert "nobody looked at what 2 cite: only searches" in done.out
+    without = "A keep paper without an arXiv id"
+    assert f"at what 2 cite ({SPECLA['title']}; {without}): only searches" in done.out
     assert [a for a in outside.asked if a.startswith("arxiv.org")] == [PAGE]
 
 
@@ -631,6 +633,66 @@ def test_a_source_that_arxiv_has_nothing_for_in_the_end_is_lost(
     status = folder.run("status").out
     assert "from 2 paper(s), 2 without a reference list: 0\n" in status
     assert "2 of the 2 traced in all have no reference list" in status
+    assert f"cite ({SPECLA['title']}; One that is not on arXiv)\n" in status
+
+
+def test_a_paper_counts_once_among_those_without_a_reference_list(
+    folder: Folder,
+) -> None:
+    again = record("k2", "The same under another name")
+    folder.enter(SPECLA, again, grade=4)
+    _ = folder.run("trace")
+    said = "have no reference list, so nobody looked at what they cite"
+    _ = folder.run("merge", "k1", "k2")
+    status = folder.run("status").out
+    assert f"1 of the 2 traced in all {said} ({SPECLA['title']})\n" in status
+
+
+def test_a_reference_list_that_turns_up_is_no_longer_missing(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, grade=4)
+    _ = folder.run("trace")
+    assert "have no reference list" in folder.run("status").out
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    _ = folder.run("trace", "--from", "k1")
+    assert folder.edges() == [("k1", "me")]
+    assert "have no reference list" not in folder.run("status").out
+
+
+def test_a_paper_that_an_old_round_may_have_counted_is_not_named(
+    folder: Folder,
+) -> None:
+    folder.enter(SPECLA, grade=4, traced_back=True, traced_fwd=True)
+    folder.set_meta(traces=[{"round": 1, "sources": 9, "no_refs": 3}])
+    _ = folder.run("trace", "--from", "k1")
+    said = (
+        "3 of the 9 traced in all have no reference list, so nobody looked at what they"
+    )
+    assert f"{said} cite\n" in folder.run("status").out
+
+
+def test_a_paper_keeps_its_reference_list_when_none_comes_back(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, grade=4)
+    outside.references["k1"] = [REFERENCE2]
+    _ = folder.run("trace")
+    outside.references.clear()
+    _ = folder.run("trace", "--from", "k1")
+    assert "have no reference list" not in folder.run("status").out
+
+
+def test_one_reference_list_is_enough_for_two_records_of_a_work(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, KEEP2, grade=4)
+    outside.references["k2"] = [REFERENCE2]
+    _ = folder.run("trace")
+    assert "1 of the 2 traced in all have no" in folder.run("status").out
+    _ = folder.run("merge", "k1", "k2")
+    assert "have no reference list" not in folder.run("status").out
 
 
 def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(

@@ -303,6 +303,19 @@ class Round:
 
 
 @dataclass(frozen=True)
+class Lost:
+    """The papers that were traced and have no reference list, each once."""
+
+    papers: tuple[Paper, ...]
+    unnamed: int  # more of them, from rounds that kept only how many there were
+
+    @property
+    def count(self) -> int:
+        """How many there are."""
+        return len(self.papers) + self.unnamed
+
+
+@dataclass(frozen=True)
 class Searches:
     """The searches made between two rounds, or before the first."""
 
@@ -453,6 +466,7 @@ _Node = TypedDict(
         "last_search": "int | None",
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
+        "no_references": "bool | None",  # it was traced backward, and has no list
         "hub_skipped": "int | None",
         "aliases": "list[str] | None",
     },
@@ -527,6 +541,10 @@ class _Trace(TypedDict, total=False):
     # The papers that arXiv did not answer for, until it does, by id; and whether
     # `sources` counts them, as S2 answered for their other direction.
     unanswered: dict[str, bool]
+    # How many of the sources without a reference list say so themselves, by
+    # `no_references`. In old folders none does, and this is missing. When one of theirs
+    # is traced again, nobody can tell whether it was counted, so the sum may be off.
+    named: int
 
 
 class _Rule(TypedDict, total=False):
@@ -744,6 +762,11 @@ def _as_round(number: int, t: _Trace, *, is_open: bool) -> Round:
         lost=without - unanswered,
         unanswered=unanswered,
     )
+
+
+def _unnamed(t: _Trace) -> int:
+    """How many papers this round found without a reference list that do not say so."""
+    return _as_round(0, t, is_open=False).lost - (t.get("named") or 0)
 
 
 def _as_set_aside(r: _Rule) -> SetAside:
@@ -1105,6 +1128,11 @@ class _Contents:
                 if r.get(flag):
                     k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
+        # One list is enough to have looked at what the work cites.
+        lists = [r.get("no_references") for r in records if r.get("traced_back")]
+        _ = k.pop("no_references", None)
+        if False in lists or (lists and None not in lists):
+            k["no_references"] = False not in lists
         # The work came in with its first record, and any may have been found since.
         first = min(records, key=_came_in)
         if first is not k:
@@ -1725,7 +1753,11 @@ class Survey:
             line["recovered"] = bool(others)
             line["unanswered"] = answer.found is None
         if direction == "backward" and answer.found is not None:
-            self._settle(c, node, recovered=bool(others))
+            settled = self._settle(c, node, recovered=bool(others))
+            if others:
+                r["no_references"] = False
+            elif settled or not again:
+                _ = r.setdefault("no_references", True)
         progress = c.progress()
         # By the id asked for: if it was merged into another source of this round
         # meanwhile, that one has a line of its own.
@@ -1733,15 +1765,19 @@ class Survey:
         progress["edges"] += len(c.citations) - before
         c.meta["trace_partial"] = progress
 
-    def _settle(self, c: _Contents, source: str, *, recovered: bool) -> None:
+    def _settle(self, c: _Contents, source: str, *, recovered: bool) -> bool:
         """Correct the rounds in which arXiv did not answer for this source: now it is
-        known whether there are references."""
+        known whether there are references. Returns whether there was such a round."""
+        settled = False
         for row in c.meta.get("traces") or []:
             waiting = row.get("unanswered") or {}
             for pid in [p for p in waiting if self._owner.get(p, p) == source]:
                 is_counted = waiting.pop(pid)
                 row["sources"] = (row.get("sources") or 0) + (not is_counted)
                 row["arxiv_recovered"] = (row.get("arxiv_recovered") or 0) + recovered
+                row["named"] = (row.get("named") or 0) + (not recovered)
+                settled = True
+        return settled
 
     def skip_hubs(self, sources: Iterable[str]) -> None:
         """Mark papers too widely cited to trace from, so that they do not count as
@@ -1759,6 +1795,9 @@ class Survey:
             _ = c.meta.pop("trace_partial", None)
             if done.is_news:
                 row = _as_trace(done, skipped, hubs)
+                # Papers traced by an older version, in a round it began, do not say so.
+                says = (self._node(c, p.id).get("no_references") for p in done.lost)
+                row["named"] = sum(said is not None for said in says)
                 c.meta.setdefault("traces", []).append(row)
         return done
 
@@ -1797,6 +1836,16 @@ class Survey:
             if named := new[Named, place]:
                 steps.append(Step(Named(named), brought[Named, place]))
         return steps
+
+    @property
+    def lost(self) -> Lost:
+        """The papers of which nobody could look at what they cite."""
+        nodes = self._contents.papers
+        known = [
+            p for pid, p in self._papers.items() if nodes[pid].get("no_references")
+        ]
+        traces = self._contents.meta.get("traces") or []
+        return Lost(tuple(known), sum(map(_unnamed, traces)))
 
     @property
     def to_repeat(self) -> Repeat:

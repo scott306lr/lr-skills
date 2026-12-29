@@ -38,7 +38,7 @@ from paper_survey.folder import (
     SurveyError,
 )
 from paper_survey.s2 import NOT_FOUND, S2, Links, S2Error, S2Paper
-from paper_survey.status import say_search
+from paper_survey.status import say_search, titles_in_brackets
 from paper_survey.titles import normal_title
 from paper_survey.world import NO_ANSWER, World, next_step, save_text, say, warn
 
@@ -288,8 +288,9 @@ def trace(
             f"{closed.recovered}",
         )
         if closed.lost:
+            which = titles_in_brackets(closed.lost)
             say(
-                f"  nobody looked at what {len(closed.lost)} cite:",
+                f"  nobody looked at what {len(closed.lost)} cite{which}:",
                 "only searches in new words find that",
             )
     _say_unanswered(survey, closed.unanswered)

@@ -426,6 +426,25 @@ def test_what_people_share_does_not_say_where_the_folder_is(folder: Folder) -> N
     assert not any(where in text for text in shared)
 
 
+def test_status_names_the_papers_without_a_reference_list_when_they_are_few(
+    folder: Folder,
+) -> None:
+    folder.enter(KEEP, grade=4)
+    _ = folder.run("trace")
+    cite = "so nobody looked at what they cite"
+    assert f"{cite} ({KEEP['title']})\n" in folder.run("status").out
+    # A round from before their names were on record has only their number.
+    before = {"round": 1, "sources": 9, "no_refs": 3}
+    folder.set_meta(traces=[before, *folder.meta()["traces"]])
+    out = folder.run("status", "--provenance").out
+    assert out.count(f"{cite} (among them {KEEP['title']})") == 2
+    folder.enter(*(record(f"m{n}", f"More {n}") for n in range(8)), grade=4)
+    _ = folder.run("trace")
+    assert f"12 of the 18 traced in all have no reference list, {cite}\n" in (
+        folder.run("status").out
+    )
+
+
 def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> None:
     folder.enter(KEEP, record("k2", "Keep two"), grade=4, round=1)
     folder.enter(record("k3", "Keep three"), grade=4, **{"pass": 2})

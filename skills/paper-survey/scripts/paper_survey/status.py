@@ -23,7 +23,7 @@ from paper_survey.stopping import FOUND_PER_MISSED, SURPRISE
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
 
 # How many papers new searches have to return, each counted once and none of them a new
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 SEARCHED_ENOUGH = 100
 # The papers that the stop rule counts, which are those that a trace starts from.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
+_FEW = 8  # papers that a line names
 
 
 def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str:
@@ -181,6 +182,14 @@ def say_search(survey: Survey) -> None:
     say(next_line)
 
 
+def titles_in_brackets(papers: Collection[Paper], some: str = "") -> str:
+    """The titles of these papers in brackets, after the word `some`. "" when there are
+    none, or too many to look up one by one."""
+    if not 0 < len(papers) <= _FEW:
+        return ""
+    return f" ({some}{'; '.join(p.title or p.id for p in papers)})"
+
+
 def _is_traced(p: Paper) -> bool:
     return len(p.traced) == len(DIRECTIONS)
 
@@ -195,12 +204,15 @@ def _traced(survey: Survey) -> str:
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
     rounds = [step.what for step in survey.steps if isinstance(step.what, Round)]
-    lost = sum(r.lost for r in rounds)
+    lost = survey.lost
     one_way = ""
-    if lost:
+    if lost.count:
         in_all = sum(r.sources for r in rounds)
-        one_way = f"; {lost} of the {in_all} traced in all have no reference list, so "
-        one_way += "nobody looked at what they cite"
+        some = "among them " if lost.unnamed else ""
+        one_way = (
+            f"; {lost.count} of the {in_all} traced in all have no reference list, so "
+            f"nobody looked at what they cite{titles_in_brackets(lost.papers, some)}"
+        )
     return (
         f"{traced} of {len(sources)} papers {_WORTH_TRACING} traced both ways"
         f"{passed_over}{one_way}"
