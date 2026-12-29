@@ -141,11 +141,13 @@ def _state(p: Paper) -> str:
 
 
 def _mark(survey: Survey, p: Paper) -> str:
-    """What stands before the title of a paper that the human named, or that the years
-    of the survey leave out."""
+    """What stands before the title of a paper that the human named, that the years of
+    the survey leave out, or whose date is no sign that it is the newest."""
+    ahead = "[dated ahead] " if survey.is_ahead(p) else ""
     if survey.is_outside(p):
-        return "[outside the years] "
-    return "[must-include] " if p in survey.must_include.values() else ""
+        return f"{ahead}[outside the years] "
+    named = p in survey.must_include.values()
+    return f"{ahead}[must-include] " if named else ahead
 
 
 def _columns(more: str | None = None) -> list[str]:

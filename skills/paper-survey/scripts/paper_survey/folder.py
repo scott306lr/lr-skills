@@ -1337,6 +1337,12 @@ class Survey:
         """Whether it is one of `outside`."""
         return paper.id in self._outside
 
+    def is_ahead(self, paper: Paper) -> bool:
+        """Whether its date is still to come. S2 gives an article that can be read
+        already the date of the issue that will print it."""
+        date = paper.date
+        return date > self._world.today()[: len(date)]
+
     @property
     def inside(self) -> list[Paper]:
         """All the other papers."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from calendar import timegm
 from typing import TYPE_CHECKING
 
 import pytest
@@ -64,6 +65,24 @@ def test_a_list_shows_the_date_and_no_more_than_is_known(folder: Folder) -> None
         "2025",
         "?",
     ]
+
+
+def test_a_list_marks_a_date_that_is_still_to_come(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.clock = timegm((2026, 12, 29, 12, 0, 0))
+    folder.enter(
+        record("issue", "Of an issue to come", date="2027-01-01"),
+        record("volume", "Of a volume to come", year=2027),
+        record("today", "Of today", date="2026-12-29"),
+        record("month", "Of this month", date="2026-12"),
+        record("year", "Of this year", year=2026),
+        grade=4,
+    )
+    out = folder.run("show", "survey").out
+    marked = re.findall(r"^(\w+)\|.*\|\[dated ahead\] Of ", out, re.MULTILINE)
+    assert sorted(marked) == ["issue", "volume"]
+    assert "[dated ahead] Of an issue" in folder.run("show", "issue").out
 
 
 def test_a_new_note_has_the_date(folder: Folder) -> None:
