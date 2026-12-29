@@ -116,8 +116,8 @@ class S2Error(RuntimeError):
 
 # -- the key ---------------------------------------------------------------
 KEY_HELP = (
-    "How to get a key and where to put it is under "
-    f"'Set up your Semantic Scholar key' in {PLUGIN / 'README.md'}"
+    "\nHow to get a key and where to put it is under "
+    f"'Set up your Semantic Scholar key' in\n  {PLUGIN / 'README.md'}"
 )
 _KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,64}")
 _NOT_IN_A_KEY = re.compile(r"[^A-Za-z0-9_-]")
@@ -261,7 +261,7 @@ class S2:
     def _refusal(self, e: HTTPError, address: str) -> S2Error:
         """The error for an answer that no retry will change."""
         if e.code == FORBIDDEN and self._key:
-            msg = f"S2 rejected the API key from {self._key_source} (403). {KEY_HELP}"
+            msg = f"S2 rejected the API key from {self._key_source} (403).{KEY_HELP}"
             return S2Error(msg)
         msg = f"HTTP {e.code} for https://{address}"
         with contextlib.suppress(*NO_ANSWER):  # its text may be cut off
@@ -285,7 +285,7 @@ class S2:
 
         problem = key_problem(self._key, self._key_source)
         if problem:
-            msg = f"{problem}. {KEY_HELP}"
+            msg = f"{problem}.{KEY_HELP}"
             raise S2Error(msg)
         data = json.dumps(body).encode() if body else None
         headers = {"Accept": "application/json"}
@@ -462,7 +462,7 @@ def check(world: World) -> int:
     if not key:
         # A survey makes thousands of requests; the keyless pool answers
         # most of them 429.
-        warn(f"FAIL: no S2 API key in $S2_API_KEY or {key_file(world)}. {KEY_HELP}")
+        warn(f"FAIL: no S2 API key in $S2_API_KEY or {key_file(world)}.{KEY_HELP}")
         return 1
     try:
         _ = S2(world).search("attention is all you need", limit=1)

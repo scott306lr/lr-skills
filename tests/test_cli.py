@@ -149,3 +149,15 @@ def test_it_starts_from_any_folder_and_by_itself(runner: Runner) -> None:
     out = runner.run_apart(SURVEY_PY, "--help").out
     assert out.startswith("usage: survey.py COMMAND DIR ...")
     assert SURVEY_PY.stat().st_mode & 0o111
+
+
+def test_a_reader_that_stops_early_gets_no_traceback(
+    frontier: Folder, runner: Runner
+) -> None:
+    pretend = (
+        "import os, runpy, sys; gone, out = os.pipe(); os.close(gone); os.dup2(out, 1);"
+        "sys.path.insert(0, os.path.dirname(sys.argv[1])); "
+        "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
+    command = (SURVEY_PY, "show", frontier.dir, "frontier")
+    assert runner.run_apart("-c", pretend, *command, code=1).err == ""

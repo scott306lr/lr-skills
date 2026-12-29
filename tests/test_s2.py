@@ -211,7 +211,7 @@ def test_check_says_what_is_wrong_with_a_key_without_asking_s2(
     assert problem in done.err
     assert KEY not in done.err
     assert outside.asked == []
-    place = re.search(r"is under '(.+)' in (.+\.md)$", done.err)
+    place = re.search(r"is under '(.+)' in\n  (/.+\.md)$", done.err)
     assert place  # The README is installed with the skill, and has that heading.
     heading, readme = place.groups()
     assert re.search(
@@ -228,7 +228,7 @@ def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
     client = S2(outside.world(), tmp_path)
     assert client.search("x", limit=1) == kept
     with pytest.raises(
-        S2Error, match=r"key from \$S2_API_KEY .*How to get a key"
+        S2Error, match=r"key from \$S2_API_KEY .*\nHow to get a key"
     ) as stop:
         _ = client.search("y", limit=1)
     assert KEY not in str(stop.value)

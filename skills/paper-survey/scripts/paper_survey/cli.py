@@ -9,6 +9,7 @@ Nothing there knows the command line, but for `next_step`, which names a command
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import replace
@@ -574,5 +575,18 @@ def main(argv: list[str], world: World) -> int:
     return 1
 
 
+def _run() -> int:
+    """Run the command that was typed. When what reads its output stops early, as `head`
+    does, it ends without a traceback, and with 1, as it may not have been done."""
+    try:
+        code = main(sys.argv[1:], World())
+        _ = sys.stdout.flush()
+    except BrokenPipeError:
+        # Python flushes once more as it ends, so give it a place to write to.
+        _ = os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    return code
+
+
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))
+    raise SystemExit(_run())
