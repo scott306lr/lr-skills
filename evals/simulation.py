@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 KNOWN = 3  # papers of either label that a run starts from
 BATCHES = 100  # a review is read in batches of a hundredth of it
+# The version of how a review is screened, here and in `program`. Raise it when that
+# changes, so that `compare` does not take the change for one of the order.
+SIMULATION = 1
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,8 @@ class Review:
 
 class Order(Protocol):
     """An order of the unread papers that may learn from what was read. It puts papers
-    that it holds for equal in the order of their lots, never of the corpus."""
+    that it holds for equal in the order of their lots. Its corpus is in that order too.
+    """
 
     def judge(self, answers: Mapping[str, bool]) -> None:
         """Take in which of these papers, by id, are included."""
@@ -100,6 +104,16 @@ def _lots(purpose: str, review: Review, start: int) -> Lots:
     return lambda pid: hashlib.sha256(f"{seed}{pid}".encode()).digest()
 
 
+def _by_lot(corpus: Corpus, lots: Lots) -> Corpus:
+    """The corpus in the order of the lots of its papers. What an order takes from where
+    papers stand, such as the record that names a work or how a sum is rounded, is then
+    up to chance and not to the file."""
+    papers = sorted(corpus.papers, key=lambda p: lots(p.id))
+    place = {p.id: n for n, p in enumerate(papers)}
+    citations = sorted(corpus.citations, key=lambda c: (place[c[0]], place[c[1]]))
+    return Corpus(tuple(papers), tuple(citations))
+
+
 def _known(review: Review, start: int) -> dict[str, bool]:
     """What a run starts from: some included papers, and as many of the others. Of a
     small review at most half of the included ones, so that there are some to find."""
@@ -123,8 +137,9 @@ def screen(review: Review, make: MakeOrder, start: int) -> Run:
     to_find = len(review.included - answers.keys())
     run: Run = {"unread": len(unread), "found_at": []}
     batch = -(-len(unread) // BATCHES)
+    lots = _lots("ties", review, start)
     with TemporaryDirectory(prefix="paper-survey-evals-") as folder:
-        order = make(review.corpus, _lots("ties", review, start), folder)
+        order = make(_by_lot(review.corpus, lots), lots, folder)
         # What comes after the last included paper changes no measure.
         while len(run["found_at"]) < to_find:
             order.judge(answers)
