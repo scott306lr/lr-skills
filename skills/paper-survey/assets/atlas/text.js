@@ -3,6 +3,12 @@
 const esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
 // The name of a facet, a value or a field as a person would write it.
 const words = function(name){ return String(name == null ? "" : name).replace(/_+/g, " ").trim(); };
+// How many of the works have each value of a facet ({facet, label, values}), as HTML. The
+// label stands before the numbers, since people write it as a name or as a question.
+const tally = function(f, works){
+  const counts = f.values.map(function(v){ return [works.filter(function(p){ return p.facets[f.facet] === v; }).length, v]; }).filter(function(c){ return c[0]; });
+  return counts.length ? esc(f.label) + ": " + counts.map(function(c){ return "<b>" + c[0] + "</b> " + esc(words(c[1])); }).join(" · ") : "";
+};
 const link = function(url, text){ return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(text) + "</a>"; };
 
 // `code` | **bold** | [@key; @key] | @key | [text](address) | address

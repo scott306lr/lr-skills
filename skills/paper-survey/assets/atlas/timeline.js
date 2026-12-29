@@ -178,7 +178,7 @@ function drawLinks(){
   items.push("<span>" + s('<circle r="6" fill="var(--muted)" stroke="var(--warn)" stroke-width="2"/>') + " counter-evidence</span>");
   const signs = Object.keys(BADGE.map).filter(function(v){ return BADGE.map[v]; });
   if (signs.length) items.push("<span>" + esc(BADGE.label) + ": " + signs.map(function(v){ return "<code>" + esc(BADGE.map[v]) + "</code> " + esc(words(v)); }).join(", ") + "</span>");
-  if (RING.facet) items.push("<span>" + s('<circle r="4" fill="var(--muted)"/><circle r="8" fill="none" stroke="var(--accent)" stroke-width="1.4"/>') + " " + esc(RING.label) + (RING.dashed.length ? " (dashed: " + esc(RING.dashed.map(words).join(", ")) + ")" : "") + "</span>");
+  if (RING.facet) items.push("<span>" + s('<circle r="4" fill="var(--muted)"/><circle r="8" fill="none" stroke="var(--accent)" stroke-width="1.4"/>') + " " + esc(RING.label) + (RING.solid.length ? ": " + esc(RING.solid.map(words).join(", ")) : "") + (RING.dashed.length ? " (dashed: " + esc(RING.dashed.map(words).join(", ")) + ")" : "") + "</span>");
   items.push('<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" stroke="var(--muted)" stroke-width="2"/></svg> builds on</span>');
   items.push('<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" stroke="var(--accent)" stroke-width="2"/></svg> built upon by</span>');
   $("#legend").innerHTML = items.join("");

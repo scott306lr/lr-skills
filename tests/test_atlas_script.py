@@ -139,6 +139,14 @@ def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
     assert panel.count("<td>") == 6
 
 
+def test_the_values_of_a_facet_are_counted_after_its_label(script: Script) -> None:
+    facet = {"facet": "how", "label": "How <fast>?", "values": ["by_hand", "b", "c"]}
+    works = [{"facets": {"how": how}} for how in ("c", "by_hand", "c", None)]
+    said = "How &lt;fast&gt;?: <b>1</b> by hand · <b>2</b> c"
+    assert script("tally", facet, works) == said
+    assert script("tally", facet, []) == ""
+
+
 def test_names_are_shown_as_words(script: Script) -> None:
     assert script("words", "batch_evidence") == "batch evidence"
     assert script("words", "measured-serving") == "measured-serving"

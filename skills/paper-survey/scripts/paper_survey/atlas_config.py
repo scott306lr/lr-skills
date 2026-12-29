@@ -126,7 +126,9 @@ class AtlasConfig(TypedDict, total=False):
     shape: Annotated[Shape, "a facet as the shape of a marker"]
     ring: Annotated[Ring, "a facet as the ring around it"]
     badge: Annotated[Badge, "a facet as a sign after its label"]
-    filters: Annotated[list[Filter], "facets to filter by"]
+    filters: Annotated[
+        list[Filter], "more facets to filter by, next to those of the three above"
+    ]
     background_threads: Annotated[
         list[_Thread], "lanes of works that need no deep read"
     ]

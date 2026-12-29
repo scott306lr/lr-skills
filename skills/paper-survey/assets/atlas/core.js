@@ -8,11 +8,12 @@ const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });
 const ORDER = DATA.threads.map(function(t){ return t.id; });
 const THREADS = {}; DATA.threads.forEach(function(t, i){ THREADS[t.id] = Object.assign({color: t.id ? "var(--c" + (i % 10) + ")" : "var(--muted)"}, t); });
-const labelled = function(style){ return Object.assign({}, style, {label: style.label || words(style.facet)}); };
+// Each facet once, with those of the marks, which go by the same label.
+const FILTERS = (DATA.filters || []).map(function(f){ return Object.assign({}, f, {label: f.label || words(f.facet)}); });
+const labelled = function(style){ return Object.assign({}, style, FILTERS.find(function(f){ return f.facet === style.facet; })); };
 const SHAPE = labelled(Object.assign({map: {}}, DATA.shape));
 const RING = labelled(Object.assign({solid: [], dashed: []}, DATA.ring));
 const CARDS = DATA.cards || {};
-const FILTERS = (DATA.filters || []).map(labelled);
 const BADGE = labelled(Object.assign({map: {}}, DATA.badge));
 const badgeOf = function(p){ return BADGE.facet ? (BADGE.map[p.facets[BADGE.facet]] || "") : ""; };
 
@@ -81,12 +82,9 @@ ON_FILTER.push(function(){
                 "<span><b>" + works.filter(function(p){ return p.read; }).length + "</b> read in depth</span>",
                 "<span><b>" + DATA.edges.filter(function(e){ return shown(P[e[0]], state) && shown(P[e[1]], state); }).length + "</b> citation links among them</span>"];
   if (undated) bits.push("<span><b>" + undated + "</b> without a year, only in the ranked list</span>");
-  if (SHAPE.facet){
-    const counts = (SHAPE.values || []).map(function(v){ return [m.filter(function(p){ return p.facets[SHAPE.facet] === v; }).length, v]; })
-      .filter(function(c){ return c[0]; }).map(function(c){ return "<b>" + c[0] + "</b> " + esc(words(c[1])); });
-    bits.push("<span>" + counts.join(" · ") + "</span>");
-  }
-  if (RING.facet) bits.push("<span><b>" + m.filter(function(p){ return ringOf(p); }).length + "</b> of " + m.length + " " + esc(RING.label) + "</span>");
+  FILTERS.filter(function(f){ return f.facet === SHAPE.facet || f.facet === RING.facet; }).forEach(function(f){
+    const counts = tally(f, m); if (counts) bits.push("<span>" + counts + "</span>");
+  });
   $("#stats").innerHTML = bits.join("");
 });
 
@@ -119,10 +117,9 @@ ON_FILTER.push(function(){
     count.textContent = DATA.papers.filter(function(p){ return shown(p, on); }).length;
   });
 });
-function facetFilter(facet){ const f = {facet: facet, chosen: new Set()}; state.facets.push(f); return f.chosen; }
 // A facet filter: a checkbox menu of the values.
 function multiSelect(host, label, facet, values){
-  const chosen = facetFilter(facet);
+  const chosen = new Set(); state.facets.push({facet: facet, chosen: chosen});
   host.innerHTML = '<details class="msel"><summary aria-label="Filter by ' + esc(label) + '">All</summary><div class="mopts">' +
     values.map(function(v){ return '<label><input type="checkbox" value="' + esc(v) + '"> ' + esc(words(v)) + "</label>"; }).join("") +
     '<button type="button" class="mclear">All</button></div></details>';
@@ -145,15 +142,6 @@ ORDER.forEach(function(t){
   b.onclick = function(){ state.threads.has(t) ? state.threads.delete(t) : state.threads.add(t); b.setAttribute("aria-pressed", state.threads.has(t)); applyFilters(); };
   $("#threadChips").appendChild(b);
 });
-if (SHAPE.facet){
-  $("#shapeLbl").textContent = SHAPE.label;
-  multiSelect($("#shapeSel"), SHAPE.label, SHAPE.facet, SHAPE.values || []);
-} else $("#shapeGroup").hidden = true;
-if (RING.facet){
-  $("#ringLbl").textContent = RING.label;
-  const chosen = facetFilter(RING.facet);
-  $("#ringOnly").onchange = function(e){ RING.solid.concat(RING.dashed).forEach(function(v){ e.target.checked ? chosen.add(v) : chosen.delete(v); }); applyFilters(); };
-} else $("#ringTog").hidden = true;
 FILTERS.forEach(function(f, i){
   const wrap = document.createElement("span"); wrap.className = "group";
   wrap.innerHTML = '<span class="lbl">' + esc(f.label) + '</span><span id="filter-' + i + '"></span>';

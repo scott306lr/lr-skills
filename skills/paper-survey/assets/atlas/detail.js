@@ -18,9 +18,10 @@ function select(k, scroll){
   const p = P[k], th = THREADS[p.thread] || {name: p.thread};
   const best = DATA.orders[0].id;
   const pills = ['<span class="pill">' + gradeOf(p) + '</span>', '<span class="pill">no. ' + p.rank[best] + " of " + DATA.papers.length + " by importance</span>"];
-  if (SHAPE.facet && p.facets[SHAPE.facet]) pills.push('<span class="pill">' + esc(SHAPE.label) + ": " + esc(words(p.facets[SHAPE.facet])) + "</span>");
-  if (RING.facet && p.facets[RING.facet]) pills.push('<span class="pill' + (ringOf(p) ? " ring" : "") + '">' + esc(RING.label) + ": " + esc(words(p.facets[RING.facet])) + "</span>");
-  FILTERS.forEach(function(f){ if (p.facets[f.facet]) pills.push('<span class="pill">' + esc(f.label) + ": " + esc(words(p.facets[f.facet])) + "</span>"); });
+  FILTERS.forEach(function(f){
+    const ring = f.facet === RING.facet && ringOf(p);
+    if (p.facets[f.facet]) pills.push('<span class="pill' + (ring ? " ring" : "") + '">' + esc(f.label) + ": " + esc(words(p.facets[f.facet])) + "</span>");
+  });
   if (p.counter) pills.push('<span class="pill warn">counter-evidence</span>');
   if (!p.read) pills.push('<span class="pill">not read in depth</span>');
   const source = p.arxiv ? link("https://arxiv.org/abs/" + p.arxiv, "arXiv " + p.arxiv) : p.url ? link(p.url, "source") : "";

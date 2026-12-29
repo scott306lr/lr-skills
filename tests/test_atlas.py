@@ -74,9 +74,7 @@ def test_works_are_placed_by_thread_and_month(two: Map) -> None:
     assert {p["key"]: p["thread"] for p in data["papers"]} == {two.k1: "A", two.k2: "B"}
     assert {p["key"]: p["month"] for p in data["papers"]} == {two.k1: 2, two.k2: 5}
     assert data["edges"] == [[two.k2, two.k1]]
-    values = ["lossless", "lossy"]
-    map_ = {"lossy": "diamond"}
-    assert data["shape"] == {"facet": "guarantee", "map": map_, "values": values}
+    assert data["shape"] == {"facet": "guarantee", "map": {"lossy": "diamond"}}
     first, second = data["threads"]
     assert first == {"id": "A", "name": "Alpha", "sub": "first"}
     assert second["id"] == "B"
@@ -203,6 +201,21 @@ def test_filters_and_badges_come_from_the_facets(two: Map) -> None:
     shown = {"facet": "guarantee", "label": "Output", "values": values}
     assert data["filters"] == [shown]
     assert data["badge"] == badge
+
+
+def test_every_facet_that_the_map_shows_has_one_filter(two: Map) -> None:
+    _ = two.folder.run("init", "--facet", "a=1", "--facet", "b=2", "--facet", "c=3")
+    _ = two.build(
+        shape={"facet": "a", "label": "Shape"},
+        ring={"facet": "b"},
+        badge={"facet": "b", "label": "Badge"},
+        filters=[{"facet": "c"}, {"facet": "a", "label": "Again"}],
+    )
+    assert two.data()["filters"] == [
+        {"facet": "a", "label": "Shape", "values": ["1"]},
+        {"facet": "b", "label": "Badge", "values": ["2"]},
+        {"facet": "c", "values": ["3"]},
+    ]
 
 
 def test_a_ring_says_which_values_are_solid_and_which_dashed(two: Map) -> None:

@@ -55,7 +55,15 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
-    from paper_survey.atlas_config import AtlasConfig, Card, Cards, Filter, Shape
+    from paper_survey.atlas_config import (
+        AtlasConfig,
+        Badge,
+        Card,
+        Cards,
+        Filter,
+        Ring,
+        Shape,
+    )
 
 ASSETS = SKILL / "assets" / "atlas"
 STYLES = ["base.css", "groups.css"]
@@ -299,10 +307,7 @@ def _page(
     cards["progression"] = {t: s for t, s in steps.items() if t in lanes}
     cuts, cut = _grade_cuts([work.grade for work in found])
 
-    def with_values(style: Shape | Filter) -> dict[str, object]:
-        return {**style, "values": list(config.facets[style["facet"]].values)}
-
-    shape, ring = cfg.get("shape"), cfg.get("ring")
+    shape, ring, badge = cfg.get("shape"), cfg.get("ring"), cfg.get("badge")
     data: dict[str, object] = {
         "id": re.sub(r"[^a-z0-9]+", "-", survey.dir.resolve().name.lower()).strip("-"),
         "title": cfg.get("title") or "Survey atlas",
@@ -316,10 +321,10 @@ def _page(
             for tid, t in [*config.threads.items(), (NO_THREAD, Thread("No thread"))]
             if tid in lanes
         ],
-        "shape": with_values(shape) if shape else None,
+        "shape": shape,
         "ring": {"solid": [], "dashed": [], **ring} if ring else None,
-        "filters": [with_values(f) for f in cfg.get("filters", [])],
-        "badge": cfg.get("badge"),
+        "badge": badge,
+        "filters": _filters([shape, ring, badge, *cfg.get("filters", [])], config),
         "detail": _detail(cfg, config),
         "cards": {name: section for name, section in cards.items() if section},
         "cuts": cuts,
@@ -338,6 +343,21 @@ def _page(
         "people": groups["people"],
     }
     return data, unused
+
+
+def _filters(
+    styles: Iterable[Shape | Ring | Badge | Filter | None], config: Config
+) -> list[dict[str, object]]:
+    """A filter for every facet that the map shows or that the user wants one for, once
+    however many of these name it. The first label counts."""
+    filters: dict[str, dict[str, object]] = {}
+    for style in filter(None, styles):
+        facet = style["facet"]
+        values = list(config.facets[facet].values)
+        one = filters.setdefault(facet, {"facet": facet, "values": values})
+        if "label" in style:
+            _ = one.setdefault("label", style["label"])
+    return list(filters.values())
 
 
 def missing_views(data: Mapping[str, object]) -> list[str]:
