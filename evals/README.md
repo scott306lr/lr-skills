@@ -286,6 +286,58 @@ topic each:
   unseen. No rule that looks at the searches can tell of these.
 - Two surveys, graded by Claude, show how the rules differ and not how much a survey misses.
 
+## What a wide search finds
+
+`seed` takes queries, of which each returns the best 40 papers, and once the key terms of the
+question: the 1000 most cited and the 1000 newest papers with one of them in the title or
+abstract. This was measured on 2026-12-29. The reviews, the terms, the queries and the way to
+count were fixed before the first search, but the terms of one review were mended after it:
+
+- **Reviews.** Of the train split of SYNERGY+, those with 15 to 200 included papers and an
+  abstract that says what they look for, in the order of a hash of their names. Four are on
+  computer science or engineering: Greca_2023, Clarinval_2021, Sanchez-Acedo_2023 and
+  Nobrega-Dos_Santos_2023. Five were planned, but two of the first six have no abstract, and
+  no seventh was looked at. Four more are the first on social, health, life and other physical
+  sciences: Quevedo_2023, Zanframundo_2022, Ruggeri_2019 and Kapuka_2021. The two that gave the
+  idea are not among them.
+- **Terms and queries.** A model wrote both from the title and abstract of the review: the one
+  thing that it is about, or the two that it joins, with 4 to 10 names each, and 12 queries.
+- **Reading.** In the order of the program, with the answers of the experts as grades (4, else
+  2), to where its rule lets the rest go. Then one round of `trace` from what was found, and
+  the same again.
+
+Medians of the 8 reviews, at that point:
+
+| | included read | of the 10 most cited | of the newest fifth | titles read |
+| --- | ---: | ---: | ---: | ---: |
+| queries and trace | 59.5% | 8.5 | 65.5% | 870 |
+| queries, wide search and trace | 73.5% | 10 | 80.5% | 1725 |
+
+- The queries alone hold 27% of the included papers, and 11% in the worst review. Trace mends
+  much of it. A second round of it brings the first line to 68.5%, for 1095 titles.
+- Taking all that has the terms, and not 2000 papers, finds 82% for 2425 titles.
+- The terms of one review, Greca_2023, were too wide. 97,505 papers had one, as "retest" is a
+  word of psychology too, and of the 2000 that came in none was included. Without the most
+  common ones it was 13%, and the table has it so. With the first ones it was not read to the
+  end. Unless they do better, the 73.5% stays, but the share of the newest fifth could be 70%
+  and the titles read 1850. Of the 451 papers that the queries found 3 were among the 2000 of
+  the wide terms, and in the seven other reviews 14% to 56%. So `seed` says how many are, and
+  how many papers show each name.
+
+What this does not show:
+
+- **That the newest have to be sought by their date.** The 2000 most cited did as well here,
+  also on the newest fifth. Citation counts are of 2026, by when what was new for a review of
+  2019 to 2023 has its citations. Who asks today what came out last month has none to go by. So
+  that half rests on this reasoning, not on the numbers. The first evidence for it is one trial
+  of the same day. A finished survey on speculative decoding, from 20 queries and two rounds of
+  trace, had at least 20 papers of grade 3 and up from the last two months. The wide search
+  brought 44 papers of these months that it had never seen, of which about 8 are on its question
+  by title and abstract. The model that built the search judged these, and knew which were new.
+- Citation counts of today also flatter the search for the most cited.
+- A paper that no expert judged counts as wrong, so the titles read are an upper bound.
+- 8 reviews, and terms by one model. Another choice of terms finds other papers.
+
 ## The grades
 
 `sheet REVIEW` draws up to 70 included and 70 rejected records with an abstract, mixes
