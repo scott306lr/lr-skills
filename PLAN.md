@@ -3,10 +3,13 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-A survey misses less, on broad questions above all, and says what practice knows besides
-the papers. We know it works when the two scored surveys of `evals/README.md`, made again
-by today's skill, hold more of what the experts included without keeping more papers.
-Give up on a part that does not help there. The public repo,
+A survey tells its reader three things: the core papers, the latest state of the art, and
+the new directions, which need not beat the state of the art yet. To find all that an
+expert would list is a means, not the goal. We know it works when the surveys of
+`evals/README.md`, made again by today's skill, keep more than 4 of the 10 most cited
+expert papers on the broad question and all 10 on the other, and when a survey of a fast
+field holds the work of its last months on the question, says up to which day it looked,
+and has both parts in its summary. Then the public repo,
 https://github.com/scott306lr/paper-survey, gets the result.
 
 What results rely on:
@@ -44,11 +47,14 @@ What results rely on:
 - None.
 
 # Next
-- Measure on reviews from several fields what a search for every paper that holds the key
-  terms finds, against searches cut at 40, with our order and our stop.
-- One kind of search, by what that shows (waiting for it).
+- Every paper has its full date where S2 knows it, in the lists and on the map.
 - SATURATED rests on how the reading ended, not on how many papers searches returned.
-- The two scored surveys again (waiting for these). Publish when the broad one holds more
-  than 22 of 48 and the other no less than 31 of 42.
-- Fetch what is new since a survey was made, and mark it on the map (when the user wants
-  to refresh one).
+- Measure on reviews from several fields what a search for every paper that holds the key
+  terms finds, the most cited and the newest above all.
+- One kind of search, by what that shows, which also brings the newest work and says up
+  to which day it looked (waiting for the first and the third).
+- The summary and the map have the state of the art, with who measured what and whether
+  it compares, and the new directions, judged by what they open and how well that is
+  supported. The grades let a new direction in though it wins nothing yet. The most cited
+  papers that were left out get a second look (waiting for the first two).
+- Then the scored surveys again, and one of a fast field.
