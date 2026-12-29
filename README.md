@@ -111,7 +111,7 @@ Each survey is one folder of plain files:
   pace.
 - Nothing is published unless you ask to share it. If you share a survey, credit Semantic
   Scholar, as [its license](https://www.semanticscholar.org/product/api/license)
-  requires.
+  requires. The map does so by itself.
 
 ## License
 

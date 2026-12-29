@@ -167,5 +167,5 @@ to check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
-Whatever is published from a survey credits Semantic Scholar, as its licence requires;
-abstracts keep licences of their own.
+Whatever is published from a survey credits Semantic Scholar, as its licence requires:
+the page does so by itself. Abstracts keep licences of their own.

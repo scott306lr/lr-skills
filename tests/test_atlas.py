@@ -660,6 +660,19 @@ def test_a_page_holds_every_style_and_module(two: Map) -> None:
     assert max(modules, key=places.__getitem__) == "boot.js"
 
 
+def test_every_page_credits_semantic_scholar(two: Map) -> None:
+    _ = two.build(footer="Mine")
+    # In the markup itself, so that nobody has to write it and no script to run.
+    markup, _, _ = two.page().partition("<script>")
+    credit = '<a href="https://www.semanticscholar.org/">Semantic Scholar</a>'
+    assert f"Paper data from {credit}" in markup
+
+
+def test_a_page_says_how_it_is_to_be_read(two: Map) -> None:
+    _ = two.build()
+    assert two.page().startswith('<!doctype html>\n<meta charset="utf-8">\n')
+
+
 def test_the_script_of_the_page_parses(two: Map, pytester: pytest.Pytester) -> None:
     node = shutil.which("node")
     if not node:

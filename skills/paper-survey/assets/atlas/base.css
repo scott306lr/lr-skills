@@ -73,7 +73,7 @@ dl{margin:0;display:grid;gap:8px}
 dt{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 dd{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 dd code,.card code{font-family:var(--mono);font-size:12px;background:var(--soft);padding:0 3px;border-radius:3px}
-dd a,.card a{color:var(--accent)}
+dd a,.card a,footer a{color:var(--accent)}
 .reflist{display:flex;flex-wrap:wrap;gap:5px}
 .ref{border:1px solid var(--line);background:var(--bg);border-radius:4px;padding:1px 7px;font-size:12px;display:inline-flex;gap:5px;align-items:center}
 .ref .sw{width:8px;height:8px;border-radius:50%;background:var(--c)}
