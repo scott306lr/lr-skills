@@ -1052,6 +1052,30 @@ def test_near_titles_are_reported_in_any_script(folder: Folder) -> None:
     assert "# 1 group(s) that may be one work" in folder.run("dupes").out
 
 
+def test_papers_that_are_all_left_out_need_no_check(folder: Folder) -> None:
+    """Unless the survey cites two of them, which make one hub."""
+    title = "Speculative Verification of Information Gain {} Speculative Decoding"
+    folder.enter(record("aa", title.format("for")), record("bb", title.format("to")))
+    alike = "1 group(s) that may be one work"
+    _ = folder.judge("aa 1")
+    assert alike in folder.run("dupes").out
+    _ = folder.judge("bb 2")
+    assert alike not in folder.run("dupes").out
+    _ = folder.judge("bb 3")
+    assert alike in folder.run("dupes").out
+    _ = folder.judge("bb 2")
+    folder.enter(*(record(f"k{n}", f"It cites {n}") for n in range(1, 5)), grade=3)
+    folder.cite(("k1", "aa"), ("k2", "aa"))
+    assert alike not in folder.run("dupes").out
+    folder.cite(("k2", "bb"))
+    assert alike in folder.run("dupes").out
+    # Fifty that are cited more leave them off the list of hubs even as one.
+    for n in range(50):
+        folder.enter(record(f"h{n}", f"Hub {n}"), grade=1)
+        folder.cite(*((f"k{k}", f"h{n}") for k in range(1, 5)))
+    assert alike not in folder.run("dupes").out
+
+
 def test_a_retitled_work_is_known_by_its_name_and_first_author(folder: Folder) -> None:
     def named(pid: str, title: str, year: int, author: str = "Zi-Kun Li") -> Record:
         return {**record(pid, title, year), "authors": [{"name": author}]}

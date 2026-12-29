@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 GRADES = range(1, 6)
 IN_SURVEY = 3  # the grade from which a paper is in the survey
 TO_TRACE = 4  # and the one from which its citations are followed
+LISTED = 50  # how many papers a list shows unless told otherwise
 # What counts among papers of one grade, and never how often the whole world cites one:
 # in four surveys that did not go with how relevant their readers found a paper, and the
 # links did.
@@ -1801,13 +1802,29 @@ class Survey:
         `duplicates` is certain of: first the groups with one name before the colon of
         the title and one first author, as a retitled preprint has. Then pairs whose
         titles are at least `threshold` similar (0-1) and whose years are equal or
-        adjacent, the most similar first."""
+        adjacent, the most similar first.
+
+        A group of which every paper is out of the survey is not worth a check, and late
+        in a survey these are nearly all. But two that the survey cites may be one hub,
+        with the citations of each too few to be listed as one."""
+        ties = self.connections()
+        in_cites = sorted((tie.citing for tie in ties.values()), reverse=True)
+        a_hub_has = in_cites[LISTED - 1] if len(in_cites) >= LISTED else 0
+        out_of_it = {p.id for p in (*self.left_out, *self.outside)}
         groups = {frozenset(same.papers) for same in self.duplicates()}
         out: list[Duplicates] = []
 
+        def needs_a_check(papers: Collection[Paper]) -> bool:
+            if not all(p.id in out_of_it for p in papers):
+                return True
+            cited = [n for p in papers if (n := ties[p.id].citing)]
+            return len(cited) > 1 and sum(cited) >= a_hub_has
+
         def add(reason: str, papers: Collection[Paper]) -> None:
-            if len(papers) > 1 and not any(
-                group.issuperset(papers) for group in groups
+            if (
+                len(papers) > 1
+                and needs_a_check(papers)
+                and not any(group.issuperset(papers) for group in groups)
             ):
                 groups.add(frozenset(papers))
                 out.append(Duplicates(reason, _best_first(papers)))

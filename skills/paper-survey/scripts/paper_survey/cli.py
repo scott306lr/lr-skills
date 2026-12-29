@@ -31,6 +31,7 @@ from paper_survey.folder import (
     DIRECTIONS,
     GRADES,
     IN_SURVEY,
+    LISTED,
     ORDERS,
     TO_TRACE,
     Config,
@@ -92,9 +93,9 @@ class _Args(Protocol):
     page: Path
 
 
-# How many papers a list has unless told otherwise. Claude sees the output of a command
-# up to some 30,000 characters, which 15 abstracts come near to.
-_MOST, _MOST_FULL = 50, 15
+# How many papers a list has when it shows their abstracts. Claude sees the output of a
+# command up to some 30,000 characters, which 15 of them come near to.
+_MOST_FULL = 15
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -240,7 +241,7 @@ def _show(args: _Args, world: World) -> int:
         if args.by or only != triage.Filter():
             args.usage.error("the flags narrow a view, and ids need none")
         return triage.show_papers(_open(args, world), args.what)
-    only = replace(only, top=args.top or (_MOST_FULL if args.full else _MOST))
+    only = replace(only, top=args.top or (_MOST_FULL if args.full else LISTED))
     survey = _open(args, world)
     return triage.show(survey, view, only, args.by or "links", full=args.full)
 
@@ -495,7 +496,7 @@ def parser() -> argparse.ArgumentParser:
         "--top",
         type=_count,
         metavar="N",
-        help=f"the first N ({_MOST}, or {_MOST_FULL} with --full)",
+        help=f"the first N ({LISTED}, or {_MOST_FULL} with --full)",
     )
     _ = p.add_argument(
         "--full",
