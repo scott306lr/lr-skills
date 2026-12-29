@@ -298,7 +298,7 @@ def stats(args: _Args, world: World) -> int:
     say(f"survey: {args.dir}")
     say(
         f"  papers: {len(papers)}   edges: {len(survey.citations)}  ",
-        f"frontier (pass 0): {len(survey.frontier)}",
+        f"frontier (untriaged): {len(survey.frontier)}",
     )
     say(f"  decision: {_tally(Counter(p.decision or '—' for p in papers))}")
     say(f"  pass:     {_tally(Counter(str(p.reading_pass) for p in papers))}")

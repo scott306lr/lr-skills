@@ -317,13 +317,19 @@ def test_every_rule_stays_on_record(frontier: Folder) -> None:
     assert (first, second["count"]) == (earlier, 3)
 
 
-def test_a_rule_takes_a_keep_that_has_no_pass_yet(frontier: Folder) -> None:
-    _ = frontier.store("set", "aaaa1111", "--decision", "keep")
-    assert decisions(frontier)["aaaa1111"] == "keep"
+def test_a_rule_leaves_what_someone_has_judged_or_read(frontier: Folder) -> None:
+    _ = frontier.store("set", "aaaa1111", "--decision", "keep")  # its pass is still 0
+    _ = frontier.store("set", "aaaa2222", "--pass", 1)
+    assert "frontier (untriaged): 1" in frontier.store("stats").out
+    listed = frontier.run("worksheet", "--frontier", "--compact").out
+    assert "bbbb3333|" in listed
+    assert "aaaa" not in listed
     _ = frontier.store("discard-rest", "--max-conn", 1)
-    # Wrong: a rule may only judge what nobody has. `set` left the pass at 0, and
-    # that is all the rule looks at.
-    assert decisions(frontier)["aaaa1111"] == "discard"
+    assert decisions(frontier) == {
+        "aaaa1111": "keep",
+        "aaaa2222": None,
+        "bbbb3333": "discard",
+    }
 
 
 def test_a_dry_run_writes_nothing(frontier: Folder) -> None:
@@ -605,7 +611,7 @@ def stats_after(folder: Folder, *sources: int) -> str:
 def test_stats_count_the_papers(frontier: Folder) -> None:
     frontier.enter(KEEP, decision="keep")
     out = frontier.store("stats").out
-    assert "papers: 4   edges: 0   frontier (pass 0): 3" in out
+    assert "papers: 4   edges: 0   frontier (untriaged): 3" in out
     assert "keep=1, —=3" in out
     assert "new keeps by round: r0=1" in out
 

@@ -89,7 +89,7 @@ def rows(folder: Folder, name: str) -> list[Record]:
 
 def test_a_folder_people_already_have_opens(old: Folder) -> None:
     out = old.store("stats", "--provenance").out
-    assert "papers: 4   edges: 3   frontier (pass 0): 1" in out
+    assert "papers: 4   edges: 3   frontier (untriaged): 1" in out
     assert "new keeps by round: r0=1, r?=1" in out
     assert "last trace: both from 1 src → 4 found, 1 new" in out
     assert "2 paper(s) named by id; not in S2: 2601.22484." in out

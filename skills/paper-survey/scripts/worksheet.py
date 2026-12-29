@@ -1,6 +1,6 @@
 """Print the views a human or agent judges papers from.
 
-  python3 worksheet.py DIR --frontier          # untriaged (pass 0), markdown
+  python3 worksheet.py DIR --frontier          # untriaged, markdown
   python3 worksheet.py DIR --frontier --top 30 # cap the list
   python3 worksheet.py DIR --frontier --compact  # one line per paper
   python3 worksheet.py DIR --discarded --keyword hybrid,deltanet  # after a scope change

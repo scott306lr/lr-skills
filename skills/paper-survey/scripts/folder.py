@@ -652,8 +652,12 @@ class Survey:
 
     @property
     def frontier(self) -> list[Paper]:
-        """Papers nobody has looked at yet: the edge of the known."""
-        return [p for p in self._papers.values() if p.reading_pass == 0]
+        """Papers nobody has read or judged yet: the edge of the known."""
+        return [
+            p
+            for p in self._papers.values()
+            if p.reading_pass == 0 and p.decision is None
+        ]
 
     def decided(self, decision: Decision) -> list[Paper]:
         return [p for p in self._papers.values() if p.decision == decision]
