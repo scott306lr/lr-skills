@@ -21,28 +21,94 @@ from paper_survey.status import say_search
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
 # -- listing papers ------------------------------------------------------------------
 View = Literal["frontier", "maybes", "discarded", "keeps", "core", "hubs"]
-VIEWS: Mapping[View, str] = {
-    "frontier": "papers nobody has judged yet, the best connected first",
-    "maybes": "papers judged maybe, the best connected first",
-    "discarded": "papers discarded, the best connected first",
-    "keeps": "papers kept, the most relevant first",
-    "core": "keeps nobody has read in depth, by relevance and connection",
-    "hubs": "papers that keeps cite or are cited by, the best connected first",
+# The columns of a list. `weight` is for one that goes by it.
+_PLAIN = ("id", "conn", "year", "cites", "state", "title")
+_WEIGHED = ("id", "conn", "weight", "year", "cites", "state", "title")
+
+
+@dataclass(frozen=True)
+class _Listing:
+    """What a view is: its papers, their order in words and as a sort key, and the
+    columns, among which is what the order goes by."""
+
+    what: str
+    papers: Callable[[Survey, Mapping[str, Connection]], list[Paper]]
+    by: str
+    key: Callable[[Paper, Connection], tuple[float, ...]]
+    columns: tuple[str, ...]
+    cited_only: bool = False  # whether only keeps that cite a paper are ties to it
+
+    @property
+    def about(self) -> str:
+        return f"{self.what}, by {self.by}"
+
+
+def _by_weight(p: Paper, tie: Connection) -> tuple[float, ...]:
+    """The order of what waits for a judgement. The weight is there so that sharing a
+    paper everyone cites counts for little (Adamic/Adar): else the canon of the field
+    would head every list."""
+    return -tie.weight, -p.cites
+
+
+# Relevance dominates the core and connection lifts; the first number keeps a relevant
+# paper that stands alone from vanishing. The second is the relevance of an unrated one.
+_ALONE, _UNRATED = 0.2, 3
+
+VIEWS: Mapping[View, _Listing] = {
+    "frontier": _Listing(
+        what="papers nobody has judged yet",
+        papers=lambda survey, _: survey.frontier,
+        by="weight",
+        key=_by_weight,
+        columns=("id", "conn", "weight", "year", "cites", "title"),
+    ),
+    "maybes": _Listing(
+        what="papers judged maybe",
+        papers=lambda survey, _: survey.decided("maybe"),
+        by="weight",
+        key=_by_weight,
+        columns=_WEIGHED,
+    ),
+    "discarded": _Listing(
+        what="papers discarded",
+        papers=lambda survey, _: survey.decided("discard"),
+        by="weight",
+        key=_by_weight,
+        columns=_WEIGHED,
+    ),
+    "keeps": _Listing(
+        what="papers kept",
+        papers=lambda survey, _: survey.decided("keep"),
+        by="relevance, the least read first",
+        key=lambda p, _: (-(p.relevance or 0), p.reading_pass),
+        columns=_PLAIN,
+    ),
+    "core": _Listing(
+        what="keeps nobody has read in depth",
+        papers=lambda survey, _: [
+            p for p in survey.decided("keep") if p.reading_pass < DEEP_READ
+        ],
+        by=f"relevance ({_UNRATED} if unrated) x ({_ALONE} + weight)",
+        key=lambda p, tie: (-(p.relevance or _UNRATED) * (_ALONE + tie.weight),),
+        columns=_WEIGHED,
+    ),
+    "hubs": _Listing(
+        what="what the keeps build on: the papers they cite",
+        papers=lambda survey, ties: [
+            p for p in survey.papers.values() if ties[p.id].keeps
+        ],
+        by="conn",
+        key=lambda p, tie: (-tie.keeps, -p.cites),
+        columns=_PLAIN,
+        cited_only=True,
+    ),
 }
 LINE = "ID RELEVANCE DECISION [THREAD]"
-_COLUMNS = {
-    "id": "",
-    "conn": "how many keeps it cites or is cited by",
-    "year": "",
-    "cites": "",
-    "state": "decision, relevance, reading pass, thread",
-    "title": "",
-}
-_TITLE, _SNIPPET = 110, 240
+_TITLE = 110
 _SAME_TITLE = 0.9  # how alike two titles are that may name one work
 
 
@@ -57,46 +123,44 @@ class Filter:
     top: int | None = None
 
 
-def _ranked(survey: Survey, view: View, ties: Mapping[str, Connection]) -> list[Paper]:
-    """The papers of a view. Connection to the keeps is weighted, so that sharing a
-    paper everyone cites counts for little (Adamic/Adar): else the canon of the field
-    would head every list."""
-
-    def by_connection(papers: list[Paper]) -> list[Paper]:
-        return sorted(papers, key=lambda p: (-ties[p.id].weight, -p.cites))
-
-    if view == "frontier":
-        return by_connection(survey.frontier)
-    if view == "maybes":
-        return by_connection(survey.decided("maybe"))
-    if view == "discarded":
-        return by_connection(survey.decided("discard"))
-    if view == "hubs":
-        return by_connection([p for p in survey.papers.values() if ties[p.id].keeps])
-    keeps = survey.decided("keep")
-    if view == "keeps":
-        return sorted(keeps, key=lambda p: (-(p.relevance or 0), p.reading_pass))
-    # Relevance dominates and connection lifts; the 0.2 keeps a relevant paper that
-    # stands alone from vanishing.
-    return sorted(
-        (p for p in keeps if p.reading_pass < DEEP_READ),
-        key=lambda p: -(p.relevance or 3) * (0.2 + ties[p.id].weight),
-    )
-
-
 def _state(p: Paper) -> str:
     """What was decided about a paper so far."""
     parts = [p.decision or "new", str(p.relevance or "-"), f"p{p.reading_pass}"]
     return " ".join([*parts, p.thread] if p.thread else parts)
 
 
-def _row(survey: Survey, p: Paper, tie: Connection, *, state: bool = True) -> str:
-    cells = [survey.short_id(p), str(tie.keeps), str(p.year or "?"), str(p.cites)]
-    return "|".join([*cells, *([_state(p)] * state), p.title[:_TITLE]])
+def _mark(survey: Survey, p: Paper) -> str:
+    """What stands before the title of a paper that the human named."""
+    return "[must-include] " if p in survey.must_include.values() else ""
 
 
-def _block(p: Paper, rank: int, tie: Connection) -> str:
-    """A paper with what an abstract says of it."""
+def _legend(listing: _Listing) -> str:
+    """What the columns are, where the name of one does not say it."""
+    ties = "cite it" if listing.cited_only else "it cites or is cited by"
+    meanings = {
+        "conn": f"how many keeps {ties}",
+        "weight": "conn, with a tie worth less the more its cited paper is cited",
+        "state": "decision, relevance, reading pass, thread",
+    }
+    told = "; ".join(f"{c}: {meanings[c]}" for c in listing.columns if c in meanings)
+    return f"{'|'.join(listing.columns)}   ({told})"
+
+
+def _row(survey: Survey, p: Paper, tie: Connection, columns: Collection[str]) -> str:
+    cells = {
+        "id": survey.short_id(p),
+        "conn": str(tie.keeps),
+        "weight": f"{tie.weight:.2f}",
+        "year": str(p.year or "?"),
+        "cites": str(p.cites),
+        "state": _state(p),
+        "title": _mark(survey, p) + p.title[:_TITLE],
+    }
+    return "|".join(cells[column] for column in columns)
+
+
+def _block(survey: Survey, p: Paper, rank: int, tie: Connection) -> str:
+    """A paper with its abstract."""
     authors = p.authors[0].split()[-1] if p.authors and p.authors[0] else "?"
     authors += " et al." if len(p.authors) > 1 else ""
     link = p.url
@@ -105,13 +169,11 @@ def _block(p: Paper, rank: int, tie: Connection) -> str:
     if p.arxiv:
         link = f"https://arxiv.org/abs/{p.arxiv}"
     influential = "?" if p.influential_cites is None else p.influential_cites
-    about = " ".join((p.tldr or p.abstract).split()) or "(no abstract)"
-    if len(about) > _SNIPPET:
-        about = about[:_SNIPPET] + "…"
+    about = " ".join((p.abstract or p.tldr).split()) or "(no abstract)"
     return (
-        f"### {rank}. {p.title}\n"
+        f"### {rank}. {_mark(survey, p)}{p.title}\n"
         f"- {authors}, {p.year or '?'} · {p.venue or 'preprint'} · {p.cites} cites "
-        f"({influential} influential) · conn {tie.keeps}, weighted {tie.weight:.2f}\n"
+        f"({influential} influential) · conn {tie.keeps}, weight {tie.weight:.2f}\n"
         f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
         f"- {about}\n"
     )
@@ -119,27 +181,33 @@ def _block(p: Paper, rank: int, tie: Connection) -> str:
 
 def show(survey: Survey, view: View, only: Filter, *, full: bool) -> int:
     """List the papers of a view: a line for each, or with `full` a paragraph."""
-    ties = survey.connections()
+    listing = VIEWS[view]
+    ties = survey.connections(cited_only=listing.cited_only)
     papers = [
         p
-        for p in _ranked(survey, view, ties)
+        for p in sorted(
+            listing.papers(survey, ties), key=lambda p: listing.key(p, ties[p.id])
+        )
         if ties[p.id].keeps >= only.min_conn
         and (not only.title or p.title_has(only.title))
         and not p.title_has(only.not_title)
     ]
     shown = papers[: only.top]
-    if survey.config.target:  # what to judge a paper against
-        say(f"# target: {survey.config.target}")
+    config = survey.config
+    for name, text in (("scope", config.scope), ("target", config.target)):
+        if text:  # what to judge a paper against
+            say(f"# {name}: {' '.join(text.split())}")
     count = f"{len(papers)}, {len(shown)} shown"
-    say(f"# {view} ({count}): {VIEWS[view]}")
-    state = view != "frontier"  # where nothing is decided
+    say(f"# {view} ({count}): {listing.about}")
     if shown and not full:
-        columns = [c for c in _COLUMNS if state or c != "state"]
-        notes = [f"{c}: {_COLUMNS[c]}" for c in columns if _COLUMNS[c]]
-        say(f"# {'|'.join(columns)}   ({'; '.join(notes)})")
+        say(f"# {_legend(listing)}")
     for rank, p in enumerate(shown, 1):
         tie = ties[p.id]
-        say(_block(p, rank, tie) if full else _row(survey, p, tie, state=state))
+        say(
+            _block(survey, p, rank, tie)
+            if full
+            else _row(survey, p, tie, listing.columns)
+        )
     if not shown:
         return 0
     if view == "core":
@@ -235,7 +303,7 @@ def dupes(survey: Survey) -> int:
     def report(same: Duplicates) -> list[str]:
         say(f"{same.reason}:")
         for p in same.papers:
-            say(f"  {_row(survey, p, ties[p.id])}")
+            say(f"  {_row(survey, p, ties[p.id], _PLAIN)}")
         return [survey.short_id(p) for p in same.papers]
 
     certain = survey.duplicates()

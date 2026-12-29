@@ -41,11 +41,13 @@ def test_a_new_survey_has_every_file_and_no_papers(
 
 def test_init_says_what_the_survey_holds_and_how_to_go_on(folder: Folder) -> None:
     keywords = ("--thread-keywords", "B=hybrid,deltanet")
-    done = folder.run("init", "--target", "Qwen", *keywords)
+    aims = ("--scope", "In: LLMs. Out: vision.", "--target", "Qwen")
+    done = folder.run("init", *aims, *keywords)
     assert (
         done.out
         == f"""survey: {folder.dir}
   question: Q?
+  scope: In: LLMs. Out: vision.
   target: Qwen
   field Setting: models
   field Main result
@@ -60,7 +62,7 @@ next: survey.py seed {folder.dir} --query ...  # finds papers
 
 
 def test_init_again_adds_and_replaces_by_name(folder: Folder) -> None:
-    _ = folder.run("init", "--target", "Qwen")
+    _ = folder.run("init", "--target", "Qwen", "--scope", "LLMs")
     done = folder.run("init", "--field", "Setting:hardware")
     assert "question: Q?" in done.out
     meta = folder.meta()
@@ -68,7 +70,7 @@ def test_init_again_adds_and_replaces_by_name(folder: Folder) -> None:
         ("Main result", ""),
         ("Setting", "hardware"),
     ]
-    assert meta["target"] == "Qwen"
+    assert (meta["target"], meta["scope"]) == ("Qwen", "LLMs")
 
 
 def test_init_again_keeps_all_it_is_not_given(folder: Folder) -> None:

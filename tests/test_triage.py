@@ -29,11 +29,25 @@ VIEWS = ["frontier", "maybes", "discarded", "keeps", "core", "hubs"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_every_view_is_headed_by_the_target(folder: Folder, view: str) -> None:
-    _ = folder.run("init", "--target", "Qwen3.5-35B-A3B (hybrid attention)")
+def test_every_view_is_headed_by_what_to_judge_a_paper_against(
+    folder: Folder, view: str
+) -> None:
     folder.enter(record("k1", "Keep paper on speculative experts"), decision="keep")
-    done = folder.run("show", view)
-    assert done.out.startswith("# target: Qwen3.5-35B-A3B (hybrid attention)")
+    assert folder.run("show", view).out.startswith(f"# {view} (")
+    scope = "In: LLM serving.\nOut: vision."
+    _ = folder.run("init", "--target", "Qwen3.5-35B-A3B", "--scope", scope)
+    heading = "# scope: In: LLM serving. Out: vision.\n# target: Qwen3.5-35B-A3B\n"
+    assert folder.run("show", view).out.startswith(heading)
+
+
+def test_a_paper_the_human_named_is_marked_in_every_list(folder: Folder) -> None:
+    title = "One long title that two records share"
+    folder.enter(record("a1", title), record("a2", title))
+    folder.set_meta(must_include={"2606.13705": "a2", "2601.22484": None})
+    mark = f"[must-include] {title}"
+    assert folder.run("show", "frontier").out.count(mark) == 1
+    assert f"### 2. {mark}\n" in folder.run("show", "frontier", "--full").out
+    assert f"p0|{mark}\n" in folder.run("dupes").out
 
 
 def test_the_ids_of_a_view_go_back_into_triage(folder: Folder) -> None:
@@ -50,15 +64,15 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--top", 1).out
     assert (
         out
-        == f"""# frontier (3, 1 shown): papers nobody has judged yet, the best \
-connected first
-# id|conn|year|cites|title   (conn: how many keeps it cites or is cited by)
-c1|2|2025|10|Niche
+        == f"""# frontier (3, 1 shown): papers nobody has judged yet, by weight
+# id|conn|weight|year|cites|title   (conn: how many keeps it cites or is cited by; \
+weight: conn, with a tie worth less the more its cited paper is cited)
+c1|2|0.87|2025|10|Niche
 next: survey.py triage {linked.dir}  # takes 'ID RELEVANCE DECISION [THREAD]' lines
 """
     )
     out = linked.run("show", "core", "--top", 1).out
-    assert "k2|1|2025|50|keep 5 p1|Keep two\n" in out
+    assert "k2|1|0.26|2025|50|keep 5 p1|Keep two\n" in out
     assert "state: decision, relevance, reading pass, thread" in out
     assert f"next: survey.py note {linked.dir} ID " in out
     out = linked.run("show", "maybes").out
@@ -89,7 +103,7 @@ def linked(folder: Folder) -> Folder:
 def test_the_frontier_ranks_rare_ties_to_keeps_above_many(linked: Folder) -> None:
     assert linked.listed("frontier") == ["c1", "c2", "c0"]
     out = linked.run("show", "frontier").out
-    assert "c1|2|2025|10|Niche\nc2|3|2025|100000|Famous\n" in out
+    assert "c1|2|0.87|2025|10|Niche\nc2|3|0.26|2025|100000|Famous\n" in out
 
 
 def test_every_view_can_be_narrowed(linked: Folder) -> None:
@@ -134,17 +148,19 @@ def test_discards_as_near_to_the_keeps_come_by_their_citations(folder: Folder) -
     assert folder.listed("discarded") == ["d2", "d1"]
 
 
-def test_a_row_is_short(folder: Folder) -> None:
+def test_a_row_is_short_and_a_full_one_is_whole(folder: Folder) -> None:
     folder.enter(record("0123456789abcdef", "x" * 200))
-    assert f"\n01234567|0|2025|10|{'x' * 110}\n" in folder.run("show", "frontier").out
+    row = f"\n01234567|0|0.00|2025|10|{'x' * 110}\n"
+    assert row in folder.run("show", "frontier").out
+    assert f"### 1. {'x' * 200}\n" in folder.run("show", "frontier", "--full").out
 
 
 @pytest.mark.parametrize(
     ("facts", "shown"),
     [
-        ({"abstract": "word " * 100}, f"- {('word ' * 48)}…"),
-        ({"abstract": "x" * 240}, f"- {'x' * 240}\n"),
-        ({"tldr": {"text": "In short."}}, "- In short.\n"),
+        ({"abstract": "word\n" * 400 + "end"}, f"\n- {'word ' * 400}end\n"),
+        ({"tldr": {"text": "In short."}}, "\n- Abstract of A paper.\n"),
+        ({"abstract": None, "tldr": {"text": "In short."}}, "\n- In short.\n"),
         ({"abstract": None, "tldr": None}, "- (no abstract)\n"),
         ({"externalIds": {"DOI": "10.1/x"}}, " · https://doi.org/10.1/x\n"),
         ({"url": "https://s2/p"}, " · https://s2/p\n"),
@@ -163,31 +179,40 @@ def test_a_full_row_shows_the_best_there_is(
 def test_a_full_row_says_what_triage_needs(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--full").out
     row = """### 1. Niche
-- Lovelace et al., 2025 · preprint · 10 cites (? influential) · conn 2, weighted 0.87
+- Lovelace et al., 2025 · preprint · 10 cites (? influential) · conn 2, weight 0.87
 - id c1 · new - p0 · via search:q · https://arxiv.org/abs/2401.00001
 - Abstract of Niche.
 """
     assert row in out
-    assert (
-        "· conn 1, weighted 0.26\n- id k1 · keep 3 p1 ·"
-        in linked.run("show", "hubs", "--full").out
-    )
 
 
-def test_the_hubs_are_every_paper_tied_to_a_keep(linked: Folder) -> None:
-    first, second, *equals = linked.listed("hubs")
-    assert (first, second, set(equals)) == ("c1", "c2", {"k1", "k2"})
+def test_the_hubs_are_what_the_keeps_build_on(linked: Folder) -> None:
+    # A paper that cites every keep builds on them, not they on it.
+    linked.enter(record("n1", "New and uncited", cites=0))
+    linked.cite(("n1", "k1"), ("n1", "k2"), ("n1", "k3"), ("k2", "c0"))
     _ = linked.judge("c1 - maybe")
     out = linked.run("show", "hubs").out
-    assert "\nc1|2|2025|10|maybe - p1|Niche\n" in out
-    assert "\nc2|3|2025|100000|new - p0|Famous\n" in out
-    assert "\nk1|1|2025|50|keep 3 p1|Keep one" in out
+    assert (
+        out
+        == """# hubs (4, 4 shown): what the keeps build on: the papers they cite, by \
+conn
+# id|conn|year|cites|state|title   (conn: how many keeps cite it; state: decision, \
+relevance, reading pass, thread)
+c2|3|2025|100000|new - p0|Famous
+c1|2|2025|10|maybe - p1|Niche
+k2|1|2025|50|keep 5 p1|Keep two
+c0|1|2025|10|new - p0|Unconnected
+"""
+    )
+    assert linked.listed("hubs", "--min-conn", 2) == ["c2", "c1"]
 
 
 def test_maybes_are_ranked_like_the_frontier(linked: Folder) -> None:
     _ = linked.judge("c0 5 maybe A", "c1 1 maybe", "c2 1 maybe")
     assert linked.listed("maybes") == ["c1", "c2", "c0"]
-    assert "c0|0|2025|10|maybe 5 p1 A|Unconnected" in linked.run("show", "maybes").out
+    assert (
+        "c0|0|0.00|2025|10|maybe 5 p1 A|Unconnected" in linked.run("show", "maybes").out
+    )
 
 
 def test_keeps_come_by_relevance(linked: Folder) -> None:
@@ -218,7 +243,7 @@ def test_the_core_weighs_relevance_and_ties_to_other_keeps(folder: Folder) -> No
     folder.enter(record("k4", "Tied, irrelevant"), decision="keep", relevance=1)
     folder.cite(("k4", "k1"))
     assert folder.listed("core") == ["k1", "k2", "k4", "k3"]
-    assert "weighted 0.43" in folder.run("show", "core", "--full", "--top", 1).out
+    assert "weight 0.43" in folder.run("show", "core", "--full", "--top", 1).out
 
 
 # -- recording decisions -------------------------------------------------------------
@@ -732,5 +757,5 @@ def test_a_paper_without_a_citation_count_counts_as_uncited(folder: Folder) -> N
     folder.enter({**record("k1", "One"), "citationCount": None}, decision="keep")
     folder.enter({**record("k2", "Two"), "citationCount": None}, decision="keep")
     folder.cite(("k1", "k2"))
-    hubs = folder.run("show", "hubs", "--full").out
-    assert hubs.count("0 cites (? influential) · conn 1, weighted 0.91") == 2
+    keeps = folder.run("show", "keeps", "--full").out
+    assert keeps.count("0 cites (? influential) · conn 1, weight 0.91") == 2

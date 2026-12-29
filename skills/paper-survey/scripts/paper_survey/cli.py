@@ -41,6 +41,7 @@ class _Args(Protocol):
     dir: Path
     # init
     question: str
+    scope: str
     target: str
     fields: list[str]
     facets: list[str]
@@ -136,6 +137,7 @@ def _extended(config: Config, args: _Args) -> Config:
         raise SurveyError("\n".join([*errors, "nothing written"]))
     return Config(
         question=args.question or config.question,
+        scope=args.scope or config.scope,
         target=args.target or config.target,
         fields=fields,
         facets=facets,
@@ -148,6 +150,7 @@ def _init(args: _Args, world: World) -> int:
     config = survey.config
     say(f"survey: {args.dir}")
     say(f"  question: {config.question or '(unset)'}")
+    say(f"  scope: {config.scope or '(unset)'}")
     say(f"  target: {config.target or '(unset)'}")
     for name, help_text in config.fields.items():
         say(f"  field {name}" + (f": {help_text}" if help_text else ""))
@@ -272,6 +275,9 @@ def parser() -> argparse.ArgumentParser:
     )
     _ = p.add_argument("--question", default="", help="what the survey answers")
     _ = p.add_argument(
+        "--scope", default="", help="what is in and what is out; every view shows it"
+    )
+    _ = p.add_argument(
         "--target", default="", help="what the survey serves; every view shows it"
     )
     _ = p.add_argument(
@@ -332,7 +338,7 @@ def parser() -> argparse.ArgumentParser:
         metavar="ID",
         help=(
             "a must-include paper by arXiv id, DOI, link to either or S2 id "
-            "(repeatable); no rule discards it"
+            "(repeatable); lists mark it, and no rule discards it"
         ),
     )
     _ = p.add_argument(
@@ -350,7 +356,9 @@ def parser() -> argparse.ArgumentParser:
         "view",
         choices=triage.VIEWS,
         metavar="VIEW",
-        help="; ".join(f"{view}: {what}" for view, what in triage.VIEWS.items()),
+        help="; ".join(
+            f"{view}: {listing.about}" for view, listing in triage.VIEWS.items()
+        ),
     )
     _ = p.add_argument(
         "--title",
@@ -365,11 +373,13 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         metavar="N",
-        help="only papers that cite or are cited by at least N keeps",
+        help="only papers with a conn, the ties to keeps, of at least N",
     )
     _ = p.add_argument("--top", type=_count, metavar="N", help="only the first N")
     _ = p.add_argument(
-        "--full", action="store_true", help="with abstract, venue, link and whole id"
+        "--full",
+        action="store_true",
+        help="with the abstract, venue, link and whole id",
     )
 
     _ = add(

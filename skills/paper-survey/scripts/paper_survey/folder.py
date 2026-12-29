@@ -2,7 +2,7 @@
 
   papers.jsonl   one node per line: what S2 says of the paper, then its triage
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
-  meta.json      question, target, seed queries, trace history, survey config
+  meta.json      question, scope, target, seed queries, trace history, survey config
   .cache/        raw answers of S2 and arXiv (never refetched), and the lock
   notes/         per-paper @citekey.md notes
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -113,6 +113,7 @@ class Config:
     """What the survey is about and what its deep reads record."""
 
     question: str = ""
+    scope: str = ""  # what belongs in the survey and what does not
     target: str = ""  # the system or experiment the survey serves
     # name -> what to answer
     fields: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -141,7 +142,7 @@ class Triage:
 class Connection:
     """How a paper is tied to the keeps through citations."""
 
-    keeps: int  # how many keeps cite it or are cited by it
+    keeps: int  # how many keeps are tied to it
     # The same, with each tie worth less the more its cited paper is cited
     # (Adamic/Adar), so sharing generic canon counts for almost nothing.
     weight: float
@@ -297,6 +298,7 @@ class _Thread(TypedDict, total=False):
 class _Meta(TypedDict, total=False):
     created: str
     question: str
+    scope: str
     target: str
     seed_queries: list[str]
     must_include: dict[str, str | None]
@@ -374,6 +376,7 @@ def _as_config(meta: _Meta) -> Config:
     rules = meta.get("facet_rules") or {}
     return Config(
         question=meta.get("question") or "",
+        scope=meta.get("scope") or "",
         target=meta.get("target") or "",
         fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
         facets={
@@ -395,6 +398,8 @@ def _put_config(meta: _Meta, config: Config) -> None:
     was = _as_config(meta)
     if "question" not in meta or config.question != was.question:
         meta["question"] = config.question
+    if config.scope != was.scope:
+        meta["scope"] = config.scope
     if config.target != was.target:
         meta["target"] = config.target
     if [*config.fields.items()] != [*was.fields.items()]:
@@ -708,8 +713,9 @@ class Survey:
         start = paper.id[:_SHORT]
         return start if self._starts[start] == 1 else paper.id
 
-    def connections(self) -> dict[str, Connection]:
-        """How each paper, by id, is tied to the keeps."""
+    def connections(self, *, cited_only: bool = False) -> dict[str, Connection]:
+        """How each paper, by id, is tied to the keeps: those that it cites or is cited
+        by, or with `cited_only` those that it is cited by."""
         keeps: dict[str, set[str]] = {pid: set() for pid in self._papers}
         weight = dict.fromkeys(self._papers, 0.0)
         for citing, cited in self.citations:
@@ -717,7 +723,10 @@ class Survey:
                 continue
             # floored so that a paper with few citations cannot blow up the weight
             tie = 1.0 / math.log(max(self._papers[cited].cites, 3))
-            for keep, other in ((citing, cited), (cited, citing)):
+            ways = (
+                [(citing, cited)] if cited_only else [(citing, cited), (cited, citing)]
+            )
+            for keep, other in ways:
                 if self._papers[keep].decision == "keep":
                     keeps[other].add(keep)
                     weight[other] += tie

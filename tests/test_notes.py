@@ -548,7 +548,8 @@ def test_set_writes_nothing_when_a_line_is_wrong(noted: Folder) -> None:
 def assigned(folder: Folder) -> Folder:
     """Three keeps on two threads, each with a note."""
     rule = "guarantee=lossless,lossy:Lossless iff the output distribution is exact."
-    _ = folder.run("init", "--target", "Qwen3.5-35B-A3B", "--facet", rule)
+    aims = ("--scope", "LLMs only", "--target", "Qwen3.5-35B-A3B")
+    _ = folder.run("init", *aims, "--facet", rule)
     folder.enter(EXPERTS, ROUTING, decision="keep", thread="A")
     folder.enter(record("k3", "Third keep paper"), decision="keep", thread="B")
     _ = folder.run("note")
@@ -560,7 +561,7 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
     out = done.out
     assert out.startswith("You are a deep-reader")
     assert "{{" not in out
-    assert "Survey question:\nQ?\nTarget: Qwen3.5-35B-A3B" in out
+    assert "Survey question:\nQ?\nScope: LLMs only\nTarget: Qwen3.5-35B-A3B" in out
     assert "\nbatch sizes\n" in out
     mine = sorted(assigned.note(pid).name for pid in ("k1", "k2"))
     assert ", ".join(mine) in out

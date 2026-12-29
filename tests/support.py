@@ -293,6 +293,7 @@ class Meta(TypedDict):
     """meta.json, of what the tests look at."""
 
     created: str
+    scope: str
     target: str
     seed_queries: list[str]
     must_include: dict[str, str | None]

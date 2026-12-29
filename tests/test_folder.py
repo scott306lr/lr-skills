@@ -96,7 +96,7 @@ def test_a_folder_people_already_have_opens(old: Folder) -> None:
     assert "Rule-based discard (2026-01-03):** 1 frontier papers" in out
     out = old.run("show", "frontier", "--full").out
     assert out.startswith("# target: Qwen")
-    assert "· conn 2, weighted" in out
+    assert "· conn 2, weight " in out
     assert "2 note(s) created" in old.run("note").out
     note = old.note("bbbb2222").read_text(encoding="utf-8")
     assert "authors: Grace Hopper\n" in note
