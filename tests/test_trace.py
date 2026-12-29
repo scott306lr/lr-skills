@@ -178,6 +178,20 @@ def test_a_source_without_references_falls_back_to_its_arxiv_bibliography(
     assert (row["no_refs"], row["arxiv_recovered"]) == (1, 1)
 
 
+def test_an_entry_that_the_survey_has_by_title_is_not_asked_for(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, grade=4)
+    folder.enter(record("me", MEDUSA.upper()), record("sw", "Switch"))
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    done = folder.run("trace", "--direction", "backward")
+    assert folder.edges() == [("k1", "me")]
+    assert "1 citing or cited papers seen, 0 of them new; 1 new citations" in done.out
+    assert "1 paper(s) had no S2 references: 1 recovered" in done.out
+    (searched,) = [a for a in outside.asked if "/search/match" in a]
+    assert "workshop" in searched
+
+
 def test_an_arxiv_page_is_fetched_politely_and_once(
     folder: Folder, outside: Outside
 ) -> None:

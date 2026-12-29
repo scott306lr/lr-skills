@@ -9,8 +9,9 @@ that candidates can be ranked by how many papers in the survey they are tied to.
 S2 often has no references yet for a fresh arXiv preprint (referenceCount 0).
 For such a source, backward tracing falls back to the bibliography of its
 arXiv HTML page (cached in the folder): arXiv ids found there resolve through
-/paper/batch, the other entries through a title match that must be >= 0.9
-similar. The summary counts the sources that had no references either way.
+/paper/batch, a title that a paper of the survey has is that paper, and the
+other entries resolve through a title match that must be >= 0.9 similar. The
+summary counts the sources that had no references either way.
 
 A source that arXiv did not answer for is marked as traced too, so that the survey
 can converge on a machine that arXiv never answers; the summary ends with the
@@ -114,34 +115,41 @@ def parse_bibliography(page: str) -> list[Reference]:
     return out
 
 
-def arxiv_references(client: S2, page: str) -> list[S2Paper]:
-    """S2 records for the bibliography of an arXiv HTML page. Entries that resolve
-    to nothing are dropped."""
+def _listed(client: S2, survey: Survey, page: str) -> tuple[list[S2Paper], list[str]]:
+    """What the bibliography of an arXiv HTML page names: S2 records, and the ids of
+    papers that the survey has by the same title, which S2 need not be asked for.
+    Entries that resolve to nothing are dropped."""
+    by_title = {normal_title(p.title): p.id for p in survey.papers.values()}
     bibliography = parse_bibliography(page)
     found = client.batch([f"ARXIV:{b.arxiv}" for b in bibliography if b.arxiv])
+    held: list[str] = []
     for b in bibliography:
-        if b.arxiv or len(normal_title(b.title)) < _TELLING_TITLE:
+        title = normal_title(b.title)
+        if b.arxiv or len(title) < _TELLING_TITLE:
+            continue
+        if title in by_title:
+            held.append(by_title[title])
             continue
         p = client.match(b.title)
         if p and title_similarity(p.get("title") or "", b.title) >= _SAME_TITLE:
             found.append(p)
-    return list({p["paperId"]: p for p in found}.values())
+    return list({p["paperId"]: p for p in found}.values()), held
 
 
-def _from_arxiv(
-    world: World, client: S2, cache: Path, source: Paper
-) -> list[S2Paper] | None:
-    """What a paper cites, from its arXiv page: [] when it has none, None when arXiv
-    did not answer."""
+def _add_bibliography(survey: Survey, world: World, client: S2, source: Paper) -> None:
+    """Enter what a paper cites from its arXiv page, if it has one and arXiv answers."""
+    cache = survey.files.cache
     page = fetch_arxiv_html(world, source.arxiv, cache) if source.arxiv else ""
     if page is None:
-        return None
-    found = arxiv_references(client, page)
-    if found:
+        survey.add_bibliography(source.id, None)
+        return
+    found, held = _listed(client, survey, page)
+    if found or held:
         warn(
-            f"      no S2 references; {len(found)} from the arXiv HTML bibliography",
+            f"      no S2 references; {len(found) + len(held)} from the arXiv HTML",
+            "bibliography",
         )
-    return found
+    survey.add_bibliography(source.id, found, held)
 
 
 def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
@@ -229,8 +237,7 @@ def trace(
                 if found or way == "forward":
                     survey.add_trace(source.id, way, found)
                 else:
-                    listed = _from_arxiv(world, client, survey.files.cache, source)
-                    survey.add_bibliography(source.id, listed)
+                    _add_bibliography(survey, world, client, source)
         except S2Error:
             so_far = survey.open_round
             say(

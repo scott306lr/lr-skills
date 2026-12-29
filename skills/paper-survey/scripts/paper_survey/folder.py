@@ -1282,16 +1282,19 @@ class Survey:
         via = "ref_of" if direction == "backward" else "cited_by"
         self._add_trace(source, direction, via, found, {})
 
-    def add_bibliography(self, source: str, found: Sequence[S2Paper] | None) -> None:
+    def add_bibliography(
+        self, source: str, found: Sequence[S2Paper] | None, held: Collection[str] = ()
+    ) -> None:
         """What to enter backward for a paper that S2 lists no references for: those its
-        own bibliography gave, or None when that could not be read. The paper counts as
-        traced all the same."""
+        own bibliography gave, or None when that could not be read. `held` has the ids
+        of those that the survey has already. The paper counts as traced all the
+        same."""
         line: _Traced = {
             "no_refs": True,
-            "recovered": bool(found),
+            "recovered": bool(found or held),
             "unanswered": found is None,
         }
-        self._add_trace(source, "backward", "arxiv_ref_of", found or [], line)
+        self._add_trace(source, "backward", "arxiv_ref_of", found or [], line, held)
 
     def _add_trace(
         self,
@@ -1300,6 +1303,7 @@ class Survey:
         via: str,
         found: Sequence[S2Paper],
         line: _Traced,
+        held: Collection[str] = (),
     ) -> None:
         with self._change() as c:
             r = self._node(c, source)
@@ -1309,6 +1313,8 @@ class Survey:
             number = self.open_round.number
             origin = self._origin(direction, f"{via}:{node}", number)
             others, new = c.enter(found, origin)
+            nodes = (self._node(c, pid)["paperId"] for pid in held)
+            others += [pid for pid in dict.fromkeys(nodes) if pid not in others]
             before = len(c.citations)
             for other in others:
                 if direction == "backward":
