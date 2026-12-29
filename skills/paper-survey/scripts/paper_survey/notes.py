@@ -12,7 +12,7 @@ import re
 import shlex
 import sys
 from dataclasses import dataclass
-from itertools import chain, count
+from itertools import chain, count, takewhile
 from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
@@ -426,6 +426,17 @@ def _edits(
 EDIT = "KEY field=value ..."
 
 
+def _words(line: str) -> list[str]:
+    """The words of a line, quoted as in a shell, up to a comment. shlex by itself
+    would also take a '#' within a word for the start of one."""
+    # A word that no text has goes before each comment, and what follows it is never
+    # read. It also gets into a quoted value with a ' #', which `edit_problem` refuses.
+    lexer = shlex.shlex(re.sub(r"(^|\s)#", r"\1\0 #", line), posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(takewhile(lambda word: word != "\0", lexer))
+
+
 def set_fields(survey: Survey, text: str) -> int:
     """Make the frontmatter edits in `text`, a line for each note ('#' starts a
     comment). When one is wrong none is made."""
@@ -433,7 +444,7 @@ def set_fields(survey: Survey, text: str) -> int:
     errors: list[str] = []
     for n, line in enumerate(text.splitlines(), 1):
         try:
-            words = shlex.split(line, comments=True)
+            words = _words(line)
             if words:
                 path, edits = _edits(survey, words[0], words[1:])
                 planned.setdefault(path, []).extend(edits)

@@ -460,12 +460,13 @@ def test_set_reads_many_lines(noted: Folder) -> None:
     one, two = noted.note("k1"), noted.note("k2")
     lines = (
         f"# comment\n{one.stem} guarantee=lossy short='Fast MoE'\n"
-        f"{two.stem} guarantee=lossless\n{one.stem} thread=A\n"
+        f"{two.stem} short=C#x guarantee=lossless  #don't stop\n{one.stem} thread=A\n"
     )
     done = noted.run("note-set", stdin=lines)
     assert commands_in(done.out) == [["check-notes", str(noted.dir)]]
-    assert "set 4 field(s) in 2 note(s)" in done.out
+    assert "set 5 field(s) in 2 note(s)" in done.out
     assert "\nshort: Fast MoE\n" in one.read_text(encoding="utf-8")
+    assert "\nshort: C#x\n" in two.read_text(encoding="utf-8")
     assert "\nguarantee: lossless\n" in two.read_text(encoding="utf-8")
 
 
@@ -474,6 +475,8 @@ def test_set_reads_many_lines(noted: Folder) -> None:
     [
         ([], "no field=value given"),
         (["guarantee"], "want field=value, got 'guarantee'"),
+        (["#1=x"], "bad field name '#1'"),
+        (["pass=2", "#", "thread=A"], "want field=value, got '#'"),
         (["two words=x"], "bad field name 'two words'"),
         (["short=Fast # MoE"], "short: value must be without ' #'"),
         (["short=#1"], "short: value must be without ' #'"),

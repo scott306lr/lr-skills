@@ -35,7 +35,7 @@ For each paper:
 {{FACETS}}
    `{{SURVEY_PY}} note-set {{SURVEY_DIR}}` sets these, and refuses a value that
    is none. Its standard input has a line per note, as in
-   `smith2025fast pass=2 counter=true`.
+   `smith2025fast pass=2 short='Fast MoE'`.
 5. **Check volatile facts live.** For each code repo, run
    `{{SURVEY_PY}} repos <url>` and copy its row into the
    note's Code bullet under Survey fields; add `- **Code**:` there when the
