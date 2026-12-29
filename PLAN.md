@@ -33,11 +33,13 @@ What results rely on:
   my-claude-setup is private. Blocks only the install line in the README.
 
 # Next
+- Land the first four commits of branch `survey-store`: the command-line pins, then
+  one injected `World` for network and clock, with the four review findings fixed.
 - One deep `Survey` class owns the folder: loading, saving, ids, duplicates and
-  config. No other module knows file names or JSON layout.
+  config. No other module knows file names or JSON layout. A draft is the last
+  commit of `survey-store` (waiting for `World`).
 - Replace the nine scripts' own command lines with `survey.py` (waiting for `Survey`).
-- Rewrite `SKILL.md` around the new commands, working without anyone else's skills
-  (waiting for `survey.py`).
-- Plugin manifests and a README with the key setup (waiting for `survey.py`).
+- Plugin manifests, a README with the key setup, and a `SKILL.md` rewritten around
+  the new commands that needs no one else's skills (waiting for `survey.py`).
 - Trial as a stranger: install into an empty config, small real survey, fix what
   hurts (waiting for all above).
