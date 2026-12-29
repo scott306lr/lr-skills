@@ -1,7 +1,8 @@
 """Render the survey as an interactive atlas: every paper on a timeline with a lane per
 sub-thread and citation links, or in a list ranked by importance; a cut by grade for
-both; a per-paper detail panel; and tabs for progression / insights / open questions /
-possibilities / methods / a free-form table / what the web says / research groups.
+both; a per-paper detail panel; and tabs for the state of the art / new directions /
+progression / insights / open questions / methods / a free-form table / what the web
+says / research groups.
 
 A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
 It finds the research groups (see authors.py), turns the numbered lists of SUMMARY.md
@@ -85,6 +86,8 @@ MODULES = [
 ]
 # (cards section, tab title, how to fill it). "groups" is no card.
 STANDARD_VIEWS = [
+    ("sota", "State of the art", "number them under that heading in SUMMARY.md"),
+    ("directions", "New directions", "number them under that heading in SUMMARY.md"),
     (
         "progression",
         "How the state of the art moved",
@@ -96,7 +99,6 @@ STANDARD_VIEWS = [
         "write cards.insights in atlas.json, from the findings in SUMMARY.md",
     ),
     ("open", "Open questions", "number them under that heading in SUMMARY.md"),
-    ("possibilities", "Possibilities", "number them under that heading in SUMMARY.md"),
     ("methods", "Methods & benchmarks", "write cards.methods in atlas.json"),
     (
         "table",
@@ -109,9 +111,12 @@ STANDARD_VIEWS = [
         "none found; they form around an author of two papers that were found",
     ),
 ]
-# The summary's headings whose numbered lists become cards.
-_Listed = Literal["open", "possibilities"]
+# The summary's headings whose numbered lists become cards. Summaries had possibilities
+# apart from the open questions once, and those that do still show them.
+_Listed = Literal["sota", "directions", "open", "possibilities"]
 SUMMARY_SECTIONS: Mapping[_Listed, str] = {
+    "sota": r"^(the )?state[ -]of[ -]the[ -]art",
+    "directions": r"new directions",
     "open": r"open questions",
     "possibilities": r"possibilit",
 }

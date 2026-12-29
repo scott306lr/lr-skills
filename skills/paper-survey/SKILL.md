@@ -203,34 +203,35 @@ question, go back to step 3.
 
 ## 6. Write SUMMARY.md
 
-One coherent account of the field as it stands, with these sections:
+One coherent account of the field, which tells each paper once after the reading list:
 
-- **Reading list**, first, as this is what the human came for: the papers to read
-  themselves, in reading order, from the core and the counter-papers. For each, why it
-  matters, what to look for, its date, and whether it is read for the idea (old, its
-  numbers dated), the evidence (recent) or the framing.
-- **The direction**: the problem, why it matters, the threads.
-- **Foundations**: the hubs in the survey, a line each.
-- **Key papers**: claim, evidence and place in the field, from the notes.
-- **Open questions**: what is still moving.
-- **Possibilities the survey opens**: untested directions, best supported first.
+- **Reading list**, first: the papers for the human to read, in order, from the four kinds
+  of step 5. For each, why it matters, what to look for, its date, and whether to read it
+  for the idea, the evidence or the framing.
+- **The field**: the answer in short, why it matters, the threads.
+- **State of the art**: what leads today in each setting that matters to the question, by
+  what result, setup and baseline, who measured it (its authors or others), when, and what
+  practice uses. Where results do not compare, say so and name no winner. Without
+  benchmarks: the best supported practice.
+- **Core papers**: what the field builds on: claim, evidence and whether it held up.
+- **New directions**: what recent papers have started, though it may win nothing yet: what
+  is new, what it could open, its support, above all from a second group, and what stands
+  in its way.
+- **Open questions**: where papers disagree and what nobody has tried, best supported
+  first, each with what would settle it.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
-  grade 4 and up but was not read in depth, and what S2 lacks. Also what the human
-  changed at a check-in, or that nobody was there to answer.
+  grade 4 and up but was not read in depth, what S2 lacks, and what the human changed.
 
-What the web adds goes where it bears on the answer, such as beside a paper's claim that
-no longer holds, marked "web", with its link, date and reliability.
+State of the art, New directions and Open questions are numbered lists (`1. **Title.**
+body`, citing notes as `@key`), which the atlas shows as cards. What the web adds goes
+where it bears on the answer, marked "web", with link, date and reliability.
 
-Write Open questions and Possibilities as numbered lists (`1. **Title.** body`, citing
-notes as `@key`), which the atlas shows as cards.
-
-Check every number in the reading list against its source, or mark it as one reader's.
-Abstracts and S2 metadata only filter: counts lag, summaries are machine-made, and
-retractions are not flagged. State how old each claim is, and follow an old key paper
-forward to see whether its result held up.
+Check every number in the first three sections against its source, or mark it as one
+reader's or an abstract's. Abstracts and S2 metadata only filter: counts lag, summaries
+are machine-made, and retractions are not flagged.
 
 Hand it over for correction: the reading list, how you graded, and how many papers were
-never read even by title. Offer next steps only as possibilities.
+never read even by title.
 
 ## 7. Atlas, if the human wants a map
 

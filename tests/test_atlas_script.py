@@ -123,7 +123,11 @@ def test_every_section_of_cards_is_a_tab_with_its_texts_alike(script: Script) ->
     shown = tabs(
         script,
         {
-            **{name: [one] for name in ("insights", "open", "possibilities")},
+            "sota": [one],
+            "directions": [one],
+            "insights": [one],
+            "open": [one],
+            "possibilities": [one],
             "methods": [one],
             "methodsTitle": "Ways",
             "progression": {"B": [["k2024b", text]]},
@@ -136,7 +140,8 @@ def test_every_section_of_cards_is_a_tab_with_its_texts_alike(script: Script) ->
     )
     step = "How the state of the art moved"
     assert set(shown) == {
-        *("Insights", "Open questions", "Possibilities", "Ways", "Any", step)
+        *("State of the art", "New directions", "Insights"),
+        *("Open questions", "Possibilities", "Ways", "Any", step),
     }
     for title, panel in shown.items():
         assert html in panel, title

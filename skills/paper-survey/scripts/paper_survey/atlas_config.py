@@ -104,14 +104,18 @@ class Table(TypedDict, total=False):
 
 
 class Cards(TypedDict, total=False):
+    sota: Annotated[list[Card], "in place of the state of the art of SUMMARY.md"]
+    directions: Annotated[list[Card], "in place of its new directions"]
     progression: Annotated[
         dict[_Thread, list[tuple[_Work, str]]],
         "how the state of the art moved, step by step",
     ]
     progressionTitle: Annotated[str, "another title for that tab"]
     insights: list[Card]
-    open: Annotated[list[Card], "in place of the open questions of SUMMARY.md"]
-    possibilities: Annotated[list[Card], "in place of those of SUMMARY.md"]
+    open: Annotated[list[Card], "in place of its open questions"]
+    possibilities: Annotated[
+        list[Card], "in place of its possibilities, which older ones have"
+    ]
     methods: Annotated[list[Card], "methods and benchmarks"]
     methodsTitle: Annotated[str, "another title for that tab"]
     table: Annotated[Table, "any table, such as ideas against evidence"]

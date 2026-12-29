@@ -59,6 +59,8 @@ function cardTabs(cards, threads, colour, chip){
       return card(c, [number, nameOf[c.thread]].filter(Boolean).join(" · "), c.thread ? colour(c.thread) : "var(--muted)", chip);
     }).join(""));
   };
+  section("sota", "State of the art", cards.sota, "Setting");
+  section("dir", "New directions", cards.directions, "New direction");
   const steps = cards.progression;
   if (steps) add("prog", cards.progressionTitle || "How the state of the art moved",
     threads.filter(function(t){ return steps[t.id]; }).map(function(t){

@@ -579,7 +579,14 @@ STYLE_KEYS = "allowed: facet, label"
                     f"cards.{section}[0].thread: {NO_THREAD}",
                 ],
             )
-            for section in ("insights", "open", "possibilities", "methods")
+            for section in (
+                "sota",
+                "directions",
+                "insights",
+                "open",
+                "possibilities",
+                "methods",
+            )
         ),
         (
             {"cards": {"table": {"rows": [{}, {"refs": ["no2026"]}]}}},
@@ -603,7 +610,7 @@ STYLE_KEYS = "allowed: facet, label"
         ({"titel": "x"}, ["atlas.json: no key 'titel' here (allowed: title, eyebrow,"]),
         (
             {"cards": {"insight": []}},
-            ["cards: no key 'insight' here (allowed: progression, progressionTitle, "],
+            ["cards: no key 'insight' here (allowed: sota, directions, "],
         ),
         (
             {"cards": {"open": [CARD, {"titel": "x"}]}},
@@ -805,9 +812,10 @@ def test_an_atlas_can_have_every_view(two: Map) -> None:
     done = two.build(
         cards={
             "progression": {"A": [[two.k1, "came first"]]},
+            "sota": [card],
+            "directions": [card],
             "insights": [card],
             "open": [card],
-            "possibilities": [card],
             "methods": [{"title": "t", "body": "b"}],
             "table": {"title": "t", "rows": [{"cells": ["x"], "refs": [two.k2]}]},
         }
@@ -838,12 +846,14 @@ def test_missing_views_are_named(two: Map) -> None:
     for title in (
         "How the state of the art moved",
         "Your ideas vs. evidence (any table)",
+        "State of the art",
+        "New directions",
         "Open questions",
-        "Possibilities",
         "Methods & benchmarks",
         "Research groups: none found",
     ):
         assert title in out
+    assert "Possibilities" not in out  # only older summaries have them
 
 
 # -- what the web says ---------------------------------------------------------------
@@ -1030,6 +1040,29 @@ def test_the_lists_of_the_summary_become_cards(two: Map) -> None:
     titles = [card["title"] for card in cards["open"]]
     assert titles == ["Divergence on one harness", "Batch regime"]
     assert not (two.folder.dir / "atlas.json").exists()  # that is for people to write
+
+
+@pytest.mark.parametrize(
+    ("heading", "section"),
+    [
+        ("State of the art", "sota"),
+        ("The state-of-the-art, by setting", "sota"),
+        ("New directions", "directions"),
+        ("Open questions", "open"),
+    ],
+)
+def test_each_numbered_part_of_a_summary_has_its_section(
+    two: Map, heading: str, section: str
+) -> None:
+    text = f"# Survey\n\n## {heading}\n\n1. **Busy servers.** Up to 2x [@{two.k1}].\n"
+    _ = (two.folder.dir / "SUMMARY.md").write_text(text, encoding="utf-8")
+    _ = two.build()
+    card = {
+        "title": "Busy servers",
+        "body": f"Up to 2x [@{two.k1}].",
+        "refs": [two.k1],
+    }
+    assert two.data()["cards"] == {section: [card]}
 
 
 def test_a_summary_may_cite_what_is_not_on_the_map(two: Map) -> None:

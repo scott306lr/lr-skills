@@ -79,8 +79,9 @@ page is detail.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a note
    for each paper. If the web was read, what the papers claim is then held against
    today's documentation.
-5. **Summarize.** You get the reading list, the state of the field, open questions,
-   and what stayed unread.
+5. **Summarize.** You get the reading list, the state of the art in each setting, with who
+   measured it and whether the results compare, the core papers, the new directions that
+   win nothing yet, open questions, and what stayed unread.
 6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
    per sub-topic and in a ranked list, with the citation links, the research groups and
    what the web says. Cut it to the papers that matter most, or show them all.
@@ -94,7 +95,7 @@ Each survey is one folder of plain files:
 
 | File | Holds |
 |---|---|
-| `SUMMARY.md` | the reading list and the state of the field |
+| `SUMMARY.md` | the reading list, the state of the art, the core papers and the new directions |
 | `notes/` | one note per paper read in depth |
 | `web-sources.md` | what the web says, each source with its link, date and reliability, when your question is about tools or practice |
 | `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
