@@ -46,7 +46,8 @@ cite are must-includes, and what they cover narrows the question. Then settle wi
 human, recommending an answer to each: the question in a line or two, what is in and out
 of scope, from which years, the must-include papers, what the result is for, and what
 makes one paper on the topic matter more to them than another. Scope found late costs a
-second survey, so do this however briefly they asked.
+second survey, so do this however briefly they asked. A question that compares two things
+takes a survey of each: say so, and ask whether one would do.
 
 `init DIR` records it, and adds to it when you run it again:
 
@@ -60,10 +61,11 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
 ```
 
 Judge papers against the scope, the target, which is the system or experiment the survey
-serves, and the criteria. To change the criteria give them all, as they replace those from
-before. The years need no judging: the program leaves papers from outside them out, but
-for those that `seed --id` names. Every note answers the fields in words, and a facet with
-one of its values.
+serves, and the criteria. Word these in the terms of the topic, as the lists go by their
+words too: "industrial case study" brings up any industry. To change them give them all,
+as they replace those from before. The years need no judging: the program leaves papers
+from outside them out, but for those that `seed --id` names. Every note answers the
+fields in words, and a facet with one of its values.
 
 Done when the human has confirmed the question, scope, years, criteria and must-includes
 as you stated them back, and `init` holds the first four.
