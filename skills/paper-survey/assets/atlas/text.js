@@ -1,6 +1,11 @@
 // The texts and cards of the page: what a person, a reader or S2 wrote, as HTML, all of it
 // escaped. Like layout.js this knows neither DATA nor the page, so a test can run it.
 const esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
+// The years of several dates, each 2024-05-03 or as much of it as is known.
+const yearsOf = function(dates){
+  const years = dates.filter(Boolean).map(function(d){ return d.slice(0, 4); }).sort(), first = years[0], last = years[years.length - 1];
+  return first === last ? first || "" : first + "–" + last;
+};
 // The name of a facet, a value or a field as a person would write it.
 const words = function(name){ return String(name == null ? "" : name).replace(/_+/g, " ").trim(); };
 // How many of the works have each value of a facet ({facet, label, values}), as HTML. The

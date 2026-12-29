@@ -25,7 +25,7 @@ function select(k, scroll){
   if (p.counter) pills.push('<span class="pill warn">counter-evidence</span>');
   if (!p.read) pills.push('<span class="pill">not read in depth</span>');
   const source = p.arxiv ? link("https://arxiv.org/abs/" + p.arxiv, "arXiv " + p.arxiv) : p.url ? link(p.url, "source") : "";
-  const byT = function(a, b){ return tval(P[a]) - tval(P[b]); };
+  const byT = function(a, b){ return P[a].t - P[b].t; };
   const ins = (IN[k] || []).slice().sort(byT), outs = (OUT[k] || []).slice().sort(byT);
   const rows = (p.role ? row("Role in the field", p.role) : "") + authorsRow(p) +
     DATA.detail.map(function(f){ return row(words(f), p.fields[f]); }).join("");
@@ -33,7 +33,7 @@ function select(k, scroll){
   const text = p.abstract || p.tldr;
   const about = text ? "<details" + (Object.keys(p.fields).length ? "" : " open") + "><summary>" + (p.abstract ? "Abstract" : "Summary by Semantic Scholar") + "</summary><p>" + esc(text) + "</p></details>" : "";
   $("#detail").innerHTML =
-    '<div class="eyebrow" style="--c:' + tcol(p.thread) + '"><span class="dot"></span>' + esc(th.name) + " · " + (p.year || "no year") + (p.approx ? " (month approx.)" : "") + "</div>" +
+    '<div class="eyebrow" style="--c:' + tcol(p.thread) + '"><span class="dot"></span>' + esc(th.name) + " · " + (p.date || "no date") + "</div>" +
     "<h2>" + esc(p.title) + "</h2>" +
     '<div class="meta">' + byline(p) + " · " + esc(p.venue || "preprint") + " · " + p.cites + " cites (S2)" + (source ? " · " + source : "") + "</div>" +
     '<div class="pills">' + pills.join("") + "</div>" +

@@ -20,8 +20,8 @@ class Map:
     def __init__(self, folder: Folder) -> None:
         self.folder: Folder = folder
         folder.enter(
-            record("k1", "Keep paper about speculative experts", arxiv="2402.00002"),
-            record("k2", "Second paper about routing</script>", arxiv="2405.00003"),
+            record("k1", "Keep paper about speculative experts", date="2024-02-05"),
+            record("k2", "Second paper about routing</script>", date="2024-05-06"),
             grade=4,
         )
         folder.cite(("k2", "k1"))
@@ -67,12 +67,15 @@ def two(folder: Folder) -> Map:
 
 
 # -- what the page holds -------------------------------------------------------------
-def test_works_are_placed_by_thread_and_month(two: Map) -> None:
+def test_works_are_placed_by_thread_and_date(two: Map) -> None:
     done = two.build(shape={"facet": "guarantee", "map": {"lossy": "diamond"}})
     assert "2 works in 2 lanes, 1 citation links" in done.out
     data = two.data()
     assert {p["key"]: p["thread"] for p in data["papers"]} == {two.k1: "A", two.k2: "B"}
-    assert {p["key"]: p["month"] for p in data["papers"]} == {two.k1: 2, two.k2: 5}
+    assert {p["key"]: p["date"] for p in data["papers"]} == {
+        two.k1: "2024-02-05",
+        two.k2: "2024-05-06",
+    }
     assert data["edges"] == [[two.k2, two.k1]]
     assert data["shape"] == {"facet": "guarantee", "map": {"lossy": "diamond"}}
     first, second = data["threads"]
@@ -84,7 +87,7 @@ def test_a_page_knows_its_survey_and_the_day(two: Map) -> None:
     _ = two.build()
     data = two.data()
     assert data["id"] == "survey"  # what a browser keeps the reader's place under
-    assert data["today"] == pytest.approx(2027 + 0.5 / 12)
+    assert data["today"] == pytest.approx(2027 + 14.5 / 31 / 12)
 
 
 def test_the_answers_in_a_note_are_on_the_page(two: Map) -> None:
@@ -257,16 +260,15 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
         "thread": "A",
         "title": "A third paper",
         "short": "Third",
-        "year": 2025,
-        "month": 6,  # the middle of the year, for want of an arXiv id
-        "approx": True,
+        "date": "2025",
+        "t": 2025.5,
         "authors": ["Ada Lovelace", "Alan Turing"],
         "venue": "ICML",
         "cites": 7,
         "arxiv": "",
         "url": "https://s2/k3",
         "grade": 4,
-        "rank": {"links": 3, "foundations": 3, "recent": 3},
+        "rank": {"links": 3, "foundations": 3, "recent": 1},
         "noted": True,
         "read": False,
         "counter": True,
@@ -280,12 +282,12 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
 
 
 def test_a_note_keeps_its_place_when_its_paper_is_merged_away(two: Map) -> None:
-    two.folder.enter(record("k3", "Same work", arxiv="2402.00002"), grade=4)
+    two.folder.enter(record("k3", "Same work", date="2025-02-05"), grade=4)
     _ = two.folder.run("merge", "k3", "k1")
     done = two.build()
     assert "2 works in 2 lanes, 1 citation links" in done.out
     work = two.works()[two.k1]
-    assert (work["title"], work["month"], work["approx"]) == ("Same work", 2, False)
+    assert (work["title"], work["date"]) == ("Same work", "2024-02-05")
     assert two.data()["edges"] == [[two.k2, two.k1]]
 
 
@@ -298,7 +300,7 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert f"@{two.k1}: no paper of the survey has its s2id" in done.err
     work = two.works()[two.k1]
     assert work["title"] == "Keep paper about speculative experts"
-    assert (work["year"], work["month"], work["approx"]) == (2025, 6, True)
+    assert work["date"] == "2024-02-05"  # as the note says
     assert work["venue"] == "Preprint"
     assert work["authors"] == ["Ada Lovelace", "Alan Turing"]
     assert (work["grade"], work["read"]) == (0, True)
@@ -362,14 +364,14 @@ def test_a_paper_that_nobody_read_is_on_the_map_with_what_is_known(two: Map) -> 
     assert set(works) == {two.k1, two.k2, "k3", "k4"}
     work = works["k3"]
     assert (work["thread"], work["grade"], work["read"]) == ("B", 3, False)
-    assert (work["venue"], work["year"]) == ("ICML", 2025)
+    assert (work["venue"], work["date"]) == ("ICML", "2025")
     assert work["authors"] == ["Ada Lovelace", "Alan Turing"]
     assert (work["abstract"], work["tldr"]) == ("Abstract of No note.", "")
     assert (works["k4"]["abstract"], works["k4"]["tldr"]) == ("", "A model's words.")
     assert work["fields"] == work["facets"] == {}
     assert ["k3", two.k1] in two.data()["edges"]
     # Nothing is amiss with a paper for having no note.
-    assert "no detail fields: @lovelace2025keep, @lovelace2025second\n" in done.err
+    assert "no detail fields: @lovelace2024keep, @lovelace2024second\n" in done.err
 
 
 def test_a_paper_read_in_depth_without_a_note_counts_as_read(two: Map) -> None:
@@ -449,43 +451,47 @@ def test_the_map_opens_at_the_papers_that_matter_most(
     ]
 
 
-def test_a_paper_without_a_year_is_told_of_and_may_get_one(two: Map) -> None:
+def test_a_paper_without_a_date_is_told_of_and_may_get_one(two: Map) -> None:
     undated = {**record("k3", "Undated"), "year": None}
     two.folder.enter(undated, {**undated, "paperId": "k4"}, grade=4, thread="A")
     _ = two.folder.run("note", "k3")
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build()
-    assert "warning: 2 work(s) have no year, so in the ranked list only" in done.err
+    assert "warning: 2 work(s) have no date, so in the ranked list only" in done.err
     assert f": @{key}, k4 'Undated'; dates in atlas.json gives them one" in done.err
-    assert two.works()[key]["year"] is two.works()["k4"]["year"] is None
+    assert two.works()[key]["date"] == two.works()["k4"]["date"] == ""
+    assert two.works()[key]["t"] is None
     _ = two.build(dates={key: "2023-11", two.k1: "2020"})
     works = two.works()
-    assert (works[key]["year"], works[key]["month"]) == (2023, 11)
-    assert (works[two.k1]["year"], works[two.k1]["month"]) == (2020, 6)
+    assert (works[key]["date"], works[two.k1]["date"]) == ("2023-11", "2020")
 
 
-@pytest.mark.parametrize(
-    ("arxiv", "s2_year", "date"),
-    [
-        ("2601.11580", 2025, (2026, 1)),  # S2 has the year of something else
-        ("0704.0001", None, (2007, 4)),
-        ("math.GT/0309136", 2003, (2003, 9)),
-        ("hep-th/9901001", 1998, (1999, 1)),
-    ],
-)
-def test_year_and_month_both_come_from_an_arxiv_id(
-    two: Map, arxiv: str, s2_year: int | None, date: tuple[int, int]
+def test_a_work_is_drawn_at_its_day_and_shows_as_much_of_it_as_is_known(
+    two: Map,
 ) -> None:
-    paper = {**record("k3", "A dated paper", arxiv=arxiv), "year": s2_year}
-    two.folder.enter(paper, grade=4, thread="A")
-    _ = two.folder.run("note")
-    key = two.folder.note("k3").stem.removeprefix("@")
+    preprint = record("k3", "In print by now", date="2026-01-16", arxiv="2602.1")
+    vague = record("k4", "Of some day in the year", year=2026)
+    two.folder.enter(preprint, vague, grade=4, thread="A")
     _ = two.build()
-    work = two.works()[key]
-    assert (work["year"], work["month"], work["approx"]) == (*date, False)
-    _ = two.build(dates={key: "2020-02"})
-    work = two.works()[key]
-    assert (work["year"], work["month"]) == (2020, 2)
+    works = two.works()
+    assert (works["k3"]["date"], works["k4"]["date"]) == ("2026-01-16", "2026")
+    assert works["k3"]["t"] == pytest.approx(2026 + 15.5 / 31 / 12)
+    assert works["k4"]["t"] == 2026.5
+    _ = two.build(dates={"k3": "2020-02"})
+    assert two.works()["k3"]["date"] == "2020-02"
+    _ = two.build(dates={"k3": "2020-2", "k4": "2020-2-1"})
+    works = two.works()
+    assert (works["k3"]["date"], works["k4"]["date"]) == ("2020-02", "2020-02-01")
+
+
+def test_a_note_dates_a_work_that_s2_does_not(two: Map) -> None:
+    two.folder.enter({**record("k3", "Undated"), "year": None}, grade=4, thread="A")
+    _ = two.folder.run("note", "k3")
+    note = two.folder.note("k3").stem
+    for written, date in (("2024-05-03", "2024-05-03"), ("2024, May", "2024")):
+        _ = two.folder.edit(note, f"date={written}")
+        _ = two.build()
+        assert two.works()[note.removeprefix("@")]["date"] == date
 
 
 def test_the_config_has_the_last_word(two: Map) -> None:
@@ -516,7 +522,7 @@ def test_a_page_needs_no_config(two: Map) -> None:
     _ = two.folder.run("atlas")
     data = two.data()
     assert (data["title"], data["eyebrow"]) == ("Survey atlas", "Q?")
-    assert data["initial"] == min(two.k1, two.k2)
+    assert data["initial"] == two.k2  # the newer of two that are equal
     asked = ["Problem", "Setting", "Main result", "Claim", "Limitations"]
     assert data["detail"] == asked
 
@@ -682,7 +688,11 @@ def test_what_is_written_of_a_paper_without_a_note_goes_by_its_id(two: Map) -> N
     short = {whole[:8]: "Mine", "d1": "Kept for when it is back"}
     _ = two.build(shorts=short, roles={whole: "The third"}, dates={whole: "2023-11"})
     work = two.works()[whole]
-    assert (work["short"], work["role"], work["year"]) == ("Mine", "The third", 2023)
+    assert (work["short"], work["role"], work["date"]) == (
+        "Mine",
+        "The third",
+        "2023-11",
+    )
     # It holds when somebody reads the paper after all.
     _ = folder.run("note", whole)
     _ = two.build(shorts=short)
@@ -701,10 +711,12 @@ def test_an_id_that_fits_several_papers_is_a_mistake(two: Map) -> None:
     assert "), and 2 papers have an id that starts with 'k': give more\n" in done.err
 
 
-@pytest.mark.parametrize("date", ["2026-13", "2026/01", "26-01", "soon", ""])
+@pytest.mark.parametrize(
+    "date", ["2026-13", "2026-01-32", "2026/01", "26-01", "soon", ""]
+)
 def test_a_date_that_is_none_is_a_mistake(two: Map, date: str) -> None:
     done = two.build(dates={two.k1: date}, code=1)
-    assert f"dates.{two.k1}: {date!r} is no date like 2026-01" in done.err
+    assert f"dates.{two.k1}: {date!r} is no date like 2026-01-31" in done.err
 
 
 def test_a_name_that_is_nearly_right_is_told_what_is_close(folder: Folder) -> None:

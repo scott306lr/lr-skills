@@ -239,12 +239,19 @@ def test_names_are_shown_as_words(script: Script) -> None:
     assert script("words", "measured-serving") == "measured-serving"
 
 
+def test_several_dates_are_shown_by_their_years(script: Script) -> None:
+    dates = ["2025-03-02", "", "2024", "2025-01"]
+    assert script("yearsOf", dates) == "2024\N{EN DASH}2025"
+    assert script("yearsOf", ["2024-02", "2024"]) == "2024"
+    assert script("yearsOf", [""]) == ""
+
+
 # -- the filters ---------------------------------------------------------------------
 WORK = {
     "key": "k",
     "thread": "A",
     "grade": 3,
-    "year": 2024,
+    "date": "2024-05-03",
     "title": "Fast Decoding",
     "short": "FD",
     "role": "",
@@ -332,9 +339,9 @@ def test_the_timeline_fades_what_the_filters_leave_out(
         # What a link leads to, or a view marks, is there whatever the filters say.
         ({"cut": 4, "threads": [], "q": "nothing", "sel": "k"}, {}, True, True, True),
         ({"cut": 4, "threads": [], "highlight": ["k"]}, {}, True, True, True),
-        # But a work without a year has no place in time.
-        ({}, {"year": None}, False, True, True),
-        ({"sel": "k"}, {"year": None}, False, True, True),
+        # But a work without a date has no place in time.
+        ({}, {"date": ""}, False, True, True),
+        ({"sel": "k"}, {"date": ""}, False, True, True),
     ],
 )
 def test_each_view_has_the_works_that_the_filters_leave_it(

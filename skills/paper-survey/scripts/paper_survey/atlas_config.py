@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import difflib
 import json
-import re
 from dataclasses import dataclass
 from types import UnionType
 from typing import (
@@ -24,6 +23,7 @@ from typing import (
     is_typeddict,
 )
 
+from paper_survey.dates import DATE
 from paper_survey.folder import SurveyError
 from paper_survey.notes import is_label_of, read_notes, survey_fields
 
@@ -49,7 +49,7 @@ _THREAD = _Name("THREAD", "thread of the survey")
 _FIELD = _Name("FIELD", "field of the notes")
 _FACET = _Name("FACET", "facet of the survey")
 _VALUE = _Name("VALUE", "value of the facet")
-_MONTH = _Name("YYYY-MM", "date like 2026-01")
+_DATE = _Name("YYYY-MM-DD", "date like 2026-01-31")
 
 _Work = Annotated[str, _WORK]
 _Any = Annotated[str, _ANY]
@@ -57,7 +57,7 @@ _Thread = Annotated[str, _THREAD]
 _Field = Annotated[str, _FIELD]
 _Facet = Annotated[str, _FACET]
 _Value = Annotated[str, _VALUE]
-_Month = Annotated[str, _MONTH]
+_Date = Annotated[str, _DATE]
 _Label = Annotated[str, "in place of the name of the facet"]
 
 
@@ -141,7 +141,7 @@ class AtlasConfig(TypedDict, total=False):
         "the label of a work, else the name in its title or its authors",
     ]
     roles: Annotated[dict[_Any, str], "its role in the field"]
-    dates: Annotated[dict[_Any, _Month], "or a year alone; else as arXiv or S2 say"]
+    dates: Annotated[dict[_Any, _Date], "or YYYY-MM or YYYY; else as S2 says"]
     cards: Annotated[Cards, "the tabs below the map"]
 
 
@@ -381,8 +381,8 @@ class _Check:
         fits = text in known
         if name is _FIELD:
             fits = any(is_label_of(label, text) for label in known)
-        if name is _MONTH:
-            fits = re.fullmatch(r"\d{4}(-(0?[1-9]|1[0-2]))?", text) is not None
+        if name is _DATE:
+            fits = DATE.fullmatch(text) is not None
         if fits:
             return
         few = len(known) <= _FEW

@@ -42,7 +42,7 @@ function build(works){
   svg.innerHTML = ""; pinSvg.innerHTML = ""; pinSvg.setAttribute("width", pinW);
   svg.setAttribute("width", 0);  // or the old plot would count as room
   const plot = timeline(works.map(function(p){
-    return {key: p.key, lane: p.thread, t: tval(p), rank: p.rank[DATA.orders[0].id], reach: markReach(p), after: labelStart(p) + labelWidth(p)};
+    return {key: p.key, lane: p.thread, t: p.t, rank: p.rank[DATA.orders[0].id], reach: markReach(p), after: labelStart(p) + labelWidth(p)};
   }), DATA.today, scroller.clientWidth);
   POS = plot.place;
   let y = TOP;
@@ -79,8 +79,8 @@ function build(works){
   }
   works.forEach(function(p){
     const pos = POS[p.key];
-    const g = el("g", {class: "node" + (lanes.indexOf(p.thread) % 2 ? " alt" : "") + (p.read ? "" : " unread"), transform: "translate(" + pos.x + "," + pos.y + ")", tabindex: 0, role: "button", "data-k": p.key, "aria-label": p.title + " (" + p.year + "), " + gradeOf(p) + (p.read ? "" : ", not read in depth")}, gNodes);
-    el("title", {}, g).textContent = p.title + " — " + p.year + (p.approx ? " (month approximate)" : "");
+    const g = el("g", {class: "node" + (lanes.indexOf(p.thread) % 2 ? " alt" : "") + (p.read ? "" : " unread"), transform: "translate(" + pos.x + "," + pos.y + ")", tabindex: 0, role: "button", "data-k": p.key, "aria-label": p.title + " (" + p.date + "), " + gradeOf(p) + (p.read ? "" : ", not read in depth")}, gNodes);
+    el("title", {}, g).textContent = p.title + " — " + p.date;
     shape(g, p, markRadius(p));
     if (pos.named) label(g, p, labelStart(p), "start");
     else [["pointerenter", p], ["focus", p], ["pointerleave", null], ["blur", null]].forEach(function(e){ g.addEventListener(e[0], function(){ nameOne(e[1]); }); });

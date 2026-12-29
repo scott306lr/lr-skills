@@ -221,8 +221,8 @@ def test_a_group_and_its_people_are_described(folder: Folder) -> None:
     folder.cache("profiles.json", [ada_now])
     page = atlas(folder)
     one, two, three = (key(folder, pid) for pid in on_map)
-    shown = {"title": "O2paper about something else entirely", "year": 2025}
-    other = {"title": "O1paper about something else entirely", "year": None}
+    shown = {"title": "O2paper about something else entirely", "date": "2025"}
+    other = {"title": "O1paper about something else entirely", "date": ""}
     assert page["groups"] == [
         {
             "id": 0,

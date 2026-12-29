@@ -389,9 +389,8 @@ class Work(TypedDict):
     title: str
     authors: list[str]
     venue: str
-    year: int | None
-    month: int | None
-    approx: bool
+    date: str
+    t: float | None
     people: list[str]
     short: str
     role: str

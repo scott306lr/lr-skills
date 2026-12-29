@@ -51,7 +51,7 @@ _UNRESOLVED = "name:"  # how the id of an author starts whom S2 has no id for
 # -- what the page shows ---------------------------------------------------------
 class OtherPaper(TypedDict):
     title: str
-    year: int | None
+    date: str  # "" when nobody knows
     grade: int | None
     cites: int
 
@@ -372,7 +372,7 @@ def find_groups(
         {
             p.id: {
                 "title": p.title,
-                "year": p.year,
+                "date": p.date,
                 "grade": p.grade,
                 "cites": p.cites,
             }

@@ -6,10 +6,19 @@ can show a month or a day that nobody stated.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+# A date as people may write it, so 2026-1-31 too: see `padded`.
+DATE = re.compile(r"\d{4}(?:-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?)?(?!\d)")
+
+
+def padded(date: str) -> str:
+    """A date that a person wrote, in the form of all others. "" stays as it is."""
+    return "-".join(part.zfill(2) for part in date.split("-") if part)
 
 
 def in_years(date: str) -> float:

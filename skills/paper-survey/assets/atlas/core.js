@@ -19,7 +19,6 @@ const badgeOf = function(p){ return BADGE.facet ? (BADGE.map[p.facets[BADGE.face
 
 const $ = function(s){ return document.querySelector(s); };
 const tcol = function(t){ return (THREADS[t] || {color: "var(--muted)"}).color; };
-const tval = function(p){ return p.year + ((p.month || 6) - 0.5) / 12; };
 const shapeOf = function(p){ return SHAPE.facet ? (SHAPE.map[p.facets[SHAPE.facet]] || "circle") : "circle"; };
 const ringOf = function(p){
   const v = RING.facet ? p.facets[RING.facet] : null;
@@ -30,7 +29,7 @@ const gradeOf = function(p){ return p.grade ? "grade " + p.grade : "not graded";
 const byline = function(p){ return esc(p.authors[0] || "") + (p.authors.length > 1 ? " et al." : ""); };
 function refChip(k){
   const p = P[k]; if (!p) return "";
-  return '<button class="ref" data-k="' + esc(k) + '" style="--c:' + tcol(p.thread) + '">' + swatch(p) + esc(p.short) + ' <span class="meta">' + (p.year || "") + "</span></button>";
+  return '<button class="ref" data-k="' + esc(k) + '" style="--c:' + tcol(p.thread) + '">' + swatch(p) + esc(p.short) + ' <span class="meta">' + p.date + "</span></button>";
 }
 
 const md = function(s){ return rich(s, refChip); };
@@ -77,11 +76,11 @@ $("#lede").textContent = DATA.lede || "";
 // What the filters leave, in numbers.
 ON_FILTER.push(function(){
   const works = DATA.papers.filter(function(p){ return shown(p, state); }), m = works.filter(function(p){ return !p.background; }), all = DATA.papers.length;
-  const undated = works.filter(function(p){ return !p.year; }).length;
+  const undated = works.filter(function(p){ return !p.date; }).length;
   const bits = ["<span><b>" + works.length + "</b> " + (works.length < all ? "of " + all + " " : "") + "works</span>",
                 "<span><b>" + works.filter(function(p){ return p.read; }).length + "</b> read in depth</span>",
                 "<span><b>" + DATA.edges.filter(function(e){ return shown(P[e[0]], state) && shown(P[e[1]], state); }).length + "</b> citation links among them</span>"];
-  if (undated) bits.push("<span><b>" + undated + "</b> without a year, only in the ranked list</span>");
+  if (undated) bits.push("<span><b>" + undated + "</b> without a date, only in the ranked list</span>");
   FILTERS.filter(function(f){ return f.facet === SHAPE.facet || f.facet === RING.facet; }).forEach(function(f){
     const counts = tally(f, m); if (counts) bits.push("<span>" + counts + "</span>");
   });

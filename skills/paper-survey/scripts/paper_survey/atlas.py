@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import atlas_config
 from paper_survey.authors import Groups, doubtful, find_groups
+from paper_survey.dates import DATE, in_years, padded
 from paper_survey.folder import (
     GRADES,
     IN_SURVEY,
@@ -120,7 +121,6 @@ ORDER_NAMES: Mapping[Order, str] = {
     "recent": "Newest",
 }
 _FEW = 8  # names in a warning
-MID_YEAR = 6  # the month a work is drawn at when only its year is known
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}
 
 
@@ -143,7 +143,7 @@ def _cited(authors: Sequence[str]) -> str:
 def short_label(title: str, authors: Sequence[str]) -> str:
     """The name in a title ('EAGLE-3: Scaling…' → 'EAGLE-3'), or all of a short one. A
     longer one cut to its first words says little ('Accelerating Large'), so the authors
-    stand for it, as in a text that cites it. The page gives the year beside it."""
+    stand for it, as in a text that cites it. The page gives the date beside it."""
     head, colon, _ = title.partition(":")
     if colon and len(head.strip()) <= _LABEL:
         return head.strip()
@@ -164,40 +164,25 @@ def short_label(title: str, authors: Sequence[str]) -> str:
     return words
 
 
-# 2601.11580, and math.GT/0309136 up to March 2007: year, month, number.
-_ARXIV_ID = re.compile(r"(?:[\w.-]+/)?(\d\d)(0[1-9]|1[0-2])(?:\.\d{4,5}|\d{3})")
-_ARXIV_BEGAN = 91
-
-
 def _stated(work: Work) -> Mapping[str, str]:
     """The frontmatter of its note."""
     return work.note.frontmatter if work.note else {}
 
 
-def _date(work: Work, stated: str) -> tuple[int, int, bool] | None:
-    """A work's year and month, and whether the month is a guess. A `stated` date comes
-    first, then that of the arXiv id: S2 has at times another year for the work, which
-    does not go with the month of the id."""
-    if stated:
-        year, _, month = stated.partition("-")
-        return int(year), int(month or MID_YEAR), False
-    paper = work.paper
-    arxiv = _ARXIV_ID.match(paper.arxiv if paper else "")
-    if arxiv:
-        year, month = map(int, arxiv.groups())
-        return (1900 if year >= _ARXIV_BEGAN else 2000) + year, month, False
-    written = re.match(r"\d{4}", _stated(work).get("date", ""))
-    year = (paper and paper.year) or (written and int(written.group()))
-    return (year, MID_YEAR, True) if year else None
+def _date(work: Work) -> str:
+    """When a work came out, "" when nobody knows. Its note says so for one that the
+    survey has no paper or no date for."""
+    written = DATE.match(_stated(work).get("date", ""))
+    return (work.paper.date if work.paper else "") or (written[0] if written else "")
 
 
 def _work(
     work: Work,
-    date: tuple[int, int, bool] | None,
+    date: str,
     cfg: AtlasConfig,
     config: Config,
 ) -> dict[str, object]:
-    """What the page knows about one work. The year of one without a date is None."""
+    """What the page knows about one work."""
     note, paper, stated = work.note, work.paper, _stated(work)
     title = (paper.title if paper else "") or stated.get("title") or work.key
     # A new note has "?" for authors that S2 does not name.
@@ -205,7 +190,6 @@ def _work(
     listed = (paper.authors if paper else ()) or byline
     names = [name.strip() for name in listed if name.strip()]
     detail = {n: note.answer(n)[:600] for n in _detail(cfg, config)} if note else {}
-    year, month, approximate = date or (None, None, False)
     abstract = " ".join(paper.abstract.split()) if paper else ""
     return {
         "key": work.key,
@@ -214,9 +198,8 @@ def _work(
         "short": cfg.get("shorts", {}).get(work.key)
         or stated.get("short")
         or short_label(title, names),
-        "year": year,
-        "month": month,
-        "approx": approximate,
+        "date": date,
+        "t": in_years(date) if date else None,  # its place on the timeline
         "authors": names,
         "venue": (paper.venue if paper else "") or stated.get("venue", ""),
         "cites": paper.cites if paper else 0,
@@ -260,7 +243,7 @@ def _on_page(
         if not work.paper:
             unknown = f"@{work.key}: no paper of the survey has its s2id"
             warnings.append(f"{unknown}; taken as it is")
-        date = _date(work, cfg.get("dates", {}).get(work.key, ""))
+        date = padded(cfg.get("dates", {}).get(work.key) or _date(work))
         shown[work.key] = entry = _work(work, date, cfg, survey.config)
         name = f"@{work.key}"
         if work.paper and not work.note:
@@ -273,7 +256,7 @@ def _on_page(
         where = "in the ranked list only, not on the timeline"
         give = "dates in atlas.json gives them one"
         warnings.append(
-            f"{len(undated)} work(s) have no year, so {where}: {_some(undated)}; {give}"
+            f"{len(undated)} work(s) have no date, so {where}: {_some(undated)}; {give}"
         )
     threads = {work["thread"] for work in shown.values()} - {NO_THREAD}
     if len(threads) > THREAD_COLOURS:
@@ -578,8 +561,7 @@ def atlas(survey: Survey, world: World) -> int:
     works, warnings = _on_page(survey, found, cfg)
     client = S2(world, survey.files.cache, FEW_TRIES)
     groups, trouble = find_groups(survey, found, client)
-    year, month = map(int, world.today().split("-")[:2])
-    today = year + (month - 0.5) / 12
+    today = in_years(world.today())
     data, unused = _page(survey, cfg, found, works, groups, today)
     warnings += unused
     if trouble:

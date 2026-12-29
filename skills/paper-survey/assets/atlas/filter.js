@@ -23,7 +23,7 @@ const pointedOut = function(p, on){ return !!on.q && matches(p, on) || !!on.high
 // A work that a link led to, or that a view marks, is there whatever the filters say.
 const askedFor = function(p, on){ return p.key === on.sel || !!on.highlight && on.highlight.has(p.key); };
 // The cut takes works out of the timeline, which makes room; the other filters fade them.
-const onTimeline = function(p, on){ return !!p.year && (inCut(p, on) || askedFor(p, on)); };
+const onTimeline = function(p, on){ return !!p.date && (inCut(p, on) || askedFor(p, on)); };
 const inList = function(p, on){ return shown(p, on) || askedFor(p, on); };
 // Whether the links of a work are drawn. A search leaves them, to show what is around it.
 const linked = function(p, on){ return inCut(p, on) && fits(p, on) || askedFor(p, on); };

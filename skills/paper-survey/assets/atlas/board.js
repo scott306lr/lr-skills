@@ -40,12 +40,12 @@ function drawRanked(){
   markHeight($(".main"));
 }
 function fillRanked(box, order, works){
-  box.innerHTML = '<p class="hint" id="nothing">No paper fits these filters.</p><table class="grid"><thead><tr><th><abbr title="place in the whole survey">No.</abbr></th><th>Paper</th><th>Grade</th><th class="wide">Year</th><th class="wide">Thread</th><th>Read</th></tr></thead><tbody>' +
+  box.innerHTML = '<p class="hint" id="nothing">No paper fits these filters.</p><table class="grid"><thead><tr><th><abbr title="place in the whole survey">No.</abbr></th><th>Paper</th><th>Grade</th><th class="wide">Date</th><th class="wide">Thread</th><th>Read</th></tr></thead><tbody>' +
     works.map(function(p){
       const thread = '<span class="sw"></span>' + esc(THREADS[p.thread].name);
       return '<tr data-k="' + esc(p.key) + '" style="--c:' + tcol(p.thread) + '"><td class="meta">' + p.rank[order] +
-        '</td><td><button class="title">' + esc(p.title) + '</button><div class="meta">' + byline(p) + (p.venue ? " · " + esc(p.venue) : "") + '</div><div class="meta narrow">' + (p.year || "no year") + " · " + thread +
-        '</div></td><td class="meta">' + (p.grade || "–") + '</td><td class="meta wide">' + (p.year || "–") + '</td><td class="wide">' + thread + '</td><td class="meta">' + (p.read ? "in depth" : "no") + "</td></tr>";
+        '</td><td><button class="title">' + esc(p.title) + '</button><div class="meta">' + byline(p) + (p.venue ? " · " + esc(p.venue) : "") + '</div><div class="meta narrow">' + (p.date || "no date") + " · " + thread +
+        '</div></td><td class="meta">' + (p.grade || "–") + '</td><td class="meta wide">' + (p.date || "–") + '</td><td class="wide">' + thread + '</td><td class="meta">' + (p.read ? "in depth" : "no") + "</td></tr>";
     }).join("") + "</tbody></table>";
 }
 ON_FILTER.push(drawRanked);
