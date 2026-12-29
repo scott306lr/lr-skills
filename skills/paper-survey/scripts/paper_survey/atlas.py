@@ -123,9 +123,9 @@ SUMMARY_SECTIONS: Mapping[_Listed, str] = {
 }
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
 ORDER_NAMES: Mapping[Order, str] = {
-    "links": "Most linked in the survey",
-    "foundations": "Most cited by the survey",
-    "recent": "Newest",
+    "links": "Grade, then most linked in the survey",
+    "foundations": "Grade, then most cited by the survey",
+    "recent": "Newest, whatever the grade",
 }
 _FEW = 8  # names in a warning
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}

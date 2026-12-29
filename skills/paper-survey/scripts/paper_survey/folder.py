@@ -60,7 +60,7 @@ GRADES = range(1, 6)
 IN_SURVEY = 3  # the grade from which a paper is in the survey
 TO_TRACE = 4  # and the one from which its citations are followed
 LISTED = 50  # how many papers a list shows unless told otherwise
-# What counts among papers of one grade, and never how often the whole world cites one:
+# What counts besides the grade, and never how often the whole world cites a paper:
 # in four surveys that did not go with how relevant their readers found a paper, and the
 # links did.
 Order = Literal["links", "foundations", "recent"]
@@ -1470,20 +1470,25 @@ class Survey:
     def by_importance(
         self, papers: Iterable[Paper], order: Order = "links"
     ) -> list[Paper]:
-        """These papers, the one that matters most first. The grade decides, and among
-        papers of one grade, or of none, the `order`:
+        """These papers, the one that matters most first, by the `order`:
 
-        links        the closest ties to the papers in the survey (Connection.weight)
-        foundations  the most papers in the survey that cite it
-        recent       the latest date
+        links        the grade, then the closest ties to the papers in the survey
+                     (Connection.weight)
+        foundations  the grade, then the most papers in the survey that cite it
+        recent       the latest date, and only then the grade: who graded a new paper
+                     could not see yet what comes of it
 
         What that leaves equal goes by links, then by date."""
         ties = self.connections()
 
-        def key(p: Paper) -> tuple[float, float, float, float, str]:
-            tie, date = ties[p.id], _recency(p)
-            first = {"links": tie.weight, "foundations": tie.citing, "recent": date}
-            return -(p.grade or 0), -first[order], -tie.weight, -date, p.id
+        def key(p: Paper) -> tuple[tuple[float, float], float, float, str]:
+            grade, tie, date = -(p.grade or 0), ties[p.id], -_recency(p)
+            first: Mapping[Order, tuple[float, float]] = {
+                "links": (grade, -tie.weight),
+                "foundations": (grade, -tie.citing),
+                "recent": (date, grade),
+            }
+            return first[order], -tie.weight, date, p.id
 
         return sorted(papers, key=key)
 

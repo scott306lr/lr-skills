@@ -432,7 +432,7 @@ def parser() -> argparse.ArgumentParser:
         _show,
         f"list papers: {', '.join(triage.VIEWS)}; or by ID, with their abstracts",
         (
-            "The survey is listed by grade, and within a grade as --by says. In the "
+            "The survey is listed as --by says. In the "
             "frontier and left-out a paper comes first when it is tied to the survey, "
             "or reads like the papers you graded 3 and up and unlike those you graded "
             "lower. The hubs come by how many papers in the survey cite them. "
@@ -459,9 +459,10 @@ def parser() -> argparse.ArgumentParser:
         "--by",
         choices=ORDERS,
         help=(
-            "the order within a grade, for the survey: links, the closest ties to the "
-            "others first (the default); foundations, those that most of them cite; "
-            "recent, the latest date"
+            "the order of the survey: links, by grade, and within a grade the closest "
+            "ties to the others first (the default); foundations, by grade, and within "
+            "a grade those that most of them cite; recent, across all grades, the "
+            "latest date first"
         ),
     )
     _ = p.add_argument(

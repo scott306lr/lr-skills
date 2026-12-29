@@ -405,7 +405,7 @@ def test_ties_and_words_count_alike(folder: Folder) -> None:
 @pytest.fixture
 def ranked(folder: Folder) -> Folder:
     """Three papers of one grade, each first in one of the orders, and one of a higher
-    grade, which is last in all of them."""
+    grade, which would be last in all of them but for its grade."""
     folder.enter(record("e5", "Alone, old", year=1999), grade=5)
     folder.enter(record("a4", "Closest ties", year=2020, cites=3), grade=4)
     folder.enter(record("b4", "Most built on", year=2019, cites=90_000), grade=4)
@@ -422,7 +422,6 @@ def ranked(folder: Folder) -> Folder:
         ((), ["a4", "b4", "c4"]),
         (("--by", "links"), ["a4", "b4", "c4"]),
         (("--by", "foundations"), ["b4", "a4", "c4"]),
-        (("--by", "recent"), ["c4", "a4", "b4"]),
     ],
 )
 def test_the_grade_decides_and_then_the_order_asked_for(
@@ -432,12 +431,21 @@ def test_the_grade_decides_and_then_the_order_asked_for(
     assert ranked.listed("survey", *order, "--min-grade", 4) == ["e5", *of_grade_4]
 
 
+def test_the_newest_come_first_whatever_their_grade(ranked: Folder) -> None:
+    ranked.enter(record("g3", "Newest of all", year=2027), grade=3)
+    newest = ["g3", "c4", "a4", "d3", "f3", "b4", "e5"]
+    assert ranked.listed("survey", "--by", "recent") == newest
+    assert ranked.listed("survey", "--by", "recent", "--min-grade", 4) == [
+        *("c4", "a4", "b4", "e5")
+    ]
+
+
 def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
     out = ranked.run("show", "survey", "--by", "foundations").out
     assert ", by grade, then in-cites\n" in out
     assert "b4|2|0.18|2|2019|90000|4 p1|Most built on\n" in out
     out = ranked.run("show", "survey", "--by", "recent").out
-    assert ", by grade, then date\n" in out
+    assert ", by date, whatever the grade\n" in out
     assert "c4|0|0.00|2026|10|4 p1|Newest\n" in out
 
 

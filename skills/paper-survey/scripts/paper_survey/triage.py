@@ -68,11 +68,11 @@ OWN_ORDER: Mapping[View, _GoesBy] = {
     "hubs": _GoesBy("in-cites", "in-cites"),
     "regrade": _DOUBT,
 }
-# The others go by the grade first, and within a grade by this.
-_WITHIN_GRADE: Mapping[Order, _GoesBy] = {
-    "links": _GoesBy("weight"),
-    "foundations": _GoesBy("in-cites", "in-cites"),
-    "recent": _GoesBy("date"),
+# The others go by the one that is asked for.
+_ASKED_FOR: Mapping[Order, _GoesBy] = {
+    "links": _GoesBy("grade, then weight"),
+    "foundations": _GoesBy("grade, then in-cites", "in-cites"),
+    "recent": _GoesBy("date, whatever the grade"),
 }
 LINE = "ID GRADE [THREAD]"
 _OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
@@ -235,9 +235,9 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     own = OWN_ORDER.get(view)
     if own is _PROMISE and survey.to_regrade:
         own = _PROMISE_IN_DOUBT
-    goes_by = own or _WITHIN_GRADE[order]
-    by = goes_by.what if own else f"grade, then {goes_by.what}"
-    say(f"# {view} ({len(entries)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
+    goes_by = own or _ASKED_FOR[order]
+    count = f"{len(entries)}, {len(shown)} shown"
+    say(f"# {view} ({count}): {VIEWS[view]}, by {goes_by.what}")
     columns = _columns(goes_by.column)
     if shown:
         say(f"# {_legend(columns)}")
