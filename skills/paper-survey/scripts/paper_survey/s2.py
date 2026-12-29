@@ -76,15 +76,15 @@ SERVER_ERROR = 500  # and all above it
 # The links of many papers in one request. S2 refuses one whose answer would take more
 # than 10 MB, and a link takes 2.1 to 2.7 KB (seen 2026-12), so ROOM leaves a third of
 # that free. It also returns 9999 citations at most over all papers of a request. It
-# does not say so then: the papers after that have none.
+# does not say so then: the papers after that have none. An answer with fewer has all
+# that S2 gives, also for a paper with fewer links than S2 counts, or null for them
+# where the publisher withholds the references, as for 8 of 10 papers in some fields.
+# The endpoint of such a paper said the same each time (115 of 115, seen 2026-12).
 ROOM = 2500
 MOST_CITATIONS = 9999
 # A count is from when S2 last sent the paper, so leave some room for what came since.
 # This also keeps a request to 250 ids, of the 500 allowed.
 _GROWTH = 10
-# S2 counts one link more than it has for some papers: 8 of 174 whose links came page by
-# page. When more are missing, as when a publisher withholds them, ask for that paper.
-_DRIFT = 1
 # The links of one paper come in pages of at most so many.
 _PAGE = 1000
 
@@ -306,8 +306,11 @@ def _page_request(links: Links, offset: int, limit: int) -> _Request:
     return _Request(f"/paper/{links.paper}/{links.way}", params)
 
 
-def _first_page(links: Links, found: Sequence[S2Paper], limit: int) -> _LinkPage:
-    """What S2 answers to the first `_page_request` for a paper with all these links."""
+def _first_page(links: Links, found: Sequence[S2Paper] | None, limit: int) -> _LinkPage:
+    """What S2 answers to the first `_page_request` for a paper with all these links,
+    or with None when they are withheld."""
+    if found is None:
+        return {"data": None}
     size = min(limit, _PAGE)
     page: _LinkPage = {"data": [{_OTHER_END[links.way]: p} for p in found[:size]]}
     if len(found) > size:
@@ -315,17 +318,15 @@ def _first_page(links: Links, found: Sequence[S2Paper], limit: int) -> _LinkPage
     return page
 
 
-def _sent(links: Links, paper: _Linked | None) -> tuple[list[S2Paper], int]:
-    """The papers at the other end that came with a paper, and how many S2 counts."""
-    if paper is None:
-        return [], 0
-    papers: list[S2Paper] = paper.get(links.way) or []
-    return papers, paper.get(_COUNT[links.way]) or 0
+def _sent(links: Links, paper: _Linked | None) -> list[S2Paper] | None:
+    """The papers at the other end that came with a paper, None if S2 withholds them."""
+    return paper.get(links.way) if paper else None
 
 
 class _Packs:
     """Which links to ask for together, by how many S2 should send. Counts may be wrong
-    or missing, so what came is held against the counts that came with it."""
+    or missing, so an answer may be cut off or too much. What it lacks then is asked for
+    again."""
 
     def __init__(self, asked: Iterable[Links]) -> None:
         self._waiting: dict[Links, int] = {links: links.count for links in asked}
@@ -337,7 +338,7 @@ class _Packs:
     def pack(self, first: Links) -> list[Links]:
         """What to ask for in one request, `first` among it. Empty when that has come,
         or is to be asked for by itself: a page would not hold it, nothing fits beside
-        it, or it did not come whole."""
+        it, or S2 did not have the paper."""
         if first not in self._waiting:
             return []
         pack = [first]
@@ -356,24 +357,23 @@ class _Packs:
 
     def came(
         self, pack: Sequence[Links], answer: Sequence[_Linked | None]
-    ) -> Iterator[tuple[Links, list[S2Paper]]]:
-        """Those of the pack that came whole, each with the papers at the other end.
-        `answer` has what S2 sent for each, None for a paper that it does not have, and
-        is empty when it would have been too much."""
-        got = sum(len(_sent(*each)[0]) for each in zip(pack, answer, strict=False))
+    ) -> Iterator[tuple[Links, list[S2Paper] | None]]:
+        """Those of the pack that came, each with the papers at the other end, or None
+        if S2 withholds them. `answer` has what S2 sent for each, None for a paper that
+        it does not have, and is empty when it would have been too much."""
+        got = sum(len(_sent(*each) or []) for each in zip(pack, answer, strict=False))
         is_cut = not answer or got >= MOST_CITATIONS
         if is_cut:
             # What is missing goes into smaller packs, in the end one by one.
             self._room = sum(map(self._weight, pack)) // 2
         for links, paper in zip(pack, answer, strict=False):
-            papers, count = _sent(links, paper)
-            missing = count - len(papers)
-            if is_cut and missing > 0:
+            papers = _sent(links, paper)
+            count = (paper.get(_COUNT[links.way]) if paper else None) or 0
+            if is_cut and count > len(papers or []):
                 self._waiting[links] = count
                 continue
             del self._waiting[links]
-            is_withheld = count > 0 and not papers
-            if paper and missing <= _DRIFT and not is_withheld:
+            if paper:
                 yield links, papers
 
 

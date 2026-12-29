@@ -218,16 +218,16 @@ def test_no_link_is_lost_when_an_answer_would_be_too_large(outside: Outside) -> 
     assert len(outside.asked) == 6
 
 
-@pytest.mark.parametrize("withheld", [5, 1])
-def test_what_s2_counts_and_does_not_send_is_asked_for_by_itself(
-    outside: Outside, withheld: int
+def test_what_s2_counts_and_does_not_send_is_not_asked_for_again(
+    outside: Outside, tmp_path: Path
 ) -> None:
-    all_of_them = _cite(outside, p1=5, p2=withheld, p3=5)
+    all_of_them = _cite(outside, p1=5, p2=5, p3=5)
     outside.withheld, outside.overcounted = {"p2"}, {"p3"}
-    assert _links(S2(outside.world()), {"p1": 5, "p2": 5, "p3": 5}) == all_of_them
-    # But for the third: one less than it counts is all S2 has.
-    assert len(outside.asked) == 2
-    assert "/paper/p2/citations?" in outside.asked[1]
+    counts = {"p1": 5, "p2": 5, "p3": 6}
+    for _ in range(2):
+        found = _links(S2(outside.world(), tmp_path), counts)
+        assert found == {**all_of_them, "p2": []}
+    assert len(outside.asked) == 1
 
 
 def test_the_links_of_a_paper_are_asked_for_once_whatever_it_was_asked_with(

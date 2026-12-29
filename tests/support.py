@@ -62,7 +62,7 @@ class Outside:
         self.titles: dict[str, Record] = {}  # S2's best match, by title asked for
         self.references: dict[str, list[Record]] = {}  # by paperId
         self.citations: dict[str, list[Record]] = {}
-        self.withheld: set[str] = set()  # papers whose links only their own page has
+        self.withheld: set[str] = set()  # papers whose links it counts and keeps back
         self.overcounted: set[str] = set()  # those with one link less than it counts
         self.authors: dict[str, Record] = {}  # by authorId
         self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
@@ -156,11 +156,11 @@ class Outside:
             if "references" in ways:
                 cited = self.references.get(pid, [])
                 sent["referenceCount"] = len(cited) + extra
-                sent["references"] = [] if pid in self.withheld else cited
+                sent["references"] = None if pid in self.withheld else cited
             if "citations" in ways:
                 citing = self.citations.get(pid, [])
                 sent["citationCount"] = len(citing) + extra
-                sent["citations"] = [] if pid in self.withheld else citing[:room]
+                sent["citations"] = None if pid in self.withheld else citing[:room]
                 room -= len(citing[:room])
             records.append(sent)
         if len(json.dumps(records)) > MOST_BYTES:
@@ -188,6 +188,8 @@ class Outside:
             found = self.titles.get(name)
             return {"data": [found]} if found else _missing(path)
         pid, _, links = name.rpartition("/")
+        if pid in self.withheld:
+            return {"data": None}
         if links == "references":
             cited = [{"citedPaper": p} for p in self.references.get(pid, [])]
             return _part(cited, asked)
