@@ -52,7 +52,7 @@ def test_status_counts_the_papers(frontier: Folder) -> None:
 
 def test_two_rounds_without_a_new_keep_saturate(folder: Folder) -> None:
     folder.enter(KEEP, decision="keep", **TRACED)
-    assert "stalled: 1 of 2 rounds in a row" in status_after(folder, 5)
+    assert "not saturated but stalled: 1 of 2 rounds" in status_after(folder, 5)
     out = status_after(folder, 5, 3)
     assert "SATURATED: 2 traced rounds in a row without a new keep\n" in out
     assert f"next: survey.py show {folder.dir} core " in out
@@ -82,7 +82,7 @@ def test_a_survey_without_a_keep_has_only_begun(folder: Folder) -> None:
 
 def test_a_round_that_traced_nothing_is_no_evidence(folder: Folder) -> None:
     folder.enter(KEEP, decision="keep")
-    assert "go on: 1 of 2" in status_after(folder, 5, 0)
+    assert "not saturated: 1 of 2" in status_after(folder, 5, 0)
 
 
 def test_nothing_is_saturated_while_a_paper_waits_to_be_judged(
@@ -96,7 +96,7 @@ def test_nothing_is_saturated_while_a_paper_waits_to_be_judged(
 
 def test_a_round_with_a_new_keep_means_go_on(folder: Folder) -> None:
     folder.enter(KEEP, decision="keep", round=2)
-    assert "go on: 0 of 2" in status_after(folder, 5, 3)
+    assert "not saturated: 0 of 2" in status_after(folder, 5, 3)
 
 
 @pytest.mark.parametrize(
@@ -104,19 +104,58 @@ def test_a_round_with_a_new_keep_means_go_on(folder: Folder) -> None:
     [
         (TRACED, "stalled: 1 of 2 rounds"),
         ({"hub_skipped": 9000}, "stalled: 1 of 2 rounds"),
-        ({"traced_back": True}, "not saturated, go on: 1 of 2"),
-        ({"traced_fwd": True}, "not saturated, go on: 1 of 2"),
+        ({"traced_back": True}, "not saturated: 1 of 2"),
+        ({"traced_fwd": True}, "not saturated: 1 of 2"),
     ],
 )
 def test_a_search_with_no_keep_left_to_trace_is_stalled(
     folder: Folder, traced: Record, verdict: str
 ) -> None:
     folder.enter(KEEP, decision="keep", **traced)
-    folder.enter(record("m1", "Nobody traces a maybe"), decision="maybe")
     out = status_after(folder, 5)
     assert verdict in out
     (step,) = commands_in(out)
     assert step[0] == ("seed" if "stalled" in verdict else "trace")
+
+
+def test_a_maybe_is_settled_before_the_search_is_over(folder: Folder) -> None:
+    folder.enter(KEEP, decision="keep", **TRACED)
+    folder.enter(record("m1", "Hard to tell"), decision="maybe")
+    settle = [["show", str(folder.dir), "maybes"]]
+    out = status_after(folder, 5)
+    assert "not saturated: 1 of 2 rounds in a row without a new keep, with 1 may" in out
+    assert commands_in(out) == settle
+    out = status_after(folder, 5, 3)
+    assert "SATURATED but for 1 maybe(s) to settle: 2 traced rounds" in out
+    assert commands_in(out) == settle
+    _ = folder.judge("m1 - discard")
+    assert "SATURATED: 2 traced rounds" in folder.run("status").out
+
+
+def test_a_keep_left_untraced_on_purpose_hides_no_maybe(folder: Folder) -> None:
+    folder.enter(KEEP, decision="keep")
+    folder.enter(record("m1", "Hard to tell"), decision="maybe")
+    left = "1 keep(s) not traced both ways and 1 maybe(s) to settle"
+    out = status_after(folder, 5)
+    assert (
+        f"not saturated: 1 of 2 rounds in a row without a new keep, with {left}" in out
+    )
+    assert commands_in(out) == [["trace", str(folder.dir)]]
+    out = status_after(folder, 5, 3)
+    assert f"SATURATED but for {left}: 2 traced rounds" in out
+    assert commands_in(out) == [["show", str(folder.dir), "maybes"]]
+
+
+def test_status_says_how_many_keeps_were_traced(folder: Folder) -> None:
+    folder.enter(KEEP, decision="keep", **TRACED)
+    folder.enter(record("k2", "One way"), decision="keep", traced_back=True)
+    assert "  tracing: 1 of 2 keeps traced both ways\n" in folder.run("status").out
+    folder.enter(record("k3", "A hub"), decision="keep", hub_skipped=9000)
+    # A hub that was named after all is traced like any other.
+    folder.enter(record("k4", "Named"), decision="keep", hub_skipped=9000, **TRACED)
+    traced = "2 of 4 keeps traced both ways (1 passed over, as very many papers cite"
+    assert f"  tracing: {traced}" in folder.run("status").out
+    assert f"0 counted round(s); {traced}" in folder.run("status", "--provenance").out
 
 
 def test_status_describes_the_last_trace(folder: Folder) -> None:
@@ -165,15 +204,17 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
 
 - **Survey:** `{folder.dir}`: 6 papers, 2 citation edges.
 - **Seeding:** 1 queries.
-- **Tracing:** 1 counted round(s); new keeps by round: r0=1, r1=2 (stop rule k=2).
+- **Tracing:** 1 counted round(s); 0 of 4 keeps traced both ways; new keeps by round: \
+r0=1, r1=2 (stop rule k=2).
+- **Saturation:** not known yet: 1 paper(s) wait to be judged.
 - **Triage:** 1 discard, 4 keep, 1 —.
 - **Keep-pile depth:** pass 1: 3, pass 2: 1.
 - **Rule-based discard (2026-01-02):** 7 frontier papers with ≤1 keep connections \
 were discarded without a per-paper read.
 - **Rule-based discard (2026-01-02):** 7 frontier papers with ≤1 keep connections \
 and titles not matching `moe` were discarded without a per-paper read.
-- **Title-reviewed bulk discards:** 10 papers in 2 batch(es), judged off-topic by \
-title.
+- **Title-reviewed bulk discards:** 10 papers in 2 batch(es), discarded after a \
+read of their titles.
 - **Duplicates folded:** 2 S2 record(s) merged into existing nodes as aliases.
 """
     assert out.rstrip().endswith(footer.rstrip())
