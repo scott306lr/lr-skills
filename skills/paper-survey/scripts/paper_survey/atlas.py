@@ -34,9 +34,10 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from paper_survey import atlas_config
 from paper_survey.authors import Groups, doubtful, find_groups
-from paper_survey.folder import DEEP_READ, Config, Paper, Survey, SurveyError
-from paper_survey.notes import Note, mapped_notes, survey_fields
+from paper_survey.folder import Config, Survey, SurveyError
+from paper_survey.notes import survey_fields
 from paper_survey.s2 import S2
+from paper_survey.works import Work, mapped_works
 from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
@@ -119,18 +120,19 @@ _ARXIV_ID = re.compile(r"(?:[\w.-]+/)?(\d\d)(0[1-9]|1[0-2])(?:\.\d{4,5}|\d{3})")
 _ARXIV_BEGAN = 91
 
 
-def _date(note: Note, paper: Paper | None, stated: str) -> tuple[int, int, bool] | None:
+def _date(work: Work, stated: str) -> tuple[int, int, bool] | None:
     """A work's year and month, and whether the month is a guess. A `stated` date comes
     first, then that of the arXiv id: S2 has at times another year for the work, which
     does not go with the month of the id."""
     if stated:
         year, _, month = stated.partition("-")
         return int(year), int(month or MID_YEAR), False
+    paper = work.paper
     arxiv = _ARXIV_ID.match(paper.arxiv if paper else "")
     if arxiv:
         year, month = map(int, arxiv.groups())
         return (1900 if year >= _ARXIV_BEGAN else 2000) + year, month, False
-    written = re.match(r"\d{4}", note.frontmatter.get("date", ""))
+    written = re.match(r"\d{4}", work.note.frontmatter.get("date", ""))
     year = (paper and paper.year) or (written and int(written.group()))
     return (year, MID_YEAR, True) if year else None
 
@@ -141,30 +143,26 @@ def _shortened(text: str, most: int) -> str:
 
 
 def _work(
-    note: Note,
-    paper: Paper | None,
+    work: Work,
     date: tuple[int, int, bool],
     cfg: AtlasConfig,
     config: Config,
 ) -> dict[str, object]:
     """What the page knows about one work."""
-    stated = note.frontmatter
-    title = (paper.title if paper else "") or stated.get("title") or note.key
+    note, paper, stated = work.note, work.paper, work.note.frontmatter
+    title = (paper.title if paper else "") or stated.get("title") or work.key
     byline = stated.get("authors", "").split(",")
     names = (paper.authors if paper else ()) or byline
-    reading_pass = note.reading_pass
-    if paper and not stated.get("pass"):
-        reading_pass = paper.reading_pass
-    role = cfg.get("roles", {}).get(note.key, "")
-    if paper and not role and reading_pass < DEEP_READ:
+    role = cfg.get("roles", {}).get(work.key, "")
+    if paper and not role and not work.is_read:
         role = _shortened(paper.abstract, 320)
     detail = {name: note.answer(name)[:600] for name in _detail(cfg, config)}
     year, month, approximate = date
     return {
-        "key": note.key,
-        "thread": note.thread,
+        "key": work.key,
+        "thread": work.thread,
         "title": title,
-        "short": cfg.get("shorts", {}).get(note.key)
+        "short": cfg.get("shorts", {}).get(work.key)
         or stated.get("short")
         or short_label(title),
         "year": year,
@@ -177,9 +175,9 @@ def _work(
         "cites": paper.cites if paper else 0,
         "arxiv": paper.arxiv if paper else "",
         "url": paper.url if paper else "",
-        "pass": reading_pass,
+        "read": work.is_read,
         "counter": note.is_counter,
-        "background": note.thread in cfg.get("background_threads", []),
+        "background": work.thread in cfg.get("background_threads", []),
         "role": role,
         "facets": {name: stated.get(name, "") for name in config.facets},
         "fields": {name: answer for name, answer in detail.items() if answer},
@@ -203,19 +201,18 @@ def _mapped(survey: Survey, cfg: AtlasConfig) -> _Mapped:
     config = survey.config
     undated: list[str] = []
     mapped = _Mapped({}, {}, [])
-    for note in mapped_notes(survey):
-        paper = survey.get(note.paper_id)
-        if paper:
-            mapped.key_of[paper.id] = note.key
+    for work in mapped_works(survey):
+        if work.paper:
+            mapped.key_of[work.paper.id] = work.key
         else:
-            unknown = f"@{note.key}: no paper of the survey has its s2id"
+            unknown = f"@{work.key}: no paper of the survey has its s2id"
             mapped.warnings.append(f"{unknown}; taken as it is")
-        date = _date(note, paper, cfg.get("dates", {}).get(note.key, ""))
+        date = _date(work, cfg.get("dates", {}).get(work.key, ""))
         if date:
-            mapped.works[note.key] = _work(note, paper, date, cfg, config)
+            mapped.works[work.key] = _work(work, date, cfg, config)
         else:
-            fix = f"add dates.{note.key} = 'YYYY-MM' to atlas.json"
-            undated.append(f"@{note.key}: no year ({fix})")
+            fix = f"add dates.{work.key} = 'YYYY-MM' to atlas.json"
+            undated.append(f"@{work.key}: no year ({fix})")
     if undated:
         msg = "\n".join([*undated, f"atlas not written: {len(undated)} without a year"])
         raise SurveyError(msg)

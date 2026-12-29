@@ -230,7 +230,7 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
         "cites": 7,
         "arxiv": "",
         "url": "https://s2/k3",
-        "pass": 1,
+        "read": False,
         "counter": True,
         "background": False,
         "role": "Abstract of A third paper.",  # in place of the notes of a deep read

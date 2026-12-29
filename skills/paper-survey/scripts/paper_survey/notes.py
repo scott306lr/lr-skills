@@ -308,12 +308,6 @@ def read_notes(survey: Survey) -> list[Note]:
     return [_parsed(path, asked) for path in sorted(survey.files.notes.glob("@*.md"))]
 
 
-def mapped_notes(survey: Survey) -> list[Note]:
-    """The notes on one of the survey's threads: the works the atlas maps."""
-    threads = survey.config.threads
-    return [note for note in read_notes(survey) if note.thread in threads]
-
-
 def _is_unread(survey: Survey, note: Note) -> bool:
     """Whether a reader still has to fill it in. One that is complete below pass 2 was
     read from the abstract, as there was no more to read. A text by hand is no form to

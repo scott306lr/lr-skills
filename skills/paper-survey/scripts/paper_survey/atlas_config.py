@@ -25,7 +25,8 @@ from typing import (
 )
 
 from paper_survey.folder import SurveyError
-from paper_survey.notes import is_label_of, mapped_notes, read_notes, survey_fields
+from paper_survey.notes import is_label_of, read_notes, survey_fields
+from paper_survey.works import mapped_works
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping
@@ -272,7 +273,7 @@ class _Check:
         labels = (label for n in notes for label in (*n.fields, *n.interrogation))
         self._facets: Mapping[str, Facet] = config.facets
         self._known: dict[_Name, Collection[str]] = {
-            _WORK: [note.key for note in mapped_notes(survey)],
+            _WORK: [work.key for work in mapped_works(survey)],
             _NOTE: [note.key for note in notes],
             _THREAD: config.threads,
             _FACET: config.facets,

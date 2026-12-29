@@ -30,8 +30,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
-from paper_survey.notes import mapped_notes
 from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
+from paper_survey.works import mapped_works
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -329,11 +329,10 @@ def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
     their authors, and authors their affiliations."""
     key_of: dict[str, str] = {}
     thread_of: dict[str, str] = {}
-    for note in mapped_notes(survey):
-        paper = survey.get(note.paper_id)
-        if paper:
-            key_of[paper.id] = note.key
-            thread_of[note.key] = note.thread
+    for work in mapped_works(survey):
+        if work.paper:
+            key_of[work.paper.id] = work.key
+            thread_of[work.key] = work.thread
 
     trouble: list[str] = []
 

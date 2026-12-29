@@ -22,7 +22,7 @@ function select(k, scroll){
   if (RING.facet && p.facets[RING.facet]) pills.push('<span class="pill' + (ringOf(p) ? " ring" : "") + '">' + esc(RING.label) + ": " + esc(words(p.facets[RING.facet])) + "</span>");
   FILTERS.forEach(function(f){ if (p.facets[f.facet]) pills.push('<span class="pill">' + esc(f.label) + ": " + esc(words(p.facets[f.facet])) + "</span>"); });
   if (p.counter) pills.push('<span class="pill warn">counter-evidence</span>');
-  if (p.pass < 2 && !p.background) pills.push('<span class="pill warn">not deep-read</span>');
+  if (!p.read && !p.background) pills.push('<span class="pill warn">not deep-read</span>');
   const source = p.arxiv ? link("https://arxiv.org/abs/" + p.arxiv, "arXiv " + p.arxiv) : p.url ? link(p.url, "source") : "";
   const byT = function(a, b){ return tval(P[a]) - tval(P[b]); };
   const ins = (IN[k] || []).slice().sort(byT), outs = (OUT[k] || []).slice().sort(byT);
