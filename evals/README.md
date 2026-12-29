@@ -301,14 +301,23 @@ of the two, against a rejected one. From 3 up a paper is in the survey:
 
 | review, grader | included | rejected | AUC | included at 3+ | rejected at 3+ | included at 4+ | rejected at 4+ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Greca_2023 | 24 | 70 | 0.899 | 100% | 33% | 67% | 13% |
-| Clarinval_2021 | 19 | 70 | 0.984 | 95% | 4% | 84% | 1% |
+| Greca_2023 | 24 | 70 | 0.907 | 100% | 31% | 67% | 11% |
+| Clarinval_2021 | 19 | 70 | 0.987 | 95% | 3% | 79% | 0% |
 | van_Heugten_Breurkes_2022 | 13 | 70 | 0.955 | 100% | 16% | 62% | 3% |
 
-These are for the rules of 2026-12-29, with one grader each. The rules before said to give
-a 3 when in doubt. Then all 56 included papers had 3 and up, and of the rejected 33% and
-40% (two graders of Greca_2023), 7% and 26%. With a 2 when in doubt, 3 of the 56 were lost,
-all on the question without an abstract that showed the criterion.
+These are for the rules that also give a 4 to an idea that opens a new direction, with one
+grader each. Before they did, the numbers were the same within a few points, with 1 of the
+56 included papers lost as now. How many new directions they let in, these reviews cannot
+tell, as experts did not mark any. On 31 recent papers on speculative decoding, 6 of the 16
+with an idea of another kind got a 4 or more under both rules, and of the 15 variants 8 and
+not 9. The builder of the rule sorted these by hand. On 60 others, a third each of what a
+survey had given a 2, a 3 and a 4, 16 got a 4 or more and not 25: the rule is stricter, and
+does not show that it finds more new ideas.
+
+The rules before 2026-12-29 said to give a 3 when in doubt. Then all 56 included papers had
+3 and up, and of the rejected 33% and 40% (two graders of Greca_2023), 7% and 26%. With a 2
+when in doubt, 3 of the 56 were lost, all on the question without an abstract that showed
+the criterion.
 
 - These are 3 reviews, all on computing, and 56 included papers.
 - Only title and abstract were graded, where the experts read full texts. These first

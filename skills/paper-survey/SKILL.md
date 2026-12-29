@@ -94,7 +94,9 @@ grade, for how much it matters to that:
 
 - **5** answers the question itself, which for a comparison takes both sides: the survey
   would be wrong without it.
-- **4** bears on the answer: a method, a result or a foundation that the answer needs.
+- **4** bears on the answer: a method, a result or a foundation that the answer needs, or
+  an idea that opens a new direction for it. Such an idea needs a first result or argument
+  and no win, but a variant of a known one opens nothing.
 - **3** you would cite in the answer as one more case or as background, and it stands
   without it.
 - **2** is near the topic and adds nothing to the answer, or the scope leaves it out, as
