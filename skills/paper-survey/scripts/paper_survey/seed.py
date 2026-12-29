@@ -63,7 +63,7 @@ def seed(
             if e.code is None:
                 raise
             refused.append(f"{what}: {e}")
-    say(f"seeded: +{new} new papers, {len(survey.papers)} in the survey")
+    say(f"seeded: +{new} new papers, {len(survey.papers)} found so far")
     absent = [i for i in ids if i in survey.must_include and not survey.must_include[i]]
     if absent:
         say(

@@ -38,8 +38,8 @@ def fill(note: Path, *but: str) -> None:
 
 @pytest.fixture
 def noted(folder: Folder) -> Folder:
-    """Two keeps with an empty note each."""
-    folder.enter(EXPERTS, ROUTING, decision="keep")
+    """Two papers in the survey with an empty note each."""
+    folder.enter(EXPERTS, ROUTING, grade=4)
     _ = folder.run("note")
     return folder
 
@@ -63,7 +63,7 @@ def test_a_note_asks_what_the_survey_asks(noted: Folder) -> None:
 
 
 def test_a_note_asks_for_the_code_once(folder: Folder) -> None:
-    folder.enter(EXPERTS, ROUTING, decision="keep")
+    folder.enter(EXPERTS, ROUTING, grade=4)
     _ = folder.run("init", "--field", "Code generation result:score")
     _ = folder.run("note", "k1")
     note = folder.note("k1")
@@ -89,8 +89,7 @@ def test_a_note_starts_with_what_the_survey_knows(folder: Folder) -> None:
             "url": "https://s2/k1",
             "venue": "ICML",
         },
-        decision="keep",
-        relevance=4,
+        grade=4,
         thread="A",
     )
     done = folder.run("note")
@@ -103,8 +102,7 @@ title: "On 'Fast' Experts"
 authors: Ada Lovelace, Alan Turing
 venue: "ICML"
 date: 2025
-decision: keep
-relevance: 4
+grade: 4
 pass: 1
 s2id: k1
 citations: 10
@@ -130,8 +128,7 @@ def test_a_note_can_be_made_of_a_paper_of_which_little_is_known(
     _ = (folder.dir / "papers.jsonl").write_text(line, encoding="utf-8")
     _ = folder.run("note", "p1")
     text = (folder.dir / "notes" / "@anonnd.md").read_text(encoding="utf-8")
-    assert 'authors: ?\nvenue: "Preprint"\ndate: \ndecision: maybe\n' in text
-    assert "\nrelevance: \npass: 0\n" in text
+    assert 'authors: ?\nvenue: "Preprint"\ndate: \ngrade: \npass: 0\n' in text
     assert "(no external links)" in text
     assert "(none fetched)" in text
     asked = """## Survey fields
@@ -156,9 +153,7 @@ def test_a_note_can_be_made_of_a_paper_of_which_little_is_known(
 def test_a_note_is_named_after_the_first_author_the_year_and_the_title(
     folder: Folder, author: str, title: str, key: str
 ) -> None:
-    folder.enter(
-        {**record("k1", title), "authors": [{"name": author}]}, decision="keep"
-    )
+    folder.enter({**record("k1", title), "authors": [{"name": author}]}, grade=4)
     _ = folder.run("note")
     # Notes and atlas.json refer to a note by this name, so it can never change.
     assert folder.note("k1").stem == f"@{key}"
@@ -166,14 +161,14 @@ def test_a_note_is_named_after_the_first_author_the_year_and_the_title(
 
 def test_a_folder_without_notes_yet_gets_them(folder: Folder) -> None:
     (folder.dir / "notes").rmdir()  # git does not keep an empty folder
-    folder.enter(EXPERTS, decision="keep")
+    folder.enter(EXPERTS, grade=4)
     _ = folder.run("note")
     assert folder.note("k1").is_file()
 
 
 def test_papers_with_the_same_name_get_a_letter(folder: Folder) -> None:
     folder.enter(*(record(p, f"Experts {p}") for p in ("k1", "k2", "k3")))
-    _ = folder.judge("k1 3 maybe", "k2 3 maybe", "k3 3 maybe")
+    _ = folder.judge("k1 2", "k2 2", "k3 2")
     assert "0 note(s) created" in folder.run("note").out
     _ = folder.run("note", "k1", "k2", "k3")
     names = {path.stem for path in (folder.dir / "notes").glob("@*.md")}
@@ -193,7 +188,7 @@ def test_a_paper_whose_name_another_has_gets_a_letter_too(folder: Folder) -> Non
 
 
 def test_more_papers_than_letters_can_have_one_name(folder: Folder) -> None:
-    folder.enter(*(record(f"p{n}", f"Experts {n}") for n in range(28)), decision="keep")
+    folder.enter(*(record(f"p{n}", f"Experts {n}") for n in range(28)), grade=4)
     assert "28 note(s) created" in folder.run("note").out
     names = {path.stem for path in (folder.dir / "notes").glob("@*.md")}
     assert {"@lovelace2025expertsz", "@lovelace2025experts3"} < names
@@ -205,7 +200,7 @@ def test_a_note_that_names_no_paper_is_taken_for_the_one_it_is_called_after(
     rewrite(noted.note("k1"), ("s2id: k1", "s2id:"))
     assert "0 note(s) created, 2 skipped" in noted.run("note").out
     # It is the note of one paper only.
-    noted.enter(record("k3", "Keep another paper"), decision="keep")
+    noted.enter(record("k3", "Keep another paper"), grade=4)
     assert "1 note(s) created, 2 skipped" in noted.run("note").out
     assert noted.note("k3").stem == "@lovelace2025keepb"
 
@@ -222,7 +217,7 @@ def test_a_paper_has_its_note_under_whatever_name(noted: Folder) -> None:
     _ = noted.note("k1").rename(noted.dir / "notes" / "@mine.md")
     assert "0 note(s) created, 2 skipped" in noted.run("note").out
     _ = noted.run("merge", "k2", "k1")
-    noted.enter(record("k3", "Routing", arxiv="2402.00002"), decision="keep")
+    noted.enter(record("k3", "Routing", arxiv="2402.00002"), grade=4)
     _ = noted.run("merge", "k3", "k2")
     assert "0 note(s) created, 1 skipped" in noted.run("note").out
 
@@ -230,7 +225,7 @@ def test_a_paper_has_its_note_under_whatever_name(noted: Folder) -> None:
 def test_a_note_says_how_to_choose_a_facet(folder: Folder) -> None:
     rule = "Lossless means the output\n distribution is unchanged."
     _ = folder.run("init", "--facet", f"guarantee=lossless,lossy:{rule}")
-    folder.enter(EXPERTS, decision="keep")
+    folder.enter(EXPERTS, grade=4)
     _ = folder.run("note")
     hint = (
         "one of: lossless | lossy. Lossless means the output distribution is unchanged."
@@ -242,7 +237,7 @@ def test_a_note_says_how_to_choose_a_facet(folder: Folder) -> None:
 def test_a_title_may_hold_the_signs_that_mean_something_in_a_note(
     folder: Folder,
 ) -> None:
-    folder.enter(record("k1", "Ranked # 1 --- in Everything"), decision="keep")
+    folder.enter(record("k1", "Ranked # 1 --- in Everything"), grade=4)
     _ = folder.run("note")
     assert (
         "pass=1  Ranked # 1 --- in Everything" in folder.run("note-find", "ranked").out
@@ -250,9 +245,9 @@ def test_a_title_may_hold_the_signs_that_mean_something_in_a_note(
 
 
 def test_new_notes_lead_to_the_briefs_that_cover_them(folder: Folder) -> None:
-    folder.enter(EXPERTS, decision="keep", thread="B")
-    folder.enter(ROUTING, decision="keep")
-    folder.enter(record("k3", "Old times"), decision="keep", thread="Gone")
+    folder.enter(EXPERTS, grade=4, thread="B")
+    folder.enter(ROUTING, grade=4)
+    folder.enter(record("k3", "Old times"), grade=4, thread="Gone")
     out = folder.run("note").out
     loose = ", ".join(folder.note(pid).stem[1:] for pid in ("k3", "k2"))
     assert f"on no thread of the survey, so in no brief: {loose}" in out
@@ -273,7 +268,7 @@ def test_notes_can_be_asked_for_by_the_start_of_an_id_all_or_none(
         record("k1aaaa", "Keep paper about speculative experts"),
         record("k2bbbb", "Second keep paper about other things"),
         record("k3cccc", "Third keep paper nobody asked for"),
-        decision="keep",
+        grade=4,
     )
     notes = folder.dir / "notes"
     done = folder.run("note", "k1", "zz", code=1)
@@ -287,7 +282,7 @@ def test_notes_can_be_asked_for_by_the_start_of_an_id_all_or_none(
 
 # -- check ---------------------------------------------------------------------------
 QUESTIONS = """'Category', 'Context', 'Correctness', 'Contribution', 'Clarity', \
-'Decision rationale', 'Summary', 'Figures/tables', 'References', 'Problem', 'Claim', \
+'Grade rationale', 'Summary', 'Figures/tables', 'References', 'Problem', 'Claim', \
 'Evidence', 'Limitations', 'Verdict', 'Setting', 'Main result', 'Code'"""
 
 
@@ -343,7 +338,7 @@ guarantee: lossy
 
 
 def test_check_asks_an_old_note_only_what_it_asked(folder: Folder) -> None:
-    folder.enter(EXPERTS, decision="keep")
+    folder.enter(EXPERTS, grade=4)
     note = folder.dir / "notes" / "@lovelace2025keep.md"
     _ = note.write_text(OLD_NOTE, encoding="utf-8")
     blank = "no answer to 'Correctness', 'Clarity', 'Decision rationale'\n"
@@ -374,7 +369,7 @@ def test_check_fails_while_a_note_is_unread_and_records_the_others(
     read: Folder,
 ) -> None:
     complete(read)
-    _ = read.judge("k2 - - B")
+    _ = read.judge("k2 - B")
     out = read.run("check-notes", code=1).out
     assert "1 of 2 note(s) are complete; 1 paper(s) updated from their notes" in out
     unread = read.note("k2")
@@ -437,7 +432,7 @@ def test_a_counter_paper_is_marked_in_words_the_atlas_knows(read: Folder) -> Non
 def test_a_text_by_hand_is_kept_and_its_paper_gets_a_note(
     folder: Folder, start: str
 ) -> None:
-    folder.enter(EXPERTS, decision="keep")
+    folder.enter(EXPERTS, grade=4)
     _ = folder.run("note")
     own = folder.note("k1")  # the name that a note of this paper would have
     text = f"{start}# My own write-up\n\n## Claim\n\nIt holds.\n"
@@ -538,7 +533,7 @@ def test_check_takes_no_hint_for_an_answer_whatever_it_says(
     folder: Folder, hint: str
 ) -> None:
     _ = folder.run("init", "--field", f"Setting:{hint}")
-    folder.enter(EXPERTS, decision="keep")
+    folder.enter(EXPERTS, grade=4)
     _ = folder.run("note")
     note = folder.note("k1")
     _ = folder.edit(note.stem, "pass=2", "thread=A")
@@ -599,17 +594,17 @@ def test_check_says_when_two_notes_are_on_two_papers_of_one_work(
 def test_check_moves_a_paper_to_the_thread_of_its_note_and_no_more(
     folder: Folder,
 ) -> None:
-    folder.enter(EXPERTS, decision="keep", thread="B")
+    folder.enter(EXPERTS, grade=4, thread="B")
     _ = folder.run("note")
-    _ = folder.edit(folder.note("k1").stem, "thread=A", "decision=discard")
+    _ = folder.edit(folder.note("k1").stem, "thread=A", "grade=1")
     _ = folder.run("check-notes", code=1)  # as it is unread
     paper = folder.papers()["k1"]
-    assert (paper["thread"], paper["decision"]) == ("A", "keep")
+    assert (paper["thread"], paper["grade"]) == ("A", 4)
 
 
 @pytest.mark.parametrize("unread", ["pass:", "pass: 0"])
 def test_check_leaves_what_a_note_does_not_say(folder: Folder, unread: str) -> None:
-    folder.enter(ROUTING, decision="keep", thread="B", **{"pass": 2})
+    folder.enter(ROUTING, grade=4, thread="B", **{"pass": 2})
     _ = folder.run("note")
     rewrite(folder.note("k2"), ("pass: 2", unread), ("thread: B", "thread:"))
     stray = folder.dir / "notes" / "@stray2025note.md"
@@ -633,7 +628,7 @@ def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
 
 
 def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
-    _ = noted.judge("k2 - - A")
+    _ = noted.judge("k2 - A")
     _ = noted.run("merge", "k2", "k1")
     assert f"\n{noted.note('k1').name}, " in noted.run("brief", "A").out
 
@@ -691,10 +686,9 @@ def test_set_reads_many_lines(noted: Folder) -> None:
         (["short=#1"], "short: value must be without ' #'"),
         (["short=Fast\nMoE"], "line 1: No closing quotation"),
         (["guarantee="], "guarantee=(blank) not in ['lossless', 'lossy']"),
-        (["relevance=6"], "relevance=6 not in"),
-        (["decision=yes"], "decision=yes not in"),
+        (["grade=6"], "grade=6 not in"),
         (["counter=yes"], "counter=yes not in ['true', 'false']"),
-        (["short=MoE", "colour=red"], "no field 'colour': a note has decision, pass"),
+        (["short=MoE", "colour=red"], "no field 'colour': a note has grade, pass"),
     ],
 )
 def test_set_refuses_what_would_spoil_a_note(
@@ -710,9 +704,8 @@ def test_set_refuses_what_would_spoil_a_note(
 @pytest.mark.parametrize(
     ("field", "values"),
     [
-        ("decision", ["keep", "maybe", "discard"]),
         ("pass", ["0", "1", "2", "3"]),
-        ("relevance", ["1", "2", "3", "4", "5"]),
+        ("grade", ["1", "2", "3", "4", "5"]),
     ],
 )
 def test_set_takes_every_value_triage_knows(
@@ -757,12 +750,12 @@ def test_set_writes_nothing_when_a_line_is_wrong(noted: Folder) -> None:
 # -- the brief for a reader ----------------------------------------------------------
 @pytest.fixture
 def assigned(folder: Folder) -> Folder:
-    """Three keeps on two threads, each with a note."""
+    """Three papers on two threads, each with a note."""
     rule = "guarantee=lossless,lossy:Lossless iff the output distribution is exact."
     aims = ("--scope", "LLMs only", "--target", "Qwen3.5-35B-A3B")
     _ = folder.run("init", *aims, "--facet", rule)
-    folder.enter(EXPERTS, ROUTING, decision="keep", thread="A")
-    folder.enter(record("k3", "Third keep paper"), decision="keep", thread="B")
+    folder.enter(EXPERTS, ROUTING, grade=4, thread="A")
+    folder.enter(record("k3", "Third keep paper"), grade=4, thread="B")
     _ = folder.run("note")
     return folder
 
@@ -788,7 +781,7 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
 def test_a_brief_names_the_folder_in_full(runner: Runner) -> None:
     here = Folder(Path(), runner)  # a reader works in another folder
     _ = here.run("init", "--thread", "A:Alpha")
-    here.enter(EXPERTS, decision="keep", thread="A")
+    here.enter(EXPERTS, grade=4, thread="A")
     _ = here.run("note")
     out = here.run("brief", "A").out
     program = shlex.join([sys.executable, str(SURVEY_PY)])
@@ -809,8 +802,8 @@ def test_a_brief_leaves_out_what_was_read_and_an_empty_focus(assigned: Folder) -
 def test_a_brief_goes_by_the_thread_of_a_note_and_then_of_the_paper(
     noted: Folder,
 ) -> None:
-    _ = noted.judge("k1 - - A")
-    _ = noted.judge("k2 - - A")
+    _ = noted.judge("k1 - A")
+    _ = noted.judge("k2 - A")
     _ = noted.edit(noted.note("k2").stem, "thread=B")
     noted.set_meta(question="", facets={})
     out = noted.run("brief", "A").out
@@ -835,7 +828,7 @@ def test_a_note_is_found_by_short_name_or_title(folder: Folder) -> None:
     folder.enter(
         record("k1", "VIA-SD: Verification via Intra-Model Routing"),
         record("k2", "Beyond Expert Rankings: contrast calibration"),
-        decision="keep",
+        grade=4,
     )
     _ = folder.run("note")
     key = folder.note("k2").stem.removeprefix("@")
@@ -855,7 +848,7 @@ def test_the_likeliest_notes_are_found_first_and_not_all(folder: Folder) -> None
         *(f"More experts {n}" for n in "123"),
     ]
     titles += [f"Many experts {n}" for n in "12345"]
-    folder.enter(*(record(f"k{n}", t) for n, t in enumerate(titles)), decision="keep")
+    folder.enter(*(record(f"k{n}", t) for n, t in enumerate(titles)), grade=4)
     _ = folder.run("note")
     _ = folder.edit(folder.note("k0").stem, "short=Experts", "thread=A")
     lines = folder.run("note-find", "experts").out.splitlines()

@@ -45,9 +45,10 @@ if TYPE_CHECKING:
     from paper_survey.s2 import S2Author, S2Paper
     from paper_survey.world import World
 
-Decision = Literal["keep", "maybe", "discard"]
-DECISIONS: tuple[Decision, ...] = ("keep", "maybe", "discard")
-RELEVANCES = range(1, 6)
+# A grade says how much a paper matters to the question: 5 answers it, 1 is off topic.
+GRADES = range(1, 6)
+IN_SURVEY = 3  # the grade from which a paper is in the survey
+TO_TRACE = 4  # and the one from which its citations are followed
 PASSES = range(4)
 DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
 Direction = Literal["backward", "forward"]
@@ -78,9 +79,8 @@ class Paper:
     abstract: str
     tldr: str
     # Triage: set by whoever judges the paper, never by a refetch.
-    relevance: int | None  # to this survey, one of RELEVANCES (5 = core)
-    decision: Decision | None
-    reading_pass: int  # the deepest reading so far, one of PASSES
+    grade: int | None  # one of GRADES, or None until someone judges it
+    reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
     # How it got here.
     found_via: str  # "search:QUERY", "id:ID", "ref_of:PAPER", "cited_by:PAPER"...
@@ -88,6 +88,12 @@ class Paper:
     traced: frozenset[Direction]
     is_hub: bool  # a trace passed over it because too many papers cite it
     aliases: tuple[str, ...]  # other S2 ids of the same work, folded into this node
+
+    @property
+    def is_set_aside_unread(self) -> bool:
+        """Whether a rule gave it its grade, the lowest, and nobody has read even its
+        title. Such a grade says what became of the paper, not what it is about."""
+        return self.grade is not None and self.reading_pass == 0
 
     def title_has(self, words: Iterable[str]) -> bool:
         """Whether any of these is part of the title, in upper or lower case."""
@@ -132,29 +138,29 @@ class Config:
 class Triage:
     """A judgement of one paper. None leaves that part as it is."""
 
-    relevance: int | None = None
-    decision: Decision | None = None  # a paper someone decided on is at pass 1 at least
+    grade: int | None = None  # brings the paper to pass 1 at least
     reading_pass: int | None = None
     thread: str | None = None
 
 
 @dataclass(frozen=True)
 class Connection:
-    """How a paper is tied to the keeps through citations."""
+    """How a paper is tied to those in the survey through citations."""
 
-    keeps: int  # how many keeps are tied to it
+    links: int  # how many papers in the survey cite it or are cited by it
     # The same, with each tie worth less the more its cited paper is cited
     # (Adamic/Adar), so sharing generic canon counts for almost nothing.
     weight: float
 
 
 @dataclass(frozen=True)
-class BulkDiscard:
-    """A rule that discarded untriaged papers, as it is on record."""
+class SetAside:
+    """A rule that gave the lowest grade to papers nobody had judged, as it is on
+    record."""
 
     date: str
     count: int
-    max_keeps: int | None  # papers tied to more keeps were spared; None: no such limit
+    max_links: int | None  # papers with more links were spared; None: no such limit
     unless_title: str  # what titles were spared, as a regex
     reviewed: bool  # someone had read the titles
 
@@ -214,10 +220,18 @@ class Files:
 # -- the files ---------------------------------------------------------------
 _PAPERS, _EDGES, _META = "papers.jsonl", "edges.jsonl", "meta.json"
 
-# A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
-# .get(). Not a class, since `pass` is a keyword.
-_Record = TypedDict(
-    "_Record",
+
+class _Judgement(TypedDict, total=False):
+    grade: int | None
+    # In place of the grade in folders from before it, until `_graded` has read them.
+    relevance: int | None
+    decision: str | None
+    triage_rule: str  # what set the paper aside
+
+
+# Not a class, since `pass` is a keyword.
+_Node = TypedDict(
+    "_Node",
     {
         "paperId": str,
         "title": "str | None",
@@ -230,8 +244,6 @@ _Record = TypedDict(
         "url": "str | None",
         "abstract": "str | None",
         "tldr": "dict[str, str] | None",
-        "relevance": "int | None",
-        "decision": "Decision | None",
         "pass": "int | None",
         "thread": "str | None",
         "discovered_via": "str | None",
@@ -239,10 +251,14 @@ _Record = TypedDict(
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
         "hub_skipped": "int | None",
-        "triage_rule": str,
         "aliases": "list[str] | None",
     },
 )
+
+
+class _Record(_Node, _Judgement):
+    """A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
+    .get()."""
 
 
 class _Edge(TypedDict):
@@ -325,12 +341,41 @@ _S2_KEYS = (
     "abstract",
     "tldr",
 )
-_UNTRIAGED = {"relevance": None, "decision": None, "pass": 0, "thread": None}
+_UNTRIAGED = {"grade": None, "pass": 0, "thread": None}
 _TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
     "backward": "traced_back",
     "forward": "traced_fwd",
 }
-_STRENGTH = {"keep": 3, "maybe": 2, "discard": 1, None: 0}
+_SET_ASIDE = 1  # the grade that a rule gives
+_BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles read
+
+
+def _graded(r: _Record) -> _Record:
+    """A record with a grade in place of the relevance and the decision that folders
+    held before. A paper that was kept, or was a maybe, is in the survey, and one that
+    was discarded is not, whatever its relevance. One that was rated and still to be
+    decided is judged anew, and its rating goes. No other code knows of the old form."""
+    if "decision" not in r and "relevance" not in r:
+        return r
+    decision, relevance = r.pop("decision", None), r.pop("relevance", None)
+    rule = r.pop("triage_rule", _BY_TITLE)
+    match decision:
+        case "keep":
+            r["grade"] = max(relevance or IN_SURVEY, IN_SURVEY)
+        case "maybe":
+            r["grade"] = IN_SURVEY
+        case "discard":
+            r["grade"] = min(relevance or _SET_ASIDE, IN_SURVEY - 1)
+        case _:
+            r["grade"] = None
+            return r
+    # A paper that a rule had set aside unread was at pass 1, like one that was read.
+    # The name of the rule alone does not tell: it stayed when a reader judged a paper.
+    reading = r.get("pass") or 0
+    is_by_rule = (decision, relevance, reading) == ("discard", _SET_ASIDE, 1)
+    is_unread = is_by_rule and not rule.endswith(_BY_TITLE)
+    r["pass"] = 0 if is_unread else max(reading, 1)
+    return r
 
 
 def _author_names(authors: Sequence[S2Author | str] | None) -> list[str]:
@@ -360,8 +405,7 @@ def _as_paper(r: _Record) -> Paper:
         url=r.get("url") or "",
         abstract=r.get("abstract") or "",
         tldr=(r.get("tldr") or {}).get("text") or "",
-        relevance=r.get("relevance"),
-        decision=r.get("decision"),
+        grade=r.get("grade"),
         reading_pass=r.get("pass") or 0,
         thread=r.get("thread") or "",
         found_via=r.get("discovered_via") or "",
@@ -473,11 +517,10 @@ def _own_name(p: Paper) -> tuple[str, str] | None:
 
 
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
-    """The most firmly decided, most deeply read, most cited paper first."""
+    """The paper of the highest grade first, then the most deeply read and the most
+    cited."""
     return tuple(
-        sorted(
-            papers, key=lambda p: (-_STRENGTH[p.decision], -p.reading_pass, -p.cites)
-        )
+        sorted(papers, key=lambda p: (-(p.grade or 0), -p.reading_pass, -p.cites))
     )
 
 
@@ -491,11 +534,11 @@ class _Contents:
 
     def text(self) -> dict[str, str]:
         """The files that hold this, by name."""
-        # Stable order: most relevant, then most cited first; keeps diffs small.
+        # Stable order: highest grade, then most cited first; keeps diffs small.
         rows = sorted(
             self.papers.values(),
             key=lambda r: (
-                -(r.get("relevance") or 0),
+                -(r.get("grade") or 0),
                 -(r.get("citationCount") or 0),
                 r["paperId"],
             ),
@@ -571,16 +614,13 @@ class _Contents:
         return nodes, new
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
-        """Make `drops` aliases of `keep`, which takes over the strongest triage and
-        every citation."""
+        """Make `drops` aliases of `keep`, which takes over the highest grade, the
+        deepest reading and every citation."""
         k = self.papers[keep]
         aliases = dict.fromkeys(k.get("aliases") or [])
         for pid in drops:
             r = self.papers.pop(pid)
-            if _STRENGTH[r.get("decision")] > _STRENGTH[k.get("decision")]:
-                k["decision"] = r.get("decision")
-            relevance = max(k.get("relevance") or 0, r.get("relevance") or 0)
-            k["relevance"] = relevance or None
+            k["grade"] = max(k.get("grade") or 0, r.get("grade") or 0) or None
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
             k["thread"] = k.get("thread") or r.get("thread")
             for flag in _TRACED_KEY.values():
@@ -673,15 +713,22 @@ class Survey:
 
     @property
     def frontier(self) -> list[Paper]:
-        """Papers nobody has read or judged yet: the edge of the known."""
+        """Papers nobody has judged yet: the edge of the known."""
+        return [p for p in self._papers.values() if p.grade is None]
+
+    def graded(self, lowest: int) -> list[Paper]:
+        """The papers of this grade and up. From IN_SURVEY those in the survey, and from
+        TO_TRACE those whose citations are followed."""
+        return [p for p in self._papers.values() if (p.grade or 0) >= lowest]
+
+    @property
+    def left_out(self) -> list[Paper]:
+        """Papers with a grade too low to be in the survey, read or not."""
         return [
             p
             for p in self._papers.values()
-            if p.reading_pass == 0 and p.decision is None
+            if p.grade is not None and p.grade < IN_SURVEY
         ]
-
-    def decided(self, decision: Decision) -> list[Paper]:
-        return [p for p in self._papers.values() if p.decision == decision]
 
     def get(self, paper_id: str) -> Paper | None:
         """The paper that goes by this id, or None."""
@@ -727,9 +774,10 @@ class Survey:
         return start if self._starts[start] == 1 else paper.id
 
     def connections(self, *, cited_only: bool = False) -> dict[str, Connection]:
-        """How each paper, by id, is tied to the keeps: those that it cites or is cited
-        by, or with `cited_only` those that it is cited by."""
-        keeps: dict[str, set[str]] = {pid: set() for pid in self._papers}
+        """How each paper, by id, is tied to those in the survey: the ones that it cites
+        or is cited by, or with `cited_only` those that it is cited by."""
+        inside = {p.id for p in self.graded(IN_SURVEY)}
+        links: dict[str, set[str]] = {pid: set() for pid in self._papers}
         weight = dict.fromkeys(self._papers, 0.0)
         for citing, cited in self.citations:
             if citing not in self._papers or cited not in self._papers:
@@ -739,11 +787,11 @@ class Survey:
             ways = (
                 [(citing, cited)] if cited_only else [(citing, cited), (cited, citing)]
             )
-            for keep, other in ways:
-                if self._papers[keep].decision == "keep":
-                    keeps[other].add(keep)
+            for one, other in ways:
+                if one in inside:
+                    links[other].add(one)
                     weight[other] += tie
-        return {pid: Connection(len(keeps[pid]), weight[pid]) for pid in self._papers}
+        return {pid: Connection(len(links[pid]), weight[pid]) for pid in self._papers}
 
     # -- triage
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
@@ -754,10 +802,8 @@ class Survey:
             for pid, t in judgements:
                 r = self._node(c, pid)
                 judged.add(r["paperId"])
-                if t.relevance is not None:
-                    r["relevance"] = t.relevance
-                if t.decision is not None:
-                    r["decision"] = t.decision
+                if t.grade is not None:
+                    r["grade"] = t.grade
                     r["pass"] = max(r.get("pass") or 0, 1)
                 if t.reading_pass is not None:
                     r["pass"] = t.reading_pass
@@ -768,16 +814,17 @@ class Survey:
     def discard_rest(
         self,
         *,
-        max_keeps: int | None,
+        max_links: int | None,
         spare: Collection[str] = (),
         reviewed: bool = False,
         dry_run: bool = False,
     ) -> list[Paper]:
-        """Discard the frontier papers tied to at most `max_keeps` keeps (None: however
-        many), and put the rule on record. Spared are titles that have one of the words
-        `spare`, and always the papers the user named. `reviewed` says that
-        someone read the titles first. Returns the papers it discards, or with
-        `dry_run` would discard."""
+        """Give the lowest grade to the frontier papers tied to at most `max_links`
+        papers in the survey (None: however many), and put the rule on record. Spared
+        are titles that have one of the words `spare`, and always the papers that the
+        user named or someone has read. `reviewed` says that someone read the titles
+        first, which is pass 1; else the papers stay at pass 0. Returns the papers it
+        sets aside, or with `dry_run` would."""
 
         def covered() -> list[Paper]:
             ties = self.connections()
@@ -785,26 +832,24 @@ class Survey:
             return [
                 p
                 for p in self.frontier
-                if (max_keeps is None or ties[p.id].keeps <= max_keeps)
+                if (max_links is None or ties[p.id].links <= max_links)
+                and p.reading_pass == 0
                 and p.id not in named
                 and not p.title_has(spare)
             ]
 
         if dry_run:
             return covered()
-        everything = max_keeps is None
-        rule = f"discard-rest {'all' if everything else f'max_conn={max_keeps}'}"
         with self._change() as c:
             hit = covered()
             for p in hit:
                 r = c.papers[p.id]
-                r["decision"], r["relevance"], r["pass"] = "discard", 1, 1
-                r["triage_rule"] = rule + (" (title-reviewed)" if reviewed else "")
+                r["grade"], r["pass"] = _SET_ASIDE, int(reviewed)
             c.meta.setdefault("auto_rules", []).append(
                 {
                     "date": self._world.today(),
-                    "max_conn": max_keeps,
-                    "all": everything,
+                    "max_conn": max_links,
+                    "all": max_links is None,
                     "unless_title": "|".join(map(re.escape, spare)) or None,
                     "count": len(hit),
                     "reviewed": reviewed,
@@ -813,13 +858,13 @@ class Survey:
         return hit
 
     @property
-    def bulk_discards(self) -> list[BulkDiscard]:
+    def set_asides(self) -> list[SetAside]:
         """What `discard_rest` did so far."""
         return [
-            BulkDiscard(
+            SetAside(
                 date=r.get("date") or "",
                 count=r.get("count") or 0,
-                max_keeps=r.get("max_conn"),
+                max_links=r.get("max_conn"),
                 unless_title=r.get("unless_title") or "",
                 reviewed=r.get("reviewed") or False,
             )
@@ -1069,8 +1114,8 @@ class Survey:
 
     def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it
-        takes over the strongest triage and every citation. Notes of the dropped
-        papers are left alone."""
+        takes over the highest grade, the deepest reading and every citation. Notes of
+        the dropped papers are left alone."""
         with self._change() as c:
             into = self._node(c, keep)["paperId"]
             gone = dict.fromkeys(self._node(c, pid)["paperId"] for pid in drops)
@@ -1109,7 +1154,7 @@ class Survey:
         records = cast("Iterator[_Record]", _rows(text.get(_PAPERS, "")))
         edges = cast("Iterator[_Edge]", _rows(text.get(_EDGES, "")))
         self._contents = _Contents(
-            papers={r["paperId"]: r for r in records},
+            papers={r["paperId"]: _graded(r) for r in records},
             citations={(e["src"], e["dst"]): e for e in edges},
             meta=cast("_Meta", json.loads(text.get(_META, "{}"))),
         )

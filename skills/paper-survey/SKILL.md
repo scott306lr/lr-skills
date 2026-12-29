@@ -7,9 +7,9 @@ disable-model-invocation: true
 # Paper survey
 
 **You find; the human reads.** The human sets the question, the scope and the papers
-that must be in, and corrects the result at the end. You make every keep, discard and
-relevance call yourself and run the loop to completion. In between, ask only when the
-direction truly branches, once and with all the options.
+that must be in, and corrects the result at the end. You grade every paper yourself and
+run the loop to completion. In between, ask only when the direction truly branches, once
+and with all the options.
 
 ## The program
 
@@ -70,42 +70,53 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 ## 3. Triage
 
 `show DIR frontier` lists what nobody has judged, those with the closest ties to the
-keeps first. Judge by title, and with `--full` by abstract. Record decisions in batches:
+survey first. Judge by title, and with `--full` by abstract. A paper gets one grade, for
+how much it matters to the question:
+
+- **5** answers the question itself: the survey would be wrong without it.
+- **4** bears on the answer: a method, a result or a foundation that the answer needs.
+- **3** is good to know, and the answer stands without it.
+- **2** is near the topic and adds nothing to the answer.
+- **1** is off topic.
+
+From 3 up a paper is in the survey, and from 4 up `trace` follows its citations. So when
+you waver between 2 and 3, give the 3: it costs little, and the list can be cut later.
+Record grades in batches:
 
 ```bash
 python3 .../survey.py triage DIR <<'END'
-1a2b3c4d 5 keep A
-5e6f7a8b 2 discard
+1a2b3c4d 5 A
+5e6f7a8b 2
 END
 ```
 
 Define threads, the sub-topics of the survey, as soon as clusters show
-(`init DIR --thread ID:NAME`), and give every keep one: each thread gets its own reader
-and its own lane of the atlas.
+(`init DIR --thread ID:NAME`), and give every paper in the survey one: each thread gets
+its own reader and its own lane of the atlas.
 
 A long tail takes two steps, so that the summary can say what was read.
-`discard-rest DIR --max-conn N --not-title WORDS` discards what is barely connected,
-unread. Read every title that is left, then `discard-rest DIR --reviewed`.
+`discard-rest DIR --max-conn N --not-title WORDS` sets aside what is barely connected:
+those papers get a 1, and count as never read. A high N sets aside papers that matter, so
+leave it at 0 or 1. Read every title that is left, then `discard-rest DIR --reviewed`.
 
 When the scope widens, give the new thread title words
-(`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the earlier discards
+(`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the papers left out
 to judge again.
 
-Done when the frontier is empty. A `maybe` waits for a later round to settle it: keep or
-discard each one (`show DIR maybes`) before step 5.
+Done when the frontier is empty.
 
 ## 4. Trace, and repeat
 
-`trace DIR` follows the citations of the new keeps: backward to the foundations they
-share, forward to who built on them. What it finds is the next frontier. Go back to
-step 3 until `status DIR` says SATURATED.
+`trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
+foundations they share, forward to who built on them. What it finds is the next
+frontier. Go back to step 3 until `status DIR` says SATURATED.
 
 - **Claim saturation only when `status` does**, and check it first: the top of
-  `show DIR hubs`, what the keeps build on, should be papers you kept or have a reason
-  not to. Trace the keeps that `status` counts as not traced, unless you left them out
-  for drift.
-- **Watch for drift**: a round whose new keeps all belong to one downstream sub-field
-  that cites the topic but does not answer the question. Trace only the keeps that do
+  `show DIR hubs`, what the survey builds on, should be papers that are in it, or that
+  you have a reason to leave out. Trace those that `status` counts as not traced, unless
+  you left them out for drift.
+- **Watch for drift**: a round whose new papers all belong to one downstream sub-field
+  that cites the topic but does not answer the question. Trace only the papers that do
   (`trace DIR --from ID ID`), and leave the cluster out with `--not-title`.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
@@ -117,9 +128,9 @@ step 3 until `status DIR` says SATURATED.
 
 ## 5. Read the core
 
-`show DIR core` ranks the keeps to read. Choose the top, and add what a ranking cannot
+`show DIR core` ranks the papers to read. Choose the top, and add what a ranking cannot
 judge: a central paper of every thread, and the strongest **counter-papers**, since a set
-of supporters only confirms itself. Most keeps stay unread.
+of supporters only confirms itself. Most of the survey stays unread.
 
 `note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
@@ -147,8 +158,8 @@ One coherent account of the field as it stands, with these sections:
 - **Key papers**: claim, evidence and place in the field, from the notes.
 - **Open questions**: what is still moving.
 - **Possibilities the survey opens**: untested directions, best supported first.
-- **Coverage**: the block that `status DIR --provenance` prints, and by name what was
-  kept but not read in depth, what S2 lacks, and what had no references.
+- **Coverage**: the block that `status DIR --provenance` prints, and by name what has
+  grade 4 and up but was not read in depth, what S2 lacks, and what had no references.
 
 Write Open questions and Possibilities as numbered lists (`1. **Title.** body`, citing
 notes as `@key`), which the atlas shows as cards.
@@ -158,7 +169,8 @@ Abstracts and S2 metadata only filter: counts lag, summaries are machine-made, a
 retractions are not flagged. State how old each claim is, and follow an old key paper
 forward to see whether its result held up.
 
-Hand it over for correction: the reading list, what you kept, and what you decided.
+Hand it over for correction: the reading list, how you graded, and how many papers were
+never read even by title.
 Offer next steps only as possibilities.
 
 ## 7. Atlas, if the human wants a map

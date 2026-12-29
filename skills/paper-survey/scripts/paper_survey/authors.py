@@ -36,7 +36,7 @@ from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_re
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
-    from paper_survey.folder import Decision, Survey
+    from paper_survey.folder import Survey
 
 MAX_ROUNDS = 50
 # An author of this many evidence papers helps form groups.
@@ -52,7 +52,7 @@ _UNRESOLVED = "name:"  # how the id of an author starts whom S2 has no id for
 class OtherPaper(TypedDict):
     title: str
     year: int | None
-    decision: Decision | None
+    grade: int | None
     cites: int
 
 
@@ -60,7 +60,7 @@ class OtherPapers(TypedDict):
     """A group's evidence papers that are not on the map."""
 
     count: int
-    decisions: dict[str, int]
+    grades: dict[str, int]  # how many there are of each, in words
     top: list[OtherPaper]
 
 
@@ -222,7 +222,7 @@ def build(
         threads = Counter(thread_of[k] for k in works[g])
         other = [unmapped[p] for p in papers[g] if p in unmapped]
         other.sort(key=lambda p: -p["cites"])
-        decisions = Counter(p["decision"] or "untriaged" for p in other)
+        grades = Counter(p["grade"] or 0 for p in other)
         groups.append(
             {
                 "id": i,
@@ -239,7 +239,10 @@ def build(
                 "affiliations": [x for x, _ in places.most_common(3)],
                 "other": {
                     "count": len(other),
-                    "decisions": dict(decisions.most_common()),
+                    "grades": {
+                        f"grade {grade}" if grade else "not graded": n
+                        for grade, n in sorted(grades.items(), reverse=True)
+                    },
                     "top": other[:5],
                 },
             }
@@ -377,7 +380,7 @@ def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
             pid: {
                 "title": p.title,
                 "year": p.year,
-                "decision": p.decision,
+                "grade": p.grade,
                 "cites": p.cites,
             }
             for pid, p in survey.papers.items()

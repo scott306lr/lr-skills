@@ -4,7 +4,7 @@
   forward:  papers that CITE the sources (who built on them: latest progress)
 
 What it finds waits on the frontier for triage. Citations are recorded both ways, so
-that candidates can be ranked by how many keeps they are tied to.
+that candidates can be ranked by how many papers in the survey they are tied to.
 
 S2 often has no references yet for a fresh arXiv preprint (referenceCount 0).
 For such a source, backward tracing falls back to the bibliography of its
@@ -30,6 +30,7 @@ from urllib.error import HTTPError
 
 from paper_survey.folder import (
     DIRECTIONS,
+    TO_TRACE,
     Paper,
     Survey,
     SurveyError,
@@ -165,16 +166,16 @@ def trace(
     limit: int,
     max_cite: int,
 ) -> int:
-    """Trace the papers `named`, or every keep not traced yet when none are. A paper
-    that is named is traced even if it was before, or is a hub: cited by more than
-    `max_cite`. At most `limit` papers are entered per source and direction. When S2
-    stops answering its S2Error goes to the caller, and the same call then goes on
-    with the round."""
-    keeps = sorted(survey.decided("keep"), key=lambda p: p.id)
-    sources = survey.find_all(named) or keeps
+    """Trace the papers `named`, or when none are those of grade TO_TRACE and up that
+    were not traced yet. A paper that is named is traced even if it was before, or is a
+    hub: cited by more than `max_cite`. At most `limit` papers are entered per source
+    and direction. When S2 stops answering its S2Error goes to the caller, and the same
+    call then goes on with the round."""
+    by_default = sorted(survey.graded(TO_TRACE), key=lambda p: p.id)
+    sources = survey.find_all(named) or by_default
     if not sources:
         first = next_step("says what comes before that", "status", survey.dir)
-        msg = f"nothing to trace: no paper is kept yet\n{first}"
+        msg = f"nothing to trace: no paper of grade {TO_TRACE} and up yet\n{first}"
         raise SurveyError(msg)
 
     ways = [w for w in DIRECTIONS if direction in (w, "both")]

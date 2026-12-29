@@ -7,31 +7,53 @@ from collections import Counter
 from itertools import takewhile
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import DEEP_READ, DIRECTIONS, Paper, Survey
+from paper_survey.folder import (
+    DEEP_READ,
+    DIRECTIONS,
+    IN_SURVEY,
+    TO_TRACE,
+    Paper,
+    Survey,
+)
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable
 
 
-# The rounds in a row without a new keep after which a search has run dry. A working
-# default that nobody has validated.
+# The rounds in a row without a new paper to trace after which a search has run dry. A
+# working default that nobody has validated.
 STOP_AFTER = 2
+# The papers that the stop rule counts, which are those that a trace starts from.
+_WORTH_TRACING = f"of grade {TO_TRACE} and up"
 
 
-def _tally(counts: Mapping[str, int]) -> str:
-    return ", ".join(f"{k}={n}" for k, n in sorted(counts.items()))
+def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str:
+    """How many there are of each grade, the highest first, and last those that have
+    `none`."""
+    counts = Counter(grade or 0 for grade in grades)
+    return ", ".join(
+        f"{n} of grade {grade}" if grade else f"{n} {none}"
+        for grade, n in sorted(counts.items(), reverse=True)
+    )
 
 
-def _new_keeps(survey: Survey) -> Counter[int | None]:
-    """How many keeps each round found (0 = seeding)."""
-    return Counter(p.round for p in survey.decided("keep"))
+def _unread(survey: Survey) -> str:
+    """How many papers went without anyone looking at them. A rule can set aside most of
+    what a survey found, so the count is told however small it is."""
+    unread = sum(p.is_set_aside_unread for p in survey.papers.values())
+    return f"{unread} of {len(survey.papers)} papers, set aside by a rule"
 
 
-def _by_round(new_keeps: Counter[int | None]) -> str:
-    """New keeps per round, unnumbered ones last."""
-    order = sorted(new_keeps, key=lambda n: (n is None, n or 0))
-    return ", ".join(f"r{'?' if n is None else n}={new_keeps[n]}" for n in order)
+def _new_by_round(survey: Survey) -> Counter[int | None]:
+    """How many papers worth tracing each round found (0 = seeding)."""
+    return Counter(p.round for p in survey.graded(TO_TRACE))
+
+
+def _by_round(new: Counter[int | None]) -> str:
+    """New papers per round, unnumbered ones last."""
+    order = sorted(new, key=lambda n: (n is None, n or 0))
+    return ", ".join(f"r{'?' if n is None else n}={new[n]}" for n in order)
 
 
 def _counted_rounds(survey: Survey) -> list[int]:
@@ -43,54 +65,45 @@ def _counted_rounds(survey: Survey) -> list[int]:
 def _verdict(survey: Survey) -> tuple[str, str]:
     """Whether the search has run dry, in words that also fit a summary, and the next
     step. The stop rule (Wohlin/SYMBALS) is STOP_AFTER traced rounds in a row without a
-    new keep. It counts keeps, not raw papers, which off-topic citation tails inflate.
-    What may still give a new keep is not in the count, so it is named: a keep that came
-    in later by a search and was never traced, and a maybe."""
+    new paper worth tracing. It does not count raw papers, which off-topic citation
+    tails inflate. What may still lead to another is not in the count, so it is named: a
+    paper that came in later by a search and was never traced."""
     folder = survey.dir
     search = ("seed", folder, "--query", "...")
-    trace = next_step("follows the citations of the new keeps", "trace", folder)
+    trace = next_step("follows the citations of the new papers", "trace", folder)
     waiting = len(survey.frontier)
     if waiting:
         judge = next_step("lists them", "show", folder, "frontier")
         return f"not known yet: {waiting} paper(s) wait to be judged", judge
-    if not survey.decided("keep"):
-        return "not begun: no paper is kept yet", next_step("finds papers", *search)
+    sources = survey.graded(TO_TRACE)
+    if not sources:
+        none = f"no paper {_WORTH_TRACING} to trace from"
+        return none, next_step("finds papers", *search)
     rounds = _counted_rounds(survey)
     if survey.rounds and not rounds:
         return "not known: the rounds so far have no numbers", trace
-    new_keeps = _new_keeps(survey)
-    empty = len(list(takewhile(lambda n: not new_keeps[n], reversed(rounds))))
-    keeps = survey.decided("keep")
-    untraced = sum(not p.is_hub and not _is_traced(p) for p in keeps)
-    maybes = len(survey.decided("maybe"))
-    left = " and ".join(
-        f"{n} {what}"
-        for n, what in (
-            (untraced, "keep(s) not traced both ways"),
-            (maybes, "maybe(s) to settle"),
-        )
-        if n
-    )
-    settle = next_step("lists them, to keep or discard", "show", folder, "maybes")
+    new = _new_by_round(survey)
+    empty = len(list(takewhile(lambda n: not new[n], reversed(rounds))))
+    untraced = sum(not p.is_hub and not _is_traced(p) for p in sources)
+    left = f"{untraced} paper(s) not traced both ways"
     if empty >= STOP_AFTER:
-        row = f"{empty} traced rounds in a row without a new keep"
-        if left:
-            # The maybes first: a keep may stay untraced on purpose, and would then hide
-            # them for good.
+        row = f"{empty} traced rounds in a row without a new paper {_WORTH_TRACING}"
+        if untraced:
             why = "traces them, unless you left them out on purpose"
-            step = settle if maybes else next_step(why, "trace", folder)
-            return f"SATURATED but for {left}: {row}", step
+            return f"SATURATED but for {left}: {row}", next_step(why, "trace", folder)
         done = f"SATURATED: {row}"
-        if not any(p.reading_pass >= DEEP_READ for p in keeps):
+        if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
             return done, next_step("ranks what to read", "show", folder, "core")
         coverage = "gives the coverage for the summary"
         return done, next_step(coverage, "status", folder, "--provenance")
-    streak = f"{empty} of {STOP_AFTER} rounds in a row without a new keep"
-    if left:
-        return f"not saturated: {streak}, with {left}", trace if untraced else settle
-    # Nothing is left to trace, and tracing the old keeps again is no evidence. Only
+    streak = (
+        f"{empty} of {STOP_AFTER} rounds in a row without a new paper {_WORTH_TRACING}"
+    )
+    if untraced:
+        return f"not saturated: {streak}, with {left}", trace
+    # Nothing is left to trace, and tracing the old papers again is no evidence. Only
     # papers from elsewhere can go on from here.
-    stalled = f"not saturated but stalled: {streak}, and no keep left to trace"
+    stalled = f"not saturated but stalled: {streak}, and none left to trace"
     return stalled, next_step("brings in papers no citation led to", *search)
 
 
@@ -106,21 +119,25 @@ def _is_traced(p: Paper) -> bool:
 
 
 def _traced(survey: Survey) -> str:
-    """How many of the keeps were traced."""
-    keeps = survey.decided("keep")
-    traced = sum(map(_is_traced, keeps))
-    hubs = sum(p.is_hub and not _is_traced(p) for p in keeps)
+    """How many of the papers worth tracing were traced."""
+    sources = survey.graded(TO_TRACE)
+    traced = sum(map(_is_traced, sources))
+    hubs = sum(p.is_hub and not _is_traced(p) for p in sources)
     passed_over = (
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
-    return f"{traced} of {len(keeps)} keeps traced both ways{passed_over}"
+    return (
+        f"{traced} of {len(sources)} papers {_WORTH_TRACING} traced both ways"
+        f"{passed_over}"
+    )
 
 
 def _must_include(survey: Survey) -> tuple[list[str], list[str]]:
-    """The named papers that need a word: those S2 lacks, and those discarded."""
+    """The named papers that need a word: those S2 lacks, and those left out."""
     named = survey.must_include
     absent = [ident for ident, p in named.items() if p is None]
-    dropped = [i for i, p in named.items() if p and p.decision == "discard"]
+    left_out = {p.id for p in survey.left_out}
+    dropped = [ident for ident, p in named.items() if p and p.id in left_out]
     return absent, dropped
 
 
@@ -128,11 +145,9 @@ def _provenance(survey: Survey) -> str:
     """Markdown block for SUMMARY.md's provenance footer, so the coverage
     numbers come from the survey rather than from memory."""
     papers = survey.papers.values()
-    decisions = Counter(p.decision or "—" for p in papers)
-    passes = Counter(p.reading_pass for p in survey.decided("keep"))
-    numbered = _new_keeps(survey)
+    passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
+    numbered = _new_by_round(survey)
     del numbered[None]
-    triage = ", ".join(f"{n} {d}" for d, n in sorted(decisions.items()))
     depth = ", ".join(f"pass {p}: {n}" for p, n in sorted(passes.items()))
     lines = [
         (
@@ -143,29 +158,30 @@ def _provenance(survey: Survey) -> str:
         (
             f"- **Tracing:** {len(_counted_rounds(survey))} counted round(s); "
             f"{_traced(survey)}; "
-            f"new keeps by round: {_by_round(numbered)} (stop rule k={STOP_AFTER})."
+            f"new ones by round: {_by_round(numbered)} (stop rule k={STOP_AFTER})."
         ),
         f"- **Saturation:** {_verdict(survey)[0]}.",
-        f"- **Triage:** {triage}.",
-        f"- **Keep-pile depth:** {depth}.",
+        f"- **Grades:** {by_grade(p.grade for p in papers)}.",
+        f"- **Never read, even by title:** {_unread(survey)}.",
+        f"- **Reading depth, from grade {IN_SURVEY} up:** {depth}.",
     ]
-    for rule in survey.bulk_discards:
+    for rule in survey.set_asides:
         if not rule.reviewed:
             titles = f" and titles not matching `{rule.unless_title}`"
             covered = (
-                f"{rule.count} frontier papers with ≤{rule.max_keeps} keep connections"
+                f"{rule.count} papers with ≤{rule.max_links} ties to the survey"
                 f"{titles if rule.unless_title else ''}"
             )
             note = (
-                f"- **Rule-based discard ({rule.date}):** {covered} were discarded "
-                "without a per-paper read."
+                f"- **Set aside by rule ({rule.date}):** {covered}, without a "
+                "look at each."
             )
             lines.append(note)
-    reviewed = [rule.count for rule in survey.bulk_discards if rule.reviewed]
+    reviewed = [rule.count for rule in survey.set_asides if rule.reviewed]
     if reviewed:
         note = (
-            f"- **Title-reviewed bulk discards:** {sum(reviewed)} papers in "
-            f"{len(reviewed)} batch(es), discarded after a read of their titles."
+            f"- **Set aside by title:** {sum(reviewed)} papers in "
+            f"{len(reviewed)} batch(es), after a read of their titles."
         )
         lines.append(note)
     named = survey.must_include
@@ -175,7 +191,7 @@ def _provenance(survey: Survey) -> str:
         lines.append(
             f"- **Must-include:** {held + len(absent)} paper(s) named by id"
             + (f"; not in S2: {', '.join(absent)}" if absent else "")
-            + (f"; discarded: {', '.join(dropped)}" if dropped else "")
+            + (f"; left out: {', '.join(dropped)}" if dropped else "")
             + "."
         )
     folded = sum(len(p.aliases) for p in papers)
@@ -196,11 +212,15 @@ def status(survey: Survey, *, provenance: bool) -> int:
         f"  papers: {len(papers)}   citations: {len(survey.citations)}  ",
         f"to judge: {len(survey.frontier)}",
     )
-    say(f"  decision: {_tally(Counter(p.decision or '—' for p in papers))}")
-    say(f"  pass:     {_tally(Counter(str(p.reading_pass) for p in papers))}")
-    new_keeps = _new_keeps(survey)
-    if new_keeps:
-        say(f"  new keeps by round: {_by_round(new_keeps)}")
+    say(f"  grades: {by_grade(p.grade for p in papers)}")
+    say(f"  never read, even by title: {_unread(survey)}")
+    passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
+    if passes:
+        depth = ", ".join(f"{n} at pass {p}" for p, n in sorted(passes.items()))
+        say(f"  in the survey, from grade {IN_SURVEY} up: {depth}")
+    new = _new_by_round(survey)
+    if new:
+        say(f"  new papers {_WORTH_TRACING} by round: {_by_round(new)}")
         say(f"  tracing: {_traced(survey)}")
     if survey.rounds:
         last = survey.rounds[-1]
@@ -210,15 +230,15 @@ def status(survey: Survey, *, provenance: bool) -> int:
         )
     verdict, step = _verdict(survey)
     say(f"  search: {verdict}")
-    # Thread keywords mark what is on-thesis now; discards that match them were
+    # Thread keywords mark what is on-thesis now; papers left out that match them were
     # judged under an earlier, narrower scope and deserve a second look.
-    discards = survey.decided("discard")
+    left_out = survey.left_out
     for tid, thread in survey.config.threads.items():
-        hits = sum(p.title_has(thread.keywords) for p in discards)
+        hits = sum(p.title_has(thread.keywords) for p in left_out)
         if hits:
-            say(f"  {hits} discarded paper(s) match the keywords of thread {tid}")
+            say(f"  {hits} paper(s) left out match the keywords of thread {tid}")
             words = ("--title", ",".join(thread.keywords))
-            say(next_step("lists them", "show", survey.dir, "discarded", *words))
+            say(next_step("lists them", "show", survey.dir, "left-out", *words))
     absent, dropped = _must_include(survey)
     if absent:
         say(
@@ -227,8 +247,8 @@ def status(survey: Survey, *, provenance: bool) -> int:
         )
     if dropped:
         say(
-            f"  must-include discarded: {', '.join(dropped)}. Judge it again, or say",
-            "in the summary why it is out.",
+            f"  must-include left out: {', '.join(dropped)}. Judge it again, or say in",
+            "the summary why it is out.",
         )
     say(f"\n{_provenance(survey)}" if provenance else step)
     return 0

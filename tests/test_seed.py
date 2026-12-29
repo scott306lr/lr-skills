@@ -15,13 +15,13 @@ def test_a_query_enters_what_it_finds(folder: Folder, outside: Outside) -> None:
     done = folder.run("seed", "--query", "mixture of experts")
     assert (
         done.out
-        == f"""seeded: +1 new papers, 1 in the survey
+        == f"""seeded: +1 new papers, 1 found so far
 search: not known yet: 1 paper(s) wait to be judged
 next: survey.py show {folder.dir} frontier  # lists them
 """
     )
     paper = folder.papers()["a1"]
-    assert (paper["title"], paper["decision"]) == (SEEDED["title"], None)
+    assert (paper["title"], paper["grade"]) == (SEEDED["title"], None)
     assert (paper["round"], paper["discovered_via"]) == (0, "search:mixture of experts")
     assert "mixture of experts" in folder.meta()["seed_queries"]
 
@@ -50,8 +50,7 @@ def test_a_paper_is_stored_as_s2_sent_it_with_its_triage_still_open(
     assert paper == {
         **kept,
         "authors": ["Ada Lovelace"],
-        "relevance": None,
-        "decision": None,
+        "grade": None,
         "pass": 0,
         "thread": None,
         "role": "seed",
@@ -68,35 +67,32 @@ def test_a_record_merged_by_hand_does_not_come_back(
     _ = folder.run("merge", "a1", "a2")
     outside.hits["q1"] = [record("a2", "A working title")]
     done = folder.run("seed", "--query", "q1")
-    assert "+0 new papers, 1 in the survey" in done.out
+    assert "+0 new papers, 1 found so far" in done.out
     assert folder.papers()["a1"]["title"] == "The final title"
 
 
 def test_seeding_again_keeps_the_triage(folder: Folder, outside: Outside) -> None:
     outside.hits["q1"] = [SEEDED]
     _ = folder.run("seed", "--query", "q1")
-    _ = folder.judge("a1 - keep")
+    _ = folder.judge("a1 4")
     outside.hits["q2"] = [record("a1", "First seeded paper, retitled")]
     done = folder.run("seed", "--query", "q2")
-    assert "+0 new papers, 1 in the survey" in done.out
+    assert "+0 new papers, 1 found so far" in done.out
     paper = folder.papers()["a1"]
-    assert (paper["title"], paper["decision"]) == (
-        "First seeded paper, retitled",
-        "keep",
-    )
+    assert (paper["title"], paper["grade"]) == ("First seeded paper, retitled", 4)
 
 
 def test_what_is_done_to_the_survey_while_seeding_is_kept(
     folder: Folder, outside: Outside
 ) -> None:
     def triage() -> None:
-        _ = folder.judge("a1 - keep")
+        _ = folder.judge("a1 4")
         _ = folder.run("init", "--thread", "C:Gamma")
 
     outside.hits = {"q1": [SEEDED], "q2": [record("a2", "Second seeded paper")]}
     outside.meanwhile("q2", triage)
     _ = folder.run("seed", "--query", "q1", "--query", "q2")
-    assert folder.papers()["a1"]["decision"] == "keep"
+    assert folder.papers()["a1"]["grade"] == 4
     assert "a2" in folder.papers()
     assert "C" in folder.meta()["threads"]
     assert folder.meta()["seed_queries"] == ["q1", "q2"]
@@ -202,7 +198,7 @@ def test_a_stopped_run_goes_on_when_it_is_started_again(
     ((command, survey, *again),) = commands_in(done.err)
     assert (command, survey) == ("seed", str(folder.dir))
     before = len(outside.asked)
-    assert "+2 new papers, 4 in the survey" in folder.run("seed", *again).out
+    assert "+2 new papers, 4 found so far" in folder.run("seed", *again).out
     # What was done is not asked for again.
     assert ["q2" in outside.asked[before], len(outside.asked)] == [True, before + 2]
     assert folder.meta()["seed_queries"] == ["q1", "q2", "q3"]

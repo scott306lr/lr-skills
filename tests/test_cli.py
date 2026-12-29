@@ -121,7 +121,7 @@ def test_the_examples_of_the_skill_are_taken(folder: Folder) -> None:
 
 
 def test_a_prompt_names_commands_that_exist(folder: Folder) -> None:
-    folder.enter(record("k1", "A paper"), decision="keep", thread="A")
+    folder.enter(record("k1", "A paper"), grade=4, thread="A")
     _ = folder.run("note")
     for given in (("A",), ("--web",)):
         text = folder.run("brief", *given).out

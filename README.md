@@ -6,8 +6,8 @@ reading list, a summary and an interactive map.
 
 It is for a researcher who enters a field and wants to know what to read, and why.
 A chat answer names the papers a model remembers. This builds the citation graph
-from [Semantic Scholar](https://www.semanticscholar.org/), keeps every decision on
-disk, and tells you what it did not read.
+from [Semantic Scholar](https://www.semanticscholar.org/), grades every paper by how much
+it matters to your question, and tells you what it did not read.
 
 ![The map of a small survey: a timeline for each of two sub-topics with the citation links of one paper, that paper's details, and the open questions the survey found](docs/atlas.png)
 
@@ -57,10 +57,10 @@ page is detail.
 ## What happens in a survey
 
 1. **Frame.** You agree on the question, the scope and the papers that must be in.
-2. **Search and triage.** Claude searches several phrasings and judges each paper by
-   title and abstract.
-3. **Follow citations**, in both directions, from the papers it kept. Steps 2 and 3
-   repeat until new rounds add nothing worth keeping.
+2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
+   to 5 by title and abstract. From 3 up it is in the survey.
+3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
+   and 3 repeat until new rounds bring no more of them.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a
    note for each paper.
 5. **Summarize.** You get the reading list, the state of the field, open questions,
@@ -68,7 +68,7 @@ page is detail.
 6. **Map**, if you want one: a web page with a timeline per sub-topic, the citation
    links and the research groups.
 
-Claude decides what to keep, and you correct it at the end. Its judgments rest on
+Claude gives the grades, and you correct them at the end. They rest on
 abstracts for most papers, so read the ones that matter to you yourself.
 
 ## What you get
@@ -80,7 +80,7 @@ Each survey is one folder of plain files:
 | `SUMMARY.md` | the reading list and the state of the field |
 | `notes/` | one note per paper read in depth |
 | `atlas.html` | the interactive map, in a single file |
-| `papers.jsonl`, `edges.jsonl` | every paper seen, with its verdict, and who cites whom |
+| `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
 | `meta.json` | the question, the scope, the sub-topics and the search history |
 | `.cache/` | answers from Semantic Scholar, so nothing is asked twice |
 

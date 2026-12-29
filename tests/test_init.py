@@ -110,7 +110,7 @@ def test_a_part_that_is_left_out_stays_and_an_empty_one_is_cleared(
 
 
 def test_init_again_leaves_the_papers_alone(folder: Folder) -> None:
-    folder.enter(KEEP, decision="keep")
+    folder.enter(KEEP, grade=4)
     folder.cite(("k1", "k1b"))
     _ = folder.run("init", "--target", "Qwen")
     assert folder.meta()["target"] == "Qwen"

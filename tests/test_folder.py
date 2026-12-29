@@ -33,8 +33,8 @@ PAPERS = """\
 "added": "2026-01-02", "traced_back": true, "traced_fwd": true, \
 "aliases": ["eeee5555"], "ours": ["kept"]}
 {"paperId": "bbbb2222", "title": "An Older Paper", "decision": "keep", \
-"authors": [{"authorId": "7", "name": "Grace Hopper"}], "relevance": 3, "pass": 1}
-{"paperId": "cccc3333", "title": "Read by title", "year": 2024, "authors": [], \
+"authors": [{"authorId": "7", "name": "Grace Hopper"}], "relevance": 4, "pass": 1}
+{"paperId": "cccc3333", "title": "Read by nobody", "year": 2024, "authors": [], \
 "citationCount": 3, "relevance": 1, "decision": "discard", "pass": 1, "round": 1, \
 "triage_rule": "discard-rest max_conn=1"}
 {"paperId": "dddd4444", "title": "On the edge", "year": 2026, "authors": ["A B"], \
@@ -90,10 +90,10 @@ def rows(folder: Folder, name: str) -> list[Record]:
 def test_a_folder_people_already_have_opens(old: Folder) -> None:
     out = old.run("status", "--provenance").out
     assert "papers: 4   citations: 3   to judge: 1" in out
-    assert "new keeps by round: r0=1, r?=1" in out
+    assert "new papers of grade 4 and up by round: r0=1, r?=1\n" in out
     assert "last trace: both from 1 paper(s) → 4 found, 1 new" in out
     assert "2 paper(s) named by id; not in S2: 2601.22484." in out
-    assert "Rule-based discard (2026-01-03):** 1 frontier papers" in out
+    assert "Set aside by rule (2026-01-03):** 1 papers" in out
     out = old.run("show", "frontier", "--full").out
     assert out.startswith("# target: Qwen")
     assert "· conn 2, weight " in out
@@ -107,9 +107,20 @@ def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     papers = {row["paperId"]: row for row in rows(old, "papers.jsonl")}
     edges = rows(old, "edges.jsonl")
     meta = cast("Record", json.loads(META))
-    _ = old.judge("dddd4444 - - B")
+    _ = old.judge("dddd4444 - B")
     _ = old.run("init", "--thread", "C:Gamma", "--field", "Cost")
     papers["dddd4444"]["thread"] = "B"
+    # What it says of the judgement is in another form, and all else as it was.
+    for pid, grade in (
+        ("aaaa1111", 5),
+        ("bbbb2222", 4),
+        ("cccc3333", 1),
+        ("dddd4444", None),
+    ):
+        del papers[pid]["relevance"], papers[pid]["decision"]
+        papers[pid]["grade"] = grade
+    papers["cccc3333"]["pass"] = 0  # a rule set it aside, and nobody read it
+    del papers["cccc3333"]["triage_rule"]
     assert {row["paperId"]: row for row in rows(old, "papers.jsonl")} == papers
     assert rows(old, "edges.jsonl") == edges
     threads = cast("Record", meta["threads"])
@@ -145,9 +156,9 @@ def test_a_round_that_an_older_run_left_open_is_finished(
 
 
 def test_a_paper_goes_by_the_ids_folded_into_it(old: Folder) -> None:
-    _ = old.run("triage", stdin="eeee5 4 maybe\n")
+    _ = old.run("triage", stdin="eeee5 4\n")
     paper = old.papers()["aaaa1111"]
-    assert (paper["relevance"], paper["decision"]) == (4, "maybe")
+    assert paper["grade"] == 4
 
 
 def test_a_citation_under_a_folded_id_is_one_of_the_paper(old: Folder) -> None:
@@ -211,21 +222,48 @@ def verdicts(folder: Folder) -> Folder:
     return folder
 
 
-def test_every_paper_of_an_older_folder_is_in_one_list(verdicts: Folder) -> None:
-    def those(*decisions: str | None) -> set[str]:
-        return {pid for pid, (said, *_) in VERDICTS.items() if said in decisions}
+GRADED = {
+    5: {"keep5"},
+    4: {"keep4"},
+    3: {"keep3", "keep2", "keep1", "keep0", "maybe5", "maybe1", "maybe0"},
+    2: {"discard4", "discard2"},
+    1: {"discard1", "discard0", "title1", "unread1"},
+    None: {"new4", "new0"},
+}
 
-    assert set(verdicts.listed("keeps")) == those("keep")
-    assert set(verdicts.listed("maybes")) == those("maybe")
-    assert set(verdicts.listed("discarded")) == those("discard")
-    assert set(verdicts.listed("frontier")) == those(None)
+
+def test_every_paper_of_an_older_folder_has_the_grade_its_verdict_says(
+    verdicts: Folder,
+) -> None:
+    before = verdicts.files()
+    assert set(verdicts.listed("survey")) == GRADED[5] | GRADED[4] | GRADED[3]
+    assert set(verdicts.listed("left-out")) == GRADED[2] | GRADED[1]
+    assert set(verdicts.listed("frontier")) == GRADED[None]
+    out = verdicts.run("status").out
+    many = "1 of grade 5, 1 of grade 4, 7 of grade 3, 2 of grade 2, 4 of grade 1"
+    assert f"grades: {many}, 2 without a grade\n" in out
+    # The rule once left its name on papers that someone judged after it.
+    assert "never read, even by title: 1 of 17 papers" in out
+    assert "|1 p0|Paper unread1\n" in verdicts.run("show", "left-out").out
+    assert verdicts.files() == before  # to look is not to change
 
 
-def test_a_change_leaves_the_verdicts_on_other_papers(verdicts: Folder) -> None:
-    before = verdicts.papers()
-    _ = verdicts.judge("new0 5 keep A")
-    after = verdicts.papers()
-    assert {pid for pid in before if before[pid] != after[pid]} == {"new0"}
+def test_a_change_writes_grades_in_place_of_the_verdicts(verdicts: Folder) -> None:
+    _ = verdicts.run("init", "--target", "Qwen")
+    papers = rows(verdicts, "papers.jsonl")
+    old = {"decision", "relevance", "triage_rule"}
+    assert not any(old & row.keys() for row in papers)
+    grades = {str(row["paperId"]): row["grade"] for row in papers}
+    assert grades == {pid: grade for grade, ids in GRADED.items() for pid in ids}
+    unread = {row["paperId"] for row in papers if row["pass"] == 0}
+    assert unread == {"new4", "new0", "unread1"}
+
+
+def test_a_paper_read_after_a_rule_set_it_aside_is_not_unread(folder: Folder) -> None:
+    old = {"relevance": 1, "decision": "discard", "pass": 2, "triage_rule": UNREAD}
+    line = json.dumps({**record("k1", "Read all the same"), **old})
+    _ = (folder.dir / "papers.jsonl").write_text(line, encoding="utf-8")
+    assert "never read, even by title: 0 of 1" in folder.run("status").out
 
 
 # -- a change is made whole or not at all --------------------------------------------
@@ -264,7 +302,7 @@ def test_a_change_that_dies_at_any_step_is_made_whole_or_not_at_all(
     def state(folder: Folder) -> tuple[str, dict[str, str]]:
         """What a reader sees now, and the files after one more change."""
         seen = folder.run("status", "--provenance").out.replace(folder.dir.name, "")
-        _ = folder.judge("aaaa1111 - - B")
+        _ = folder.judge("aaaa1111 - B")
         assert not list(folder.dir.glob(".commit*"))
         return seen, folder.files()
 
@@ -295,7 +333,7 @@ def test_a_change_that_finds_no_room_changes_nothing(
     assert "File too large" in runner.run_apart(*room, *command, code=1).err
     assert old.files() == before
     _ = old.run("discard-rest", "--max-conn", 9)
-    assert old.papers()["dddd4444"]["decision"] == "discard"
+    assert old.papers()["dddd4444"]["grade"] == 1
 
 
 def test_a_change_that_cannot_be_saved_is_not_shown_either(old: Folder) -> None:
@@ -318,7 +356,7 @@ def judge(job: tuple[Path, int]) -> None:
     path, worker = job
     for n in range(PER_WORKER):
         survey = Survey.open(path, World())
-        _ = survey.triage([(f"p{worker}-{n}", Triage(decision="keep"))])
+        _ = survey.triage([(f"p{worker}-{n}", Triage(grade=4))])
 
 
 def test_changes_from_several_processes_at_once_are_all_kept(folder: Folder) -> None:
@@ -328,4 +366,4 @@ def test_changes_from_several_processes_at_once_are_all_kept(folder: Folder) -> 
     )
     with ProcessPoolExecutor(len(workers), get_context("spawn")) as pool:
         _ = list(pool.map(judge, [(folder.dir, w) for w in workers]))
-    assert {paper["decision"] for paper in folder.papers().values()} == {"keep"}
+    assert {paper["grade"] for paper in folder.papers().values()} == {4}

@@ -1,16 +1,15 @@
-"""Judge papers: list them, record what was decided, and fold records of one work."""
+"""Judge papers: list them, record their grades, and fold records of one work."""
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from paper_survey import notes
 from paper_survey.folder import (
-    DECISIONS,
     DEEP_READ,
-    RELEVANCES,
+    GRADES,
+    IN_SURVEY,
     Connection,
     Duplicates,
     Paper,
@@ -18,14 +17,14 @@ from paper_survey.folder import (
     SurveyError,
     Triage,
 )
-from paper_survey.status import say_search
+from paper_survey.status import by_grade, say_search
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
 # -- listing papers ------------------------------------------------------------------
-View = Literal["frontier", "maybes", "discarded", "keeps", "core", "hubs"]
+View = Literal["frontier", "left-out", "survey", "core", "hubs"]
 # The columns of a list. `weight` is for one that goes by it.
 _PLAIN = ("id", "conn", "year", "cites", "state", "title")
 _WEIGHED = ("id", "conn", "weight", "year", "cites", "state", "title")
@@ -41,7 +40,7 @@ class _Listing:
     by: str
     key: Callable[[Paper, Connection], tuple[float, ...]]
     columns: tuple[str, ...]
-    cited_only: bool = False  # whether only keeps that cite a paper are ties to it
+    cited_only: bool = False  # whether only papers that cite a paper are ties to it
 
     @property
     def about(self) -> str:
@@ -55,9 +54,9 @@ def _by_weight(p: Paper, tie: Connection) -> tuple[float, ...]:
     return -tie.weight, -p.cites
 
 
-# Relevance dominates the core and connection lifts; the first number keeps a relevant
-# paper that stands alone from vanishing. The second is the relevance of an unrated one.
-_ALONE, _UNRATED = 0.2, 3
+# The grade dominates the core and connection lifts; this keeps a paper of a high grade
+# that stands alone from vanishing.
+_ALONE = 0.2
 
 VIEWS: Mapping[View, _Listing] = {
     "frontier": _Listing(
@@ -67,48 +66,42 @@ VIEWS: Mapping[View, _Listing] = {
         key=_by_weight,
         columns=("id", "conn", "weight", "year", "cites", "title"),
     ),
-    "maybes": _Listing(
-        what="papers judged maybe",
-        papers=lambda survey, _: survey.decided("maybe"),
+    "left-out": _Listing(
+        what=f"papers with a grade below {IN_SURVEY}, read or not",
+        papers=lambda survey, _: survey.left_out,
         by="weight",
         key=_by_weight,
         columns=_WEIGHED,
     ),
-    "discarded": _Listing(
-        what="papers discarded",
-        papers=lambda survey, _: survey.decided("discard"),
-        by="weight",
-        key=_by_weight,
-        columns=_WEIGHED,
-    ),
-    "keeps": _Listing(
-        what="papers kept",
-        papers=lambda survey, _: survey.decided("keep"),
-        by="relevance, the least read first",
-        key=lambda p, _: (-(p.relevance or 0), p.reading_pass),
+    "survey": _Listing(
+        what=f"papers in the survey, which have grade {IN_SURVEY} and up",
+        papers=lambda survey, _: survey.graded(IN_SURVEY),
+        by="grade, the least read first",
+        key=lambda p, _: (-(p.grade or 0), p.reading_pass),
         columns=_PLAIN,
     ),
     "core": _Listing(
-        what="keeps nobody has read in depth",
+        what="papers in the survey that nobody has read in depth",
         papers=lambda survey, _: [
-            p for p in survey.decided("keep") if p.reading_pass < DEEP_READ
+            p for p in survey.graded(IN_SURVEY) if p.reading_pass < DEEP_READ
         ],
-        by=f"relevance ({_UNRATED} if unrated) x ({_ALONE} + weight)",
-        key=lambda p, tie: (-(p.relevance or _UNRATED) * (_ALONE + tie.weight),),
+        by=f"grade x ({_ALONE} + weight)",
+        key=lambda p, tie: (-(p.grade or 0) * (_ALONE + tie.weight),),
         columns=_WEIGHED,
     ),
     "hubs": _Listing(
-        what="what the keeps build on: the papers they cite",
+        what="what the survey builds on: the papers that those in it cite",
         papers=lambda survey, ties: [
-            p for p in survey.papers.values() if ties[p.id].keeps
+            p for p in survey.papers.values() if ties[p.id].links
         ],
         by="conn",
-        key=lambda p, tie: (-tie.keeps, -p.cites),
+        key=lambda p, tie: (-tie.links, -p.cites),
         columns=_PLAIN,
         cited_only=True,
     ),
 }
-LINE = "ID RELEVANCE DECISION [THREAD]"
+LINE = "ID GRADE [THREAD]"
+_OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
 _TITLE = 110
 _SAME_TITLE = 0.9  # how alike two titles are that may name one work
 
@@ -125,8 +118,8 @@ class Filter:
 
 
 def _state(p: Paper) -> str:
-    """What was decided about a paper so far."""
-    parts = [p.decision or "new", str(p.relevance or "-"), f"p{p.reading_pass}"]
+    """How a paper was judged and read so far."""
+    parts = [str(p.grade or "-"), f"p{p.reading_pass}"]
     return " ".join([*parts, p.thread] if p.thread else parts)
 
 
@@ -139,9 +132,9 @@ def _legend(listing: _Listing) -> str:
     """What the columns are, where the name of one does not say it."""
     ties = "cite it" if listing.cited_only else "it cites or is cited by"
     meanings = {
-        "conn": f"how many keeps {ties}",
+        "conn": f"how many papers in the survey {ties}",
         "weight": "conn, with a tie worth less the more its cited paper is cited",
-        "state": "decision, relevance, reading pass, thread",
+        "state": "grade, reading pass (p0: nobody read it), thread",
     }
     told = "; ".join(f"{c}: {meanings[c]}" for c in listing.columns if c in meanings)
     return f"{'|'.join(listing.columns)}   ({told})"
@@ -150,7 +143,7 @@ def _legend(listing: _Listing) -> str:
 def _row(survey: Survey, p: Paper, tie: Connection, columns: Collection[str]) -> str:
     cells = {
         "id": survey.short_id(p),
-        "conn": str(tie.keeps),
+        "conn": str(tie.links),
         "weight": f"{tie.weight:.2f}",
         "year": str(p.year or "?"),
         "cites": str(p.cites),
@@ -174,7 +167,7 @@ def _block(survey: Survey, p: Paper, rank: int, tie: Connection) -> str:
     return (
         f"### {rank}. {_mark(survey, p)}{p.title}\n"
         f"- {authors}, {p.year or '?'} · {p.venue or 'preprint'} · {p.cites} cites "
-        f"({influential} influential) · conn {tie.keeps}, weight {tie.weight:.2f}\n"
+        f"({influential} influential) · conn {tie.links}, weight {tie.weight:.2f}\n"
         f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
         f"- {about}\n"
     )
@@ -189,7 +182,7 @@ def show(survey: Survey, view: View, only: Filter, *, full: bool) -> int:
         for p in sorted(
             listing.papers(survey, ties), key=lambda p: listing.key(p, ties[p.id])
         )
-        if ties[p.id].keeps >= only.min_conn
+        if ties[p.id].links >= only.min_conn
         and (not only.title or p.title_has(only.title))
         and not p.title_has(only.not_title)
     ]
@@ -214,17 +207,21 @@ def show(survey: Survey, view: View, only: Filter, *, full: bool) -> int:
     if view == "core":
         choose = "names the ones to read: some of each thread, and the counter-papers"
         say(next_step(choose, "note", survey.dir, "ID"))
-    elif view in ("frontier", "maybes", "discarded"):
+    elif view in ("frontier", "left-out"):
         say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
     return 0
 
 
-# -- recording decisions -------------------------------------------------------------
+# -- recording grades ----------------------------------------------------------------
 def _judgement(survey: Survey, line: str) -> tuple[str, Triage, list[str]]:
     """What one line says, of which paper, and every problem with it but for a thread
     that the survey does not have."""
     match line.split():
-        case [token, relevance, decision, *rest] if len(rest) <= 1:
+        case [_, _, word, *_] if word in _OLD_WORDS - survey.config.threads.keys():
+            now = f"the grade says it all, and {IN_SURVEY} and up is in the survey"
+            problem = f"want '{LINE}' without {word!r}, as {now}"
+            return "", Triage(), [f"{problem}: got {line.strip()!r}"]
+        case [token, grade, *rest] if len(rest) <= 1:
             pass
         case _:
             return "", Triage(), [f"want '{LINE}', got {line.strip()!r}"]
@@ -235,21 +232,17 @@ def _judgement(survey: Survey, line: str) -> tuple[str, Triage, list[str]]:
     except SurveyError as e:
         problems.append(str(e))
     # "-" leaves that part as it is.
-    if relevance not in {"-", *map(str, RELEVANCES)}:
-        problems.append(f"relevance must be 1-5 (5 = core) or -, got {relevance!r}")
-    if decision not in {"-", *DECISIONS}:
-        known = ", ".join(DECISIONS)
-        problems.append(f"decision must be {known} or -, got {decision!r}")
+    if grade not in {"-", *map(str, GRADES)}:
+        problems.append(f"the grade must be 1-5 or -, got {grade!r}")
     said = Triage(
-        relevance=next((r for r in RELEVANCES if str(r) == relevance), None),
-        decision=next((d for d in DECISIONS if d == decision), None),
+        grade=next((g for g in GRADES if str(g) == grade), None),
         thread=next((t for t in rest if t != "-"), None),
     )
     return pid, said, problems
 
 
 def triage(survey: Survey, text: str) -> int:
-    """Record the decisions in `text`, a line each ('#' starts a comment). When one is
+    """Record the judgements in `text`, a line each ('#' starts a comment). When one is
     wrong none is recorded, so that the same text can be corrected and sent again."""
     judgements: list[tuple[str, Triage]] = []
     errors: list[str] = []
@@ -271,8 +264,7 @@ def triage(survey: Survey, text: str) -> int:
         msg = f"nothing to record: write a '{LINE}' line per paper to standard input"
         raise SurveyError(msg)
     _ = survey.triage(judgements)
-    counts = Counter(t.decision or "as it was" for _, t in judgements)
-    tally = ", ".join(f"{n} {decision}" for decision, n in sorted(counts.items()))
+    tally = by_grade((t.grade for _, t in judgements), none="with the grade as it was")
     say(f"recorded {len(judgements)} paper(s): {tally}")
     say_search(survey)
     return 0
@@ -286,15 +278,17 @@ def discard_rest(
     reviewed: bool,
     dry_run: bool,
 ) -> int:
-    """Discard the frontier papers tied to few keeps, or with no `max_conn` all."""
+    """Set aside the frontier papers with few ties to the survey, or with no `max_conn`
+    all."""
     gone = survey.discard_rest(
-        max_keeps=max_conn, spare=not_title, reviewed=reviewed, dry_run=dry_run
+        max_links=max_conn, spare=not_title, reviewed=reviewed, dry_run=dry_run
     )
+    how = "" if reviewed else " that nobody read, even by title"
     if dry_run:
         left = len(survey.frontier) - len(gone)
-        say(f"would discard {len(gone)} paper(s), and leave {left} to judge")
+        say(f"would set aside {len(gone)} paper(s){how}, and leave {left} to judge")
         return 0
-    say(f"discarded {len(gone)} paper(s)")
+    say(f"set aside {len(gone)} paper(s){how}")
     say_search(survey)
     return 0
 

@@ -21,10 +21,9 @@ from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
 from paper_survey.folder import (
-    DECISIONS,
     DEEP_READ,
+    GRADES,
     PASSES,
-    RELEVANCES,
     Config,
     Facet,
     Paper,
@@ -52,7 +51,7 @@ _FIVE_CS = {
     "Correctness": "do the core assumptions pass a smell test?",
     "Contribution": "1-3 things claimed new",
     "Clarity": "well written?",
-    "Decision rationale": "relevance (near my work?) x significance (worth my hours?)",
+    "Grade rationale": "relevance (near my work?) x significance (worth my hours?)",
 }
 _CONTENT = {
     "Summary": "with evidence",
@@ -134,8 +133,7 @@ title: "{p.title.replace('"', "'")}"
 authors: {", ".join(p.authors) or "?"}
 venue: "{p.venue or "Preprint"}"
 date: {p.year or ""}
-decision: {p.decision or "maybe"}
-relevance: {p.relevance or ""}
+grade: {p.grade or ""}
 pass: {p.reading_pass}
 s2id: {p.id}
 citations: {p.cites}
@@ -169,7 +167,7 @@ than the abstract). Note + flag unread refs.
 
 # -- parsing ------------------------------------------------------------------
 _FM_LINE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$")
-# Notes from before the decision rationale was a bullet have it as a paragraph.
+# Older notes ask for a decision rationale, and the oldest in a paragraph.
 _BULLET = re.compile(r"^(?:- |(?=\*\*Decision rationale\*\*))\*\*(.+?)\*\*(.*)$")
 _QUOTED = re.compile(r"""(["'])(.*?)\1(?:\s+#.*)?""")
 # What stands before an answer when it is not the text of a new note: the hint that the
@@ -452,9 +450,8 @@ def check(survey: Survey, keys: Collection[str]) -> int:
 # -- frontmatter edits ----------------------------------------------------------
 _FIELD = re.compile(r"[A-Za-z_][\w-]*")
 _ENUMS = {
-    "decision": DECISIONS,
+    "grade": tuple(map(str, GRADES)),
     "pass": tuple(map(str, PASSES)),
-    "relevance": tuple(map(str, RELEVANCES)),
     "counter": ("true", "false"),
 }
 

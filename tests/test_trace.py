@@ -19,11 +19,11 @@ REFERENCE2 = record("r2", "Another referenced work with a title")
 CITING = record("c1", "A citing work with quite a long title")
 
 
-def test_a_round_brings_in_what_the_keeps_cite_and_who_cites_them(
+def test_a_round_goes_from_grade_4_and_up_to_what_they_cite_and_who_cites_them(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
-    folder.enter(KEEP2, decision="maybe")
+    folder.enter(KEEP1, grade=4)
+    folder.enter(KEEP2, grade=3)
     outside.references["k1"] = [REFERENCE1, KEEP2]
     outside.citations["k1"] = [CITING]
     done = folder.run("trace")
@@ -53,7 +53,7 @@ def test_a_round_brings_in_what_the_keeps_cite_and_who_cites_them(
 def test_more_links_than_one_page_holds_are_all_read(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.citations["k1"] = [
         record(f"c{i}", f"Citing work with the number {i}") for i in range(1500)
     ]
@@ -64,7 +64,7 @@ def test_more_links_than_one_page_holds_are_all_read(
 def test_a_direction_and_a_limit_bound_what_is_asked(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.references["k1"] = [REFERENCE1, REFERENCE2]
     outside.citations["k1"] = [CITING, KEEP2]
     _ = folder.run("trace", "--direction", "backward", "--limit", 1)
@@ -73,12 +73,12 @@ def test_a_direction_and_a_limit_bound_what_is_asked(
     assert folder.edges() == [("c1", "k1"), ("k1", "r1")]
 
 
-def test_a_later_round_goes_on_from_the_new_keeps(
+def test_a_later_round_goes_on_from_the_new_papers(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     _ = folder.run("trace")
-    folder.enter(KEEP2, decision="keep")
+    folder.enter(KEEP2, grade=4)
     before = len(outside.asked)
     done = folder.run("trace")
     assert "round 2: 1 paper(s) traced, 1 already traced" in done.out
@@ -100,13 +100,13 @@ def test_sources_can_be_named_by_the_start_of_their_id(
 
 def test_there_must_be_something_to_trace(folder: Folder) -> None:
     done = folder.run("trace", code=1)
-    assert "nothing to trace: no paper is kept yet" in done.err
+    assert "nothing to trace: no paper of grade 4 and up yet" in done.err
 
 
 def test_an_edge_is_recorded_once_and_never_to_itself(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.references["k1"] = [KEEP1, KEEP2, REFERENCE1]
     outside.citations["k2"] = [KEEP1]
     assert "2 new citations" in folder.run("trace").out
@@ -117,7 +117,7 @@ def test_an_edge_is_recorded_once_and_never_to_itself(
 def test_edges_name_the_paper_a_duplicate_record_folded_into(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     folder.enter(record("x1", "Existing paper with long title", arxiv="2301.00009"))
     outside.references["k1"] = [record("x2", "Existing, renamed", arxiv="2301.00009")]
     _ = folder.run("trace", "--direction", "backward")
@@ -161,7 +161,7 @@ BIBLIOGRAPHY = f"<html>\n{ITEMS}\n</html>"
 def test_a_source_without_references_falls_back_to_its_arxiv_bibliography(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     hydra = record("hy", "Hydra: Sequentially-Dependent Draft Heads")
     outside.papers["ARXIV:2402.05109"] = hydra
@@ -179,7 +179,7 @@ def test_a_source_without_references_falls_back_to_its_arxiv_bibliography(
 def test_an_arxiv_page_is_fetched_politely_and_once(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     _ = folder.run("trace", "--direction", "backward")
     assert 3 in outside.waits
@@ -190,7 +190,7 @@ def test_an_arxiv_page_is_fetched_politely_and_once(
 def test_a_page_without_a_bibliography_may_have_one_next_time(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = "<html>No references yet</html>"
     _ = folder.run("trace", "--direction", "backward")
     outside.pages["2607.16673"] = BIBLIOGRAPHY
@@ -202,9 +202,7 @@ def test_a_page_without_a_bibliography_may_have_one_next_time(
 def test_a_source_without_a_bibliography_is_reported(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(
-        SPECLA, record("k2", "A keep paper without an arXiv id"), decision="keep"
-    )
+    folder.enter(SPECLA, record("k2", "A keep paper without an arXiv id"), grade=4)
     done = folder.run("trace", "--direction", "backward")
     assert "2 paper(s) had no S2 references: 0 recovered" in done.out
     assert "2 still without: SpecLA" in done.out
@@ -215,11 +213,11 @@ def test_only_some_of_many_sources_without_references_are_named(
     folder: Folder,
 ) -> None:
     papers = [record(f"k{i}", f"Paper {i}") for i in range(6)]
-    folder.enter(*papers[:5], decision="keep")
+    folder.enter(*papers[:5], grade=4)
     out = folder.run("trace").out
     assert "5 still without: Paper 0; Paper 1;" in out
     assert "Paper 4\n" in out
-    folder.enter(papers[5], decision="keep")
+    folder.enter(papers[5], grade=4)
     out = folder.run("trace", "--from", *(f"k{i}" for i in range(6))).out
     assert "6 still without: Paper 0; Paper 1;" in out
     assert "Paper 4 …\n" in out
@@ -228,7 +226,7 @@ def test_only_some_of_many_sources_without_references_are_named(
 def test_a_source_with_references_needs_no_arxiv_page(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.references["k1"] = [REFERENCE1]
     done = folder.run("trace", "--direction", "backward")
     assert PAGE not in outside.asked
@@ -239,7 +237,7 @@ def test_a_source_with_references_needs_no_arxiv_page(
 def test_a_run_that_traces_nothing_records_no_round(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.references["k1"] = [REFERENCE1]
     _ = folder.run("trace", "--direction", "backward")
     done = folder.run("trace", "--direction", "backward")
@@ -251,10 +249,10 @@ def test_a_run_that_traces_nothing_records_no_round(
 def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.references["k1"] = [REFERENCE1]
     _ = folder.run("trace")
-    _ = folder.judge("r1 - discard")
+    _ = folder.judge("r1 1")
     # S2 is not even asked: the answers are in the folder.
     done = folder.run("trace", "--from", "k1")
     assert "1 paper(s) traced before, 0 hub(s) skipped" in done.out
@@ -269,7 +267,7 @@ def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
 
 
 def test_a_hub_is_skipped_and_not_left_pending(folder: Folder) -> None:
-    folder.enter(record("k1", "A paper everyone cites", cites=9000), decision="keep")
+    folder.enter(record("k1", "A paper everyone cites", cites=9000), grade=4)
     folder.set_meta(traces=[{"round": 1, "sources": 5}])
     done = folder.run("trace", "--max-cite", "400")
     assert "skipped, as 9000 papers cite it" in done.err
@@ -281,8 +279,8 @@ def test_a_hub_is_skipped_and_not_left_pending(folder: Folder) -> None:
 def test_a_round_beside_a_hub_says_that_it_skipped_one(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, record("k2", "A hub", cites=5001), decision="keep")
-    folder.enter(record("k3", "No hub yet", cites=5000), decision="keep")
+    folder.enter(KEEP1, record("k2", "A hub", cites=5001), grade=4)
+    folder.enter(record("k3", "No hub yet", cites=5000), grade=4)
     outside.references["k1"] = [REFERENCE1]
     done = folder.run("trace")
     assert (
@@ -296,7 +294,7 @@ def test_a_round_beside_a_hub_says_that_it_skipped_one(
 def test_a_hub_can_be_traced_all_the_same(
     folder: Folder, outside: Outside, flags: tuple[object, ...]
 ) -> None:
-    folder.enter(record("k1", "A paper everyone cites", cites=9000), decision="keep")
+    folder.enter(record("k1", "A paper everyone cites", cites=9000), grade=4)
     outside.references["k1"] = [REFERENCE1]
     _ = folder.run("trace", *flags)
     assert folder.edges() == [("k1", "r1")]
@@ -305,8 +303,8 @@ def test_a_hub_can_be_traced_all_the_same(
 # -- S2 stops answering part-way: the next run goes on with the same round -----------
 @pytest.fixture
 def interrupted(folder: Folder, outside: Outside) -> Folder:
-    """Two keeps, and S2 answering for the first only."""
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    """Two papers to trace, and S2 answering for the first only."""
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.goes_down_for("k2")
     return folder
@@ -357,11 +355,11 @@ def test_a_resume_in_more_directions_keeps_the_round_straight(
 def test_a_change_of_the_survey_during_a_trace_is_kept(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.meanwhile("k1", lambda: folder.run("init", "--target", "Qwen"))
     _ = folder.run("trace")
     assert folder.meta()["target"] == "Qwen"
-    folder.enter(KEEP2, decision="keep")
+    folder.enter(KEEP2, grade=4)
     outside.goes_down_for("k2/citations")
     outside.meanwhile("k2", lambda: folder.run("init", "--target", "Mamba"))
     _ = folder.run("trace", code=1)
@@ -369,15 +367,15 @@ def test_a_change_of_the_survey_during_a_trace_is_kept(
 
 
 def test_triage_during_a_trace_is_kept(folder: Folder, outside: Outside) -> None:
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.references["k1"] = [REFERENCE1]
-    outside.meanwhile("k2", lambda: folder.judge("r1 - maybe"))
+    outside.meanwhile("k2", lambda: folder.judge("r1 3"))
     _ = folder.run("trace")
-    assert folder.papers()["r1"]["decision"] == "maybe"
+    assert folder.papers()["r1"]["grade"] == 3
 
 
 def test_a_run_that_dies_is_resumed(folder: Folder, outside: Outside) -> None:
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.fails("k2", MemoryError)
     with pytest.raises(MemoryError):
@@ -391,7 +389,7 @@ def test_a_run_that_dies_is_resumed(folder: Folder, outside: Outside) -> None:
 def test_a_source_merged_into_another_during_the_trace_counts_for_that_one(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.meanwhile("k2", lambda: folder.run("merge", "k1", "k2"))
     done = folder.run("trace")
@@ -404,7 +402,7 @@ def test_a_source_merged_into_another_during_the_trace_counts_for_that_one(
 def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, decision="keep")
+    folder.enter(KEEP1, grade=4)
     outside.references["k1"] = [REFERENCE1]
     outside.goes_down_for("k1/citations")
     _ = folder.run("trace", code=1)
@@ -419,7 +417,7 @@ def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
 def test_a_title_s2_never_answered_for_does_not_count_as_absent(
     folder: Folder, outside: Outside, error: Callable[[], Exception]
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     outside.titles[MEDUSA] = record("me", MEDUSA)
     outside.fails(MEDUSA, error)
@@ -436,14 +434,14 @@ def test_a_title_s2_never_answered_for_does_not_count_as_absent(
 def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     folder: Folder, outside: Outside, error: Callable[[], Exception]
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     outside.titles[MEDUSA] = record("me", MEDUSA)
     outside.fails(PAGE, error)
     done = folder.run("trace")
     assert "arXiv did not answer for 1 paper(s)" in done.out
     assert "SpecLA" in done.out
-    # A round without a new keep ends the search, whether or not arXiv is up.
+    # A round without a new paper to trace ends the search, whether or not arXiv is up.
     assert "stalled: 1 of 2 rounds" in folder.run("status").out
 
     command, *_ = commands_in(done.out)
@@ -454,7 +452,7 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     assert "No round recorded" in again.out
     assert "reads the same answers" not in again.out
     assert commands_in(again.out)[0] == command
-    # Nobody looked, so it is no second round without a new keep.
+    # Nobody looked, so it is no second round without a new paper.
     assert "stalled: 1 of 2 rounds" in folder.run("status").out
 
     outside.recovers()
@@ -466,8 +464,8 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
 def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
-    folder.enter(record("me", MEDUSA), decision="discard")
+    folder.enter(SPECLA, grade=4)
+    folder.enter(record("me", MEDUSA), grade=1)
     outside.titles[MEDUSA] = record("me", MEDUSA)
     outside.fails(PAGE, lambda: URLError("down"))
     _ = folder.run("trace")
@@ -481,7 +479,7 @@ def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(
 def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, KEEP2, decision="keep")
+    folder.enter(SPECLA, KEEP2, grade=4)
     outside.fails(PAGE, lambda: URLError("down"))
     outside.goes_down_for("k2")
     done = folder.run("trace", "--direction", "backward", code=1)
@@ -499,11 +497,11 @@ def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
 def test_a_resumed_round_in_which_nobody_answered_is_closed_and_not_counted(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, KEEP2, decision="keep")
+    folder.enter(SPECLA, KEEP2, grade=4)
     outside.fails(PAGE, lambda: URLError("down"))
     outside.goes_down_for("k2")
     _ = folder.run("trace", "--direction", "backward", code=1)
-    _ = folder.judge("k2 - discard")
+    _ = folder.judge("k2 1")
     done = folder.run("trace", "--direction", "backward")
     assert "No round recorded" in done.out
     assert "arXiv did not answer for 1 paper(s)" in done.out
@@ -518,7 +516,7 @@ def test_a_resumed_round_in_which_nobody_answered_is_closed_and_not_counted(
 def test_a_source_s2_no_longer_has_does_not_block_the_others(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, KEEP2, decision="keep")
+    folder.enter(KEEP1, KEEP2, grade=4)
     outside.fails("k1", lambda: refusal(404))
     outside.references["k2"] = [REFERENCE2]
     done = folder.run("trace")
@@ -530,7 +528,7 @@ def test_a_source_s2_no_longer_has_does_not_block_the_others(
 def test_a_page_without_arxiv_html_is_no_failure(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     done = folder.run("trace")
     assert PAGE in outside.asked
     assert "still without: SpecLA" in done.out
@@ -540,7 +538,7 @@ def test_a_page_without_arxiv_html_is_no_failure(
 def test_half_a_page_left_by_an_older_run_is_fetched_again(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, decision="keep")
+    folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     outside.titles[MEDUSA] = record("me", MEDUSA)
     half = BIBLIOGRAPHY[: BIBLIOGRAPHY.index("</li>") + 5]

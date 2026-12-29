@@ -22,7 +22,7 @@ class Map:
         folder.enter(
             record("k1", "Keep paper about speculative experts", arxiv="2402.00002"),
             record("k2", "Second paper about routing</script>", arxiv="2405.00003"),
-            decision="keep",
+            grade=4,
         )
         folder.cite(("k2", "k1"))
         _ = folder.run("note")
@@ -163,7 +163,7 @@ def test_a_page_has_the_name_of_its_folder_however_that_is_given(
     Path("My_Survey/notes").mkdir(parents=True)
     here = Folder(Path("My_Survey/notes/.."), runner)
     _ = here.run("init", "--thread", "A:Alpha")
-    here.enter(record("k1", "Some paper"), decision="keep")
+    here.enter(record("k1", "Some paper"), grade=4)
     _ = here.run("note")
     _ = here.edit(here.note("k1").stem, "thread=A")
     _ = here.run("atlas")
@@ -179,7 +179,7 @@ def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> No
         "k5": "A name of more than twenty-four letters: Scaling",
     }
     papers = [record(pid, title) for pid, title in titles.items()]
-    folder.enter(*papers, decision="keep", thread="A")
+    folder.enter(*papers, grade=4, thread="A")
     _ = folder.run("note")
     assert built(folder)[0]["facets"] == {"guarantee": ""}
     assert labels(folder) == {
@@ -211,7 +211,7 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
     more = {"venue": "ICML", "url": "https://s2/k3", "externalIds": None}
     folder = two.folder
     paper = {**record("k3", "A third paper", cites=7), **more}
-    folder.enter(paper, decision="keep", thread="A")
+    folder.enter(paper, grade=4, thread="A")
     _ = folder.run("note")
     key = folder.note("k3").stem
     _ = folder.edit(key, "counter=true", "short=Third", "guarantee=lossy")
@@ -241,7 +241,7 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
 
 
 def test_a_note_keeps_its_place_when_its_paper_is_merged_away(two: Map) -> None:
-    two.folder.enter(record("k3", "Same work", arxiv="2402.00002"), decision="keep")
+    two.folder.enter(record("k3", "Same work", arxiv="2402.00002"), grade=4)
     _ = two.folder.run("merge", "k3", "k1")
     done = two.build()
     assert "2 works in 2 lanes, 1 citation links" in done.out
@@ -266,7 +266,7 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
 
 
 def test_only_links_between_two_works_are_drawn(two: Map) -> None:
-    two.folder.enter(record("k3", "Without a note"), decision="keep")
+    two.folder.enter(record("k3", "Without a note"), grade=4)
     two.folder.cite(("k3", "k1"), ("k2", "k3"), ("k1", "k1"), ("k2", "gone"))
     _ = two.build()
     assert two.data()["edges"] == [[two.k2, two.k1]]
@@ -274,10 +274,10 @@ def test_only_links_between_two_works_are_drawn(two: Map) -> None:
 
 def test_a_note_on_no_thread_and_a_thread_without_notes_are_left_out(two: Map) -> None:
     _ = two.folder.run("init", "--thread", "C:Gamma")
-    two.folder.enter(record("k3", "On no thread"), decision="keep")
+    two.folder.enter(record("k3", "On no thread"), grade=4)
     _ = two.folder.run("note")
     # The thread in the note decides. That of the paper alone is not enough.
-    _ = two.folder.judge("k3 - - A")
+    _ = two.folder.judge("k3 - A")
     _ = two.build()
     data = two.data()
     assert {work["key"] for work in data["papers"]} == {two.k1, two.k2}
@@ -286,7 +286,7 @@ def test_a_note_on_no_thread_and_a_thread_without_notes_are_left_out(two: Map) -
 
 def test_a_paper_without_a_year_needs_a_date_from_the_config(two: Map) -> None:
     undated = {**record("k3", "Undated"), "year": None}
-    two.folder.enter(undated, decision="keep", thread="A")
+    two.folder.enter(undated, grade=4, thread="A")
     _ = two.folder.run("note")
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build(code=1)
@@ -311,7 +311,7 @@ def test_year_and_month_both_come_from_an_arxiv_id(
     two: Map, arxiv: str, s2_year: int | None, date: tuple[int, int]
 ) -> None:
     paper = {**record("k3", "A dated paper", arxiv=arxiv), "year": s2_year}
-    two.folder.enter(paper, decision="keep", thread="A")
+    two.folder.enter(paper, grade=4, thread="A")
     _ = two.folder.run("note")
     key = two.folder.note("k3").stem.removeprefix("@")
     _ = two.build()
@@ -517,7 +517,7 @@ def test_a_date_that_is_none_is_a_mistake(two: Map, date: str) -> None:
 def test_a_name_that_is_nearly_right_is_told_what_is_close(folder: Folder) -> None:
     names = [f"Paper{'x' * i}" for i in range(13)]
     papers = [record(f"p{i}", name) for i, name in enumerate(names)]
-    folder.enter(*papers, decision="keep", thread="A")
+    folder.enter(*papers, grade=4, thread="A")
     _ = folder.run("note")
     config = folder.dir / "atlas.json"
     _ = config.write_text('{"initial": "lovelace2025papr"}', encoding="utf-8")
@@ -527,7 +527,7 @@ def test_a_name_that_is_nearly_right_is_told_what_is_close(folder: Folder) -> No
 
 
 def test_a_card_cannot_name_a_work_that_is_not_on_the_map(two: Map) -> None:
-    two.folder.enter(record("k3", "On no thread"), decision="keep")
+    two.folder.enter(record("k3", "On no thread"), grade=4)
     _ = two.folder.run("note")
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build(initial=key, roles={key: "Fine, once it is there"}, code=1)
@@ -561,7 +561,7 @@ def test_the_help_shows_a_config_that_builds(folder: Folder) -> None:
     _ = folder.run("init", *facets)
     smith = {**record("k1", "Fast decoding"), "authors": [{"name": "Al Smith"}]}
     jones = {**record("k2", "Tuned decoding", 2026), "authors": [{"name": "Di Jones"}]}
-    folder.enter(smith, jones, decision="keep", thread="A")
+    folder.enter(smith, jones, grade=4, thread="A")
     _ = folder.run("note")
     _ = (folder.dir / "atlas.json").write_text(example, encoding="utf-8")
     _ = folder.run("atlas")
@@ -580,7 +580,7 @@ def test_more_lanes_than_colours_are_warned_about(folder: Folder) -> None:
     threads = {f"T{i}": {"name": f"Thread {i}", "sub": ""} for i in range(11)}
     folder.set_meta(threads=threads)
     for i, thread in enumerate(threads):
-        folder.enter(record(f"p{i}", f"Paper{'x' * i}"), decision="keep", thread=thread)
+        folder.enter(record(f"p{i}", f"Paper{'x' * i}"), grade=4, thread=thread)
     _ = folder.run("note")
     done = folder.run("atlas")
     assert "11 threads but 10 thread colours" in done.err

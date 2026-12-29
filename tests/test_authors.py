@@ -51,8 +51,8 @@ def paper(pid: str, authors: str) -> dict[str, object]:
 @pytest.fixture
 def field(folder: Folder) -> Folder:
     """A survey of nine papers, of which the notes put four on the map."""
-    folder.enter(*(paper(p, who) for p, who in MAPPED.items()), decision="keep")
-    folder.enter(*(paper(p, who) for p, who in OTHERS.items()), decision="discard")
+    folder.enter(*(paper(p, who) for p, who in MAPPED.items()), grade=4)
+    folder.enter(*(paper(p, who) for p, who in OTHERS.items()), grade=1)
     _ = folder.run("note")
     for pid, thread in THREADS.items():
         _ = folder.edit(folder.note(pid).stem, f"thread={thread}")
@@ -169,7 +169,7 @@ def test_a_group_and_its_people_are_described(folder: Folder) -> None:
         "p3": {**paper("p3", ""), "authors": [solo]},
     }
     few = {**paper("o1", "a z"), "citationCount": 1, "year": None}
-    folder.enter(*on_map.values(), decision="keep", thread="A")
+    folder.enter(*on_map.values(), grade=4, thread="A")
     folder.enter(few, paper("o2", "b a"))
     _ = folder.run("note")
     folder.cache("papers.json", [few, paper("o2", "b a"), *on_map.values()])
@@ -198,10 +198,10 @@ def test_a_group_and_its_people_are_described(folder: Folder) -> None:
             "affiliations": ["MIT"],
             "other": {
                 "count": 2,
-                "decisions": {"untriaged": 2},
+                "grades": {"not graded": 2},
                 "top": [
-                    {**shown, "decision": None, "cites": 10},
-                    {**other, "decision": None, "cites": 1},
+                    {**shown, "grade": None, "cites": 10},
+                    {**other, "grade": None, "cites": 1},
                 ],
             },
         }

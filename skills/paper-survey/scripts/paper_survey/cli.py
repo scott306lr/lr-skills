@@ -27,7 +27,16 @@ from paper_survey import (
     trace,
     triage,
 )
-from paper_survey.folder import DIRECTIONS, Config, Facet, Survey, SurveyError, Thread
+from paper_survey.folder import (
+    DIRECTIONS,
+    IN_SURVEY,
+    TO_TRACE,
+    Config,
+    Facet,
+    Survey,
+    SurveyError,
+    Thread,
+)
 from paper_survey.world import World, next_step, say, warn
 
 if TYPE_CHECKING:
@@ -202,7 +211,7 @@ def _discard_rest(args: _Args, world: World) -> int:
 
 def _note(args: _Args, world: World) -> int:
     survey = _open(args, world)
-    papers = survey.find_all(args.ids) or survey.decided("keep")
+    papers = survey.find_all(args.ids) or survey.graded(IN_SURVEY)
     return notes.scaffold(survey, papers)
 
 
@@ -294,7 +303,10 @@ def parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="ID=WORD,WORD",
-        help="title words of a thread; status then counts the discards that have one",
+        help=(
+            "title words of a thread; status then counts the papers left out that have "
+            "one"
+        ),
     )
     _ = p.add_argument(
         "--field",
@@ -339,7 +351,7 @@ def parser() -> argparse.ArgumentParser:
         metavar="ID",
         help=(
             "a must-include paper by arXiv id, DOI, link to either or S2 id "
-            "(repeatable); lists mark it, and no rule discards it"
+            "(repeatable); lists mark it, and no rule sets it aside"
         ),
     )
     _ = p.add_argument(
@@ -351,7 +363,7 @@ def parser() -> argparse.ArgumentParser:
         "show",
         "DIR VIEW [flags]",
         _show,
-        "list papers: frontier, maybes, discarded, keeps, core or hubs",
+        "list papers: frontier, left-out, survey, core or hubs",
     )
     _ = p.add_argument(
         "view",
@@ -374,7 +386,7 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         metavar="N",
-        help="only papers with a conn, the ties to keeps, of at least N",
+        help="only papers with a conn, the ties to the survey, of at least N",
     )
     _ = p.add_argument("--top", type=_count, metavar="N", help="only the first N")
     _ = p.add_argument(
@@ -387,11 +399,12 @@ def parser() -> argparse.ArgumentParser:
         "triage",
         "DIR < LINES",
         lambda args, world: triage.triage(_open(args, world), world.read_input()),
-        "record decisions from standard input",
+        "record grades from standard input",
         (
-            f"One line per paper: {triage.LINE}. ID may be the start of one, RELEVANCE "
-            "is 1-5 (5 = core), DECISION is keep, maybe or discard, and '-' leaves a "
-            "part as it is."
+            f"One line per paper: {triage.LINE}. ID may be the start of one. GRADE is "
+            "how much the paper matters to the question, from 1 (off topic) to 5 "
+            f"(answers it). From {IN_SURVEY} up it is in the survey, and from "
+            f"{TO_TRACE} up trace follows its citations. '-' leaves a part as it is."
         ),
     )
 
@@ -399,19 +412,25 @@ def parser() -> argparse.ArgumentParser:
         "discard-rest",
         "DIR [--max-conn N] [--reviewed] [flags]",
         _discard_rest,
-        "discard what is left of the frontier by a rule",
-        "The rule goes into the coverage that status reports. Must-includes stay.",
+        "set aside what is left of the frontier by a rule",
+        (
+            "The papers get grade 1, and the rule goes into the coverage that status "
+            "reports. Must-includes stay, and so do papers that someone has read."
+        ),
     )
     _ = p.add_argument(
         "--max-conn",
         type=int,
         metavar="N",
-        help="only papers that cite or are cited by at most N keeps",
+        help="only papers that cite or are cited by at most N papers in the survey",
     )
     _ = p.add_argument(
         "--reviewed",
         action="store_true",
-        help="you read every title this discards; alone it discards the whole frontier",
+        help=(
+            "you read every title this sets aside; alone it takes all it may. "
+            "Without it the papers count as never read"
+        ),
     )
     _add_not_title(p, "leave papers whose title has one of these")
     _ = p.add_argument("--dry-run", action="store_true", help="only count them")
@@ -420,8 +439,11 @@ def parser() -> argparse.ArgumentParser:
         "trace",
         "DIR [flags]",
         _trace,
-        "follow the citations of the keeps, both ways",
-        "Traces the keeps not traced yet; one run is one round.",
+        "follow the citations of the papers that matter most, both ways",
+        (
+            f"Traces the papers of grade {TO_TRACE} and up that were not traced yet. "
+            "One run is one round."
+        ),
     )
     _ = p.add_argument(
         "--from",
@@ -486,7 +508,7 @@ def parser() -> argparse.ArgumentParser:
         "make an empty note for each paper to read in depth",
     )
     _ = p.add_argument(
-        "ids", nargs="*", metavar="ID", help="papers; without any, every keep"
+        "ids", nargs="*", metavar="ID", help="papers; without any, all in the survey"
     )
     p = add(
         "brief",

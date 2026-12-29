@@ -238,7 +238,7 @@ function ginfoHTML(){
     .map(function(k){ const ab = k.split("-").map(Number); return [ab[0] === g.id ? ab[1] : ab[0], GEDGES.co[k]]; });
   const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(words(v)) + " " + c[v]; }).join(" · "); })() : "";
   const cites = g.works.reduce(function(s, k){ return s + (P[k] ? P[k].cites : 0); }, 0);
-  const other = g.other || {count: 0, decisions: {}, top: []};
+  const other = g.other || {count: 0, grades: {}, top: []};
   const byYear = g.works.slice().sort(function(a, b){ return tval(P[a]) - tval(P[b]); });
   return '<div class="eyebrow" style="--c:' + tcol(g.thread) + '"><span class="dot"></span>' + esc((THREADS[g.thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
     "<h3>" + esc(g.label) + "</h3>" +
@@ -252,8 +252,8 @@ function ginfoHTML(){
     (g.members.length > 14 ? '<span class="hint">+' + (g.members.length - 14) + " more</span>" : "") + "</dd>" +
     "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
     "<dt>Cites</dt><dd>" + tieList(ties.out) + "</dd><dt>Cited by</dt><dd>" + tieList(ties.inn) + "</dd>" +
-    "<dt>Other survey papers (" + other.count + ")</dt><dd>" + Object.keys(other.decisions).map(function(k){ return esc(k) + " " + other.decisions[k]; }).join(" · ") +
-    (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + (t.year || "") + " · " + (t.cites || 0) + "c · " + esc(t.decision || "untriaged") + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
+    "<dt>Other survey papers (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
+    (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + (t.year || "") + " · " + (t.cites || 0) + "c · " + (t.grade ? "grade " + t.grade : "not graded") + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
 }
 function renderGinfo(){
   const box = document.getElementById("ginfo"); if (!box) return;

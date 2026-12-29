@@ -32,7 +32,7 @@ def test_a_survey_goes_on_from_the_answers_it_holds(folder: Folder) -> None:
     _ = folder.run("seed", "--id", "2601.00001", "--query", "x", "--limit", 5)
     assert set(folder.papers()) == {"p1", "p2"}
 
-    _ = folder.judge("p1 - keep")
+    _ = folder.judge("p1 4")
     folder.cache(REFERENCES, {"data": []})
     folder.cache(CITATIONS, {"data": [{"citingPaper": record("c1", "It cites p1")}]})
     page = folder.dir / ".cache" / "arxiv-html-2601.00001.html"

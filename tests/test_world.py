@@ -73,7 +73,7 @@ def test_the_program_starts_with_the_real_world(runner: Runner, tmp_path: Path) 
     assert "FAIL: key from $S2_API_KEY has length 5" in done.err
     survey = tmp_path / "survey"
     _ = runner.run_apart(SURVEY_PY, "init", survey)
-    done = runner.run_apart(SURVEY_PY, "triage", survey, stdin="z 5 keep", code=1)
+    done = runner.run_apart(SURVEY_PY, "triage", survey, stdin="z 5", code=1)
     assert "line 1: no paper of the survey has the id 'z'" in done.err
 
 

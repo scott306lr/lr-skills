@@ -257,14 +257,12 @@ Node = TypedDict(
     {
         "paperId": str,
         "title": str,
-        "decision": str | None,
-        "relevance": int | None,
+        "grade": int | None,
         "pass": int,
         "thread": str | None,
         "round": int,
         "discovered_via": str,
         "aliases": list[str],
-        "triage_rule": str,
         "traced_back": bool,
         "traced_fwd": bool,
         "hub_skipped": int,
@@ -398,7 +396,7 @@ class Folder:
         return re.findall(r"^(?:- id )?(\w+)(?:\|| · )", out, re.MULTILINE)
 
     def judge(self, *lines: str, code: int = 0) -> Result:
-        """Triage with these 'ID RELEVANCE DECISION [THREAD]' lines."""
+        """Triage with these 'ID GRADE [THREAD]' lines."""
         return self.run("triage", stdin="\n".join(lines), code=code)
 
     def edit(self, note: str, *pairs: str, code: int = 0) -> Result:
@@ -408,12 +406,12 @@ class Folder:
     def enter(self, *records: Record, **triage: object) -> None:
         """Put papers in the folder as if a search had found them and they had then
         been triaged so."""
-        if "decision" in triage:
+        if "grade" in triage:
             triage = {"pass": 1, **triage}
         with (self.dir / "papers.jsonl").open("a", encoding="utf-8") as f:
             for r in records:
                 names = [a["name"] for a in cast("list[dict[str, str]]", r["authors"])]
-                blank = {"relevance": None, "decision": None, "pass": 0, "thread": None}
+                blank = {"grade": None, "pass": 0, "thread": None}
                 found = {"role": "seed", "discovered_via": "search:q", "round": 0}
                 node = {**r, "authors": names, **blank, **found, **triage}
                 _ = f.write(json.dumps(node) + "\n")
