@@ -37,16 +37,18 @@ What results rely on:
 
 - Blogs and documentation are evidence of another kind: read, dated and rated, and never
   graded or ranked among the papers.
-- Breadth comes from naming the threads before the first search and searching each. No
-  splitting by the program, no thresholds: a simple rule that fits any question.
+- Few rules that fit any question, in place of many that fit the last failure. A change is
+  judged on reviews that did not suggest it.
 
 # Questions for you
 - None.
 
 # Next
-- Reference lists from Crossref where Semantic Scholar has none.
-- Threads named before the first search, each searched; the web read before the first
-  check-in, and shown on the map.
-- The two scored surveys again, by fresh sessions (waiting for both).
+- Measure on reviews from several fields what a search for every paper that holds the key
+  terms finds, against searches cut at 40, with our order and our stop.
+- One kind of search, by what that shows (waiting for it).
+- SATURATED rests on how the reading ended, not on how many papers searches returned.
+- The two scored surveys again (waiting for these). Publish when the broad one holds more
+  than 22 of 48 and the other no less than 31 of 42.
 - Fetch what is new since a survey was made, and mark it on the map (when the user wants
   to refresh one).
