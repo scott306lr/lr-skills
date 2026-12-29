@@ -57,6 +57,7 @@ _Field = Annotated[str, _FIELD]
 _Facet = Annotated[str, _FACET]
 _Value = Annotated[str, _VALUE]
 _Month = Annotated[str, _MONTH]
+_Label = Annotated[str, "in place of the name of the facet"]
 
 
 class _Style(TypedDict):
@@ -64,23 +65,23 @@ class _Style(TypedDict):
 
 
 class Shape(_Style, total=False):
-    label: Annotated[str, "in place of the name of the facet"]
+    label: _Label
     map: dict[_Value, Literal["circle", "diamond", "half", "square", "dot"]]
 
 
 class Ring(_Style, total=False):
-    label: Annotated[str, "in place of the name of the facet"]
+    label: _Label
     solid: Annotated[list[_Value], "values with a solid ring"]
     dashed: Annotated[list[_Value], "values with a dashed one"]
 
 
 class Badge(_Style, total=False):
-    label: Annotated[str, "in place of the name of the facet"]
+    label: _Label
     map: dict[_Value, str]
 
 
 class Filter(_Style, total=False):
-    label: Annotated[str, "in place of the name of the facet"]
+    label: _Label
 
 
 class Card(TypedDict, total=False):
@@ -134,7 +135,7 @@ class AtlasConfig(TypedDict, total=False):
     ]
     shorts: Annotated[dict[_Note, str], "the label of a work on the timeline"]
     roles: Annotated[dict[_Note, str], "its role in the field"]
-    dates: Annotated[dict[_Note, _Month], "when it appeared, else as arXiv or S2 say"]
+    dates: Annotated[dict[_Note, _Month], "or a year alone; else as arXiv or S2 say"]
     cards: Annotated[Cards, "the tabs below the map"]
 
 
