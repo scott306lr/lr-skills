@@ -791,8 +791,12 @@ def test_a_merge_with_a_record_that_came_later_leaves_the_row_as_it_is(
     assert read_in_a_row(long) == row
 
 
-def test_a_paper_that_came_late_stays_so_after_a_merge(long: Folder) -> None:
-    """Also with a record from other years, which was never on the list."""
+@pytest.mark.parametrize("other", ["x0", "c050"])
+def test_a_paper_that_came_late_stays_so_after_a_merge(
+    long: Folder, other: str
+) -> None:
+    """With a record from other years, which was never on the list, and with one that
+    was on it from the start."""
     _ = long.run("init", "--years", "1900-2020")
     long.enter(record("x0", "Another record", 2025))
     _ = grade(long, *range(20))
@@ -800,7 +804,7 @@ def test_a_paper_that_came_late_stays_so_after_a_merge(long: Folder) -> None:
     long.outside.hits["q"] = [late]
     _ = long.run("seed", "--query", "q")
     assert read_in_a_row(long) == 0
-    _ = long.run("merge", "x1", "x0")
+    _ = long.run("merge", "x1", other)
     assert read_in_a_row(long) == 0
 
 

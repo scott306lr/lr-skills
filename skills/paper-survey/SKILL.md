@@ -118,7 +118,7 @@ END
 
 A paper on the question that has no abstract gets a 3 too, unless its title alone shows a 4
 or 5. A list ends with an ID like `rest-9c0d`: once you have read every title, a last line
-`rest-9c0d 1` grades all papers on it without a line of their own.
+`rest-9c0d 1` grades all on it without a line of their own.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list, that
 held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
@@ -130,7 +130,8 @@ When the question, scope, target or criteria change, the grades from before are 
 and `show DIR regrade` lists them, the likeliest to change first. Grade every paper
 listed, the same again if it holds, until two lists in a row move none in or out of the
 survey. Then `init DIR --grades-hold` keeps the rest; give the flag at once when only the
-wording changes. That order misses what a wider scope lets in: find it with `--title WORDS`.
+wording changes. The order of `regrade` misses what a wider scope lets in: find it with
+`--title WORDS`.
 
 Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work.
 `merge DIR` folds the certain ones. Check each other group, and run the one of its two
@@ -140,16 +141,16 @@ Done when no grade is in doubt either, and a check-in that is due is over.
 
 ### Check in, twice
 
-Stop when the first searches are graded, before you trace, and again when the
-first traced round is graded, unless the human asked for no stops. The `next:` line does
-not know of this and names the step after it. `show DIR survey --min-grade 4` has the
-papers, `status DIR` how many each thread has, and `show DIR left-out --min-grade 2 --top
-15` the closest calls. Say on one screen:
+Stop when the first searches are graded, before you trace, and again when the first traced
+round is graded, unless the human asked for no stops. The `next:` line does not know of
+this and names the step after it. `show DIR survey --min-grade 4` has the papers, `status
+DIR` how many each thread has, and `show DIR left-out --min-grade 2 --top 15` the closest
+calls. Say on one screen:
 
 - the question and the criteria, as you read them now;
-- the most important papers so far, by thread, with a clause each on why it matters;
-- how many papers each thread has, and for a thin one either the searches you would add or
-  why there is little to find;
+- the most important papers, by thread, with a clause each on why it matters;
+- how many papers each thread has, and for a thin one the searches you would add or why
+  there is little to find;
 - the closest calls that you left out, and why;
 - what the web adds, in a line or two;
 - two or three other searches you would add, and what you would widen. Propose to narrow
@@ -164,14 +165,13 @@ then `triage`, then `seed`, and go on from the `next:` line.
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
-says SATURATED: the lists were read to where `set-aside` lets the rest go, none of these is
-left to trace, and searches since the last new one found so many of them again that others
-would have shown, if many were missing.
+says SATURATED: the lists were read to where `set-aside` lets the rest go, no paper of grade
+4 and up is left to trace, and searches since the last new one found so many of them again
+that others would have shown, if many were missing.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
-  when `trace` finds no reference list for many papers, as it then finds only who cites
-  them.
+  when many papers have no reference list, as `trace` then finds only who cites them.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be in it, or left out for a reason.
 - **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
