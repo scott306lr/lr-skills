@@ -3,10 +3,11 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-Others can install it from https://github.com/scott306lr/paper-survey and finish a survey
-without help. We know it works when its tests pass there on macOS and Linux, when the
-README's own commands install it, and when a few people other than its author have used
-it and said where they got stuck.
+A survey misses less, on broad questions above all, and says what practice knows besides
+the papers. We know it works when the two scored surveys of `evals/README.md`, made again
+by today's skill, hold more of what the experts included without keeping more papers.
+Give up on a part that does not help there. The public repo,
+https://github.com/scott306lr/paper-survey, gets the result.
 
 What results rely on:
 - One grade, 1 to 5, says how much a paper matters to the question. It replaces keep,
@@ -34,11 +35,18 @@ What results rely on:
     the user; `atlas-diff` compare two pages
   - `repos` live facts about code repos (no DIR)
 
+- Blogs and documentation are evidence of another kind: read, dated and rated, and never
+  graded or ranked among the papers.
+- Breadth comes from naming the threads before the first search and searching each. No
+  splitting by the program, no thresholds: a simple rule that fits any question.
+
 # Questions for you
-- Shall the copy of this skill in `my-toolkit` go, now that the plugin replaces it?
-  Recommendation: yes, or two skills answer the same request. It blocks nothing here.
+- None.
 
 # Next
-- Run a broad question again by the skill of today, with check-ins that a person answers:
-  the one broad survey so far held 22 of the 48 papers that experts included.
-- Fix what the first users report (waiting for them).
+- Reference lists from Crossref where Semantic Scholar has none.
+- Threads named before the first search, each searched; the web read before the first
+  check-in, and shown on the map.
+- The two scored surveys again, by fresh sessions (waiting for both).
+- Fetch what is new since a survey was made, and mark it on the map (when the user wants
+  to refresh one).
