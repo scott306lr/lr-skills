@@ -26,9 +26,10 @@ function groupTies(works, edges, groups, people){
     const has = ofPerson[a] = share(people[a].works), n = has.works.length;
     has.recurs = !!people[a].core && n > 0 && (n >= 2 || people[a].papers >= 5);
   });
+  // Ties go both ways, and there is one for each two that differ.
   const tie = function(ties, a, b, start){
-    const id = a + "|" + b;
-    if (!ties.has(id)) ties.set(id, Object.assign({a: a, b: b}, start));
+    const ends = a < b ? [a, b] : [b, a], id = ends.join("|");
+    if (!ties.has(id)) ties.set(id, Object.assign({a: ends[0], b: ends[1]}, start));
     return ties.get(id);
   };
   const pairs = function(ids, f){ ids.forEach(function(a, i){ ids.slice(i + 1).forEach(function(b){ f(a, b); }); }); };
@@ -42,7 +43,7 @@ function groupTies(works, edges, groups, people){
     pairs(authors.filter(function(a){ return ofPerson[a] && ofPerson[a].recurs; }), function(a, b){ tie(together, a, b, {w: 0}).w += 1 / (authors.length - 1); });
   });
   edges.forEach(function(e){
-    (groupsOf[e[0]] || []).forEach(function(a){ (groupsOf[e[1]] || []).forEach(function(b){ if (a !== b) tie(cited, Math.min(a, b), Math.max(a, b), {there: 0, back: 0})[a < b ? "there" : "back"]++; }); });
+    (groupsOf[e[0]] || []).forEach(function(a){ (groupsOf[e[1]] || []).forEach(function(b){ if (a !== b) tie(cited, a, b, {there: 0, back: 0})[a < b ? "there" : "back"]++; }); });
   });
   const list = function(ties){ return Array.from(ties.values()); };
   return {groups: ofGroup, people: ofPerson, authorsIn: authorsIn,

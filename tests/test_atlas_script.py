@@ -272,6 +272,18 @@ def test_the_network_counts_only_the_works_it_is_given(script: Script) -> None:
     assert ties(script)["groups"]["1"] == {"works": [], "threads": {}}
 
 
+def test_two_authors_have_one_tie_in_whatever_order_works_name_them(
+    script: Script,
+) -> None:
+    people = {who: {"core": True, "papers": 5, "works": ["p", "q"]} for who in "xy"}
+    works = [
+        {"key": "p", "thread": "X", "people": ["x", "y"]},
+        {"key": "q", "thread": "X", "people": ["y", "x"]},
+    ]
+    found = cast("Ties", script("groupTies", works, [], [], people))
+    assert found["together"] == [{"a": "x", "b": "y", "w": 2}]
+
+
 # -- the timeline --------------------------------------------------------------------
 class Place(TypedDict):
     x: float
