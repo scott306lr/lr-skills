@@ -6,6 +6,7 @@ from evals.measures import (
     found_after,
     median_interval,
     read_to_find,
+    stopped,
     time_to_discovery,
     work_saved,
 )
@@ -43,6 +44,17 @@ def test_work_saved_is_the_share_left_unread_less_the_recall_given_up() -> None:
 def test_ninety_five_percent_of_a_few_papers_is_all_of_them() -> None:
     assert read_to_find(run([1] * 9 + [0] * 10 + [1]), 95) == 100
     assert read_to_find(run([1] * 19 + [0] * 20 + [1]), 95) == 100 * 19 / 40
+
+
+def test_reading_stops_when_so_many_in_a_row_are_not_included() -> None:
+    #      1  2  3  4  5  6  7  8  9 10
+    one = [0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+    assert stopped(run(one), 0, lambda _found, _left: 2) == (20, 0)
+    assert stopped(run(one), 0, lambda _found, _left: 3) == (60, 50)
+    assert stopped(run(one), 0, lambda _found, _left: 4) == (100, 100)
+    # A rule may go by what was found, here with one known before, and by what is left.
+    assert stopped(run(one), 1, lambda found, _left: 5 - found) == (60, 50)
+    assert stopped(run(one), 0, lambda _found, left: left // 3) == (50, 50)
 
 
 def test_the_interval_of_a_median_is_that_of_the_order_statistics() -> None:

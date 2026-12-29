@@ -137,7 +137,11 @@ def test_report_holds_our_order_against_the_other() -> None:
     both = results("new", {"program": NEW, "random": OLD})
     text = report(both, "program")
     assert "3 review(s) of 318 papers, 15 of them included. starts 2" in text
-    medians, spread, read, _, paired = tables(text)
+    medians, spread, read, _, stops, paired = tables(text)
+    # The second run on "none" stops after 55, with one of two found.
+    fifty = ["62.5 [58.0, 100.0]", "100.0 [75.0, 100.0]", "80.0", "75.0"]
+    assert stops["50 in a row"] == fifty
+    assert stops["100 in a row"][0] == "100.0 [100.0, 100.0]"
     assert medians["random"][:3] == [
         "50.0 [30.0, 60.0]",
         "45.0 [35.0, 65.0]",

@@ -6,7 +6,8 @@ from collections import Counter
 from statistics import fmean, median, quantiles
 from typing import TYPE_CHECKING, TypedDict
 
-from evals.measures import ATD, MEASURES, READ, Measure, median_interval
+from evals.measures import ATD, MEASURES, READ, Measure, median_interval, stopped
+from evals.program import STOP_RULE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -103,6 +104,35 @@ def _paired(ours: Sequence[float], theirs: Sequence[float], measure: Measure) ->
 _INTERVAL = "median over reviews [95% interval of it]"
 _CHANGE = f"{_INTERVAL} better:worse"
 
+# When to stop: after a fixed number in a row, as is common, or as the program does.
+_STOPS: dict[str, Callable[[int, int], int]] = {
+    "50 in a row": lambda _found, _left: 50,
+    "100 in a row": lambda _found, _left: 100,
+    "200 in a row": lambda _found, _left: 200,
+    "the program's rule": STOP_RULE,
+}
+
+
+def _stopping(reviews: Sequence[Screened], order: str) -> str:
+    """What reading in this order comes to when it stops early. Each review counts with
+    the mean over its starts, and what matters is those where much is missed."""
+    rows: list[list[str]] = []
+    for name, rule in _STOPS.items():
+        ends = [
+            [
+                stopped(run, r["included"] - len(run["found_at"]), rule)
+                for run in r["runs"][order]
+            ]
+            for r in reviews
+        ]
+        read = [fmean(share for share, _ in runs) for runs in ends]
+        found = [fmean(share for _, share in runs) for runs in ends]
+        tenth = quantiles(found, n=10, method="inclusive")[0]
+        cells = [_middle(read), _middle(found), f"{tenth:.1f}", f"{min(found):.1f}"]
+        rows.append([name, *cells])
+    head = ["stop after", "read", "found", "a tenth find less than", "the worst finds"]
+    return _table(f"{order}, when it stops early, {_INTERVAL}:", head, rows)
+
 
 def report(results: Results, ours: str) -> str:
     """What was measured, in Markdown. `ours` is the order to hold against the others,
@@ -151,6 +181,8 @@ def report(results: Results, ours: str) -> str:
             )
             for measure in (READ, ATD)
         ]
+        if ours in orders:
+            parts.append(_stopping(reviews, ours))
     if others := [o for o in orders if o != ours and ours in orders]:
         parts.append(
             _table(

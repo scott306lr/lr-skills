@@ -44,6 +44,25 @@ def time_to_discovery(run: Run) -> float:
     return 100 * fmean(run["found_at"]) / run["unread"]
 
 
+def stopped(
+    run: Run, known: int, enough: Callable[[int, int], int]
+) -> tuple[float, float]:
+    """How much was read, and how much was found, by who stops early. That is after
+    `enough` papers in a row that are not included, given how many included ones were
+    found by then, with the `known` ones, and how many papers were left after the last
+    one of these."""
+    places = run["found_at"]
+    at = 0
+    for found, place in enumerate([*places, run["unread"] + 1]):
+        left = run["unread"] - at
+        stop = at + min(enough(known + found, left), left)
+        if stop < place:
+            return 100 * stop / run["unread"], 100 * found / len(places)
+        at = place
+    msg = "the last included paper lies beyond the end of the list"
+    raise ValueError(msg)
+
+
 class Measure(NamedTuple):
     name: str
     of: Callable[[Run], float]

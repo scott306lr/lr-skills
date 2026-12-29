@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
 from paper_survey.folder import IN_SURVEY, TO_TRACE, Survey
+from paper_survey.stopping import enough
 from paper_survey.world import World
 
 from evals import ROOT
@@ -33,6 +34,10 @@ if TYPE_CHECKING:
 
 # The grade of a paper by its label. The citations of an included one are followed.
 _GRADES = {True: TO_TRACE, False: IN_SURVEY - 1}
+
+
+# After how many papers in a row that do not belong it lets the rest go unread.
+STOP_RULE = enough
 
 
 def version() -> str:

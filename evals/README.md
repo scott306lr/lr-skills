@@ -2,7 +2,8 @@
 
 This screens systematic reviews again, in the order in which the program lists the
 papers, and counts how much has to be read until the papers that the experts included
-are found. It is for developers and is not part of the skill.
+are found, and what is missed by who stops when the program allows it. It is for
+developers and is not part of the skill.
 
 ## Run it
 
@@ -20,8 +21,9 @@ prints the path. Reviews run side by side, on at most 16 cores.
 
 To compare two versions, run each in its own checkout and give both files to `compare`. It
 refuses them when the papers, the labels or the simulation differ. A version with other
-commands needs its own `evals/program.py`: branch `evals-75f7108` of the gate has the one
-for `75f7108`, with the rest of this folder as it is here.
+commands needs its own `evals/program.py`, which drives it and has its `STOP_RULE`.
+Branch `evals-75f7108` of the gate has the one for `75f7108`, with the rest of this folder
+as it was at `cfe4602`. Its results still compare with those made here.
 
 `full --split test` is for final numbers. **Do not choose a design by it.** It has never
 been run, and its reviews have not been downloaded.
@@ -141,6 +143,32 @@ better and for the worse:
 | read to 95%, less than half of them linked | 28 | 91.2 [82.3, 94.1] | 32.6 [22.7, 53.0] | -46.1 [-64.6, -39.1] 27:1 |
 | read to 95%, half or more linked | 53 | 64.6 [51.7, 76.1] | 19.9 [15.1, 24.2] | -38.3 [-44.2, -27.1] 50:3 |
 
+## When to stop
+
+`set-aside` leaves the rest of the list unread after enough papers in a row that do not
+belong. What it finds and what a fixed number in a row finds, in the order of the program
+on the same runs, each review with the mean over its starts:
+
+| stop after | read | found | a tenth find less than | the worst finds |
+| --- | ---: | ---: | ---: | ---: |
+| 50 in a row | 19.6 [18.3, 22.6] | 93.8 [89.8, 96.0] | 60.0 | 10.0 |
+| 100 in a row | 35.2 [30.5, 42.2] | 100.0 [96.9, 100.0] | 81.5 | 27.5 |
+| 200 in a row | 57.7 [46.6, 74.9] | 100.0 [100.0, 100.0] | 90.9 | 45.7 |
+| the program's rule | 61.6 [57.7, 67.1] | 100.0 [100.0, 100.0] | 96.7 | 85.9 |
+
+- A fixed number in a row that is safe in one review misses much in another, as
+  [Callaghan and Müller-Hansen 2020](https://doi.org/10.1186/s13643-020-01521-4) found
+  too. After 50 in a row a tenth of the reviews have less than 60% of their papers.
+- The rule of the program is their test, for 80% of the papers instead of 95%, and at
+  least 50 in a row. Every review here has 80% or more, and 92% of them have 95%. Of the
+  455 single runs 3 have less than 80%. The price is that 61.6% of the list is read, and
+  93.6% or more in a tenth of the reviews.
+- Their test for 95% reads 95.2% of the list, so it saves nothing here. The few papers
+  that most reviews include cannot show that so little is missed.
+- 19 rules were tried on these reviews, so the one chosen may look better here than it is.
+  On all records of the 15 quick reviews it reads 57.5 [47.9, 59.1], finds
+  97.4 [97.3, 99.2], and 86.4 in the worst.
+
 ## Limits
 
 - The papers come from a keyword search and are all on the list from the start. In a
@@ -151,6 +179,8 @@ better and for the worse:
   many others cite, and enters only so many per paper and direction, unless told otherwise.
 - The data has no question of a review, so the program gets none. In a survey the question
   and the searches help it before the first grades.
+- Stopping was measured on one list. In a survey each round of tracing brings a new one,
+  and each of them may end early.
 - Mostly medicine and psychology. Computer science has 9 reviews.
 - Experts decided on full texts, by strict criteria. A survey takes a paper for being
   useful, and has grades where this has yes and no.
