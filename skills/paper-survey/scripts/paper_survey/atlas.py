@@ -110,7 +110,8 @@ STANDARD_VIEWS = [
     ),
 ]
 # The summary's headings whose numbered lists become cards.
-SUMMARY_SECTIONS: dict[Literal["open", "possibilities"], str] = {
+_Listed = Literal["open", "possibilities"]
+SUMMARY_SECTIONS: Mapping[_Listed, str] = {
     "open": r"open questions",
     "possibilities": r"possibilit",
 }
@@ -404,12 +405,10 @@ def _numbered(text: str) -> list[str]:
     return items
 
 
-def summary_lists(
-    text: str,
-) -> dict[Literal["open", "possibilities"], list[Card]]:
+def summary_lists(text: str) -> dict[_Listed, list[Card]]:
     """The numbered lists under the SUMMARY_SECTIONS headings, as cards. A heading
     without one gives nothing."""
-    out: dict[Literal["open", "possibilities"], list[Card]] = {}
+    out: dict[_Listed, list[Card]] = {}
     for part in re.split(r"^## +", text, flags=re.MULTILINE)[1:]:
         heading, _, body = part.partition("\n")
         cards = [_as_card(item) for item in _numbered(body)]
