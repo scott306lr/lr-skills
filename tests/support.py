@@ -32,6 +32,7 @@ NOT_FOUND = 404
 # What Semantic Scholar returns at most to one request for the links of many papers.
 MOST_BYTES = 10_000_000
 MOST_CITATIONS = 9999
+BULK_PAGE = 1000
 CROSSREF = "api.crossref.org/works"
 
 
@@ -75,6 +76,9 @@ class Outside:
     def __init__(self, home: Path) -> None:
         self.papers: dict[str, Record] = {}  # by any id S2 is asked for
         self.hits: dict[str, list[Record]] = {}  # by search query
+        # What holds some terms, by the query that has them.
+        self.holding: dict[str, list[Record]] = {}
+        self.totals: dict[str, int] = {}  # what S2 says of how many, when it is off
         self.titles: dict[str, Record] = {}  # S2's best match, by title asked for
         self.references: dict[str, list[Record]] = {}  # by paperId
         self.citations: dict[str, list[Record]] = {}
@@ -219,6 +223,10 @@ class Outside:
         self._check(name, name.partition("/")[0])
         if path == "/paper/search":
             return _part(self.hits.get(name, []), asked)
+        if path == "/paper/search/bulk":
+            self._check(asked["sort"])
+            page = _bulk(self.holding.get(name, []), asked["sort"])
+            return {**page, "total": self.totals.get(name, page["total"])}
         if path == "/paper/search/match":
             found = self.titles.get(name)
             return {"data": [found]} if found else _missing(path)
@@ -243,6 +251,16 @@ def _part(
     if end < len(rows):
         page["next"] = end
     return page
+
+
+def _bulk(papers: list[Record], sort: str) -> Record:
+    """The first page of a bulk search. A paper without what it is sorted by is last."""
+    field, _, way = sort.partition(":")
+    if way != "desc":
+        raise refusal(400)
+    rows = sorted(papers, key=lambda p: str(p[field] or "").zfill(10), reverse=True)
+    token = "more" if len(rows) > BULK_PAGE else None
+    return {"total": len(rows), "token": token, "data": rows[:BULK_PAGE]}
 
 
 def _missing(address: str) -> NoReturn:

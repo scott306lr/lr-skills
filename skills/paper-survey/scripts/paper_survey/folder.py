@@ -32,10 +32,11 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import TYPE_CHECKING, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, cast
 
 from paper_survey.dates import in_order, in_years, years_in
 from paper_survey.stopping import enough, enough_again
+from paper_survey.terms import Terms
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
 from paper_survey.world import next_step, save_text
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     )
     from pathlib import Path
 
-    from paper_survey.s2 import S2Author, S2Paper
+    from paper_survey.s2 import Holding, S2Author, S2Paper
     from paper_survey.world import World
 
 # A grade says how much a paper matters to the question: 5 answers it, 1 is off topic.
@@ -104,8 +105,8 @@ class Paper:
     graded_for: int  # a place in the folder's own record: ask `Survey.to_regrade`
     reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
-    # How it got here.
-    # "search:QUERY", "id:ID", "title:TITLE", "ref_of:PAPER", "cited_by:PAPER"...
+    # How it got here: "search:QUERY", "terms:TERMS", "id:ID", "title:TITLE",
+    # "ref_of:PAPER", "cited_by:PAPER"...
     found_via: str
     round: int | None  # the trace round that found it (0 = seeded)
     traced: frozenset[Direction]
@@ -399,6 +400,30 @@ class Repeat:
 
 
 @dataclass(frozen=True)
+class WideSearch:
+    """A search for every paper that holds the key terms of the survey."""
+
+    terms: Terms
+    years: str  # those that it asked for, as `Years.text`
+    date: str  # the day up to which it looked
+    total: int  # how many papers had the terms
+    is_all: bool  # whether all of them came in, and not the most cited and the newest
+    # The date that the newest go back to, or "" when none has one. Never how new they
+    # are, as some papers have a date to come.
+    back_to: str
+
+
+class Haul(NamedTuple):
+    """What a wide search brought."""
+
+    search: WideSearch
+    new: int
+    by_queries: int  # how many papers of its years the queries have found
+    again: int  # and how many of these it returned
+    taken_back: int  # papers that are out again, as only other terms had brought them
+
+
+@dataclass(frozen=True)
 class Check:
     """What the searches since the last paper worth tracing came in say of those that
     are still missing. They found no new one, or it would be the last."""
@@ -541,6 +566,16 @@ class _Partial(TypedDict):
     edges: int
 
 
+class _Wide(TypedDict):
+    """What `WideSearch` has beside the years."""
+
+    terms: list[list[str]]  # as the fields of `Terms`
+    date: str
+    total: int
+    is_all: bool
+    back_to: str
+
+
 class _Search(TypedDict):
     """A request to S2. In `searches` they are numbered from 1, for `after_search` and
     `last_search` of a node: the last one before it came in, and the last to return
@@ -553,6 +588,12 @@ class _Search(TypedDict):
     after_round: int  # how many rounds were on record
     # It looked nowhere new, and is here for the papers that it brought all the same.
     is_again: bool
+
+
+class _WideSearch(_Search):
+    """One for the key terms. Any other in `searches` is for a query."""
+
+    wide: _Wide
 
 
 class _Trace(TypedDict, total=False):
@@ -608,6 +649,7 @@ class _Meta(TypedDict, total=False):
     searches: list[_Search]
     unrecorded_searches: list[str]  # see `_Contents.unrecorded`
     must_include: dict[str, str | None]
+    looked_up: list[str]  # ids of papers that someone asked for by title
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
     auto_rules: list[_Rule]
@@ -645,6 +687,7 @@ _TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
 _LISTS: tuple[ListState, ...] = ("S2", *BESIDE_S2)  # what is a list
 # What `Paper.found_via` begins with when no search found it.
 _BY_NAME = ("id:", "title:")
+_BY_QUERY, _BY_TERMS = "search:", "terms:"  # and when a query or a wide one did
 _SET_ASIDE = 1  # the grade that a rule gives
 _BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles read
 
@@ -874,6 +917,12 @@ def _as_config(meta: _Meta) -> Config:
     )
 
 
+def _as_wide_search(wide: _Wide, years: str) -> WideSearch:
+    terms = Terms(*map(tuple, wide["terms"]))
+    date, total, is_all = wide["date"], wide["total"], wide["is_all"]
+    return WideSearch(terms, years, date, total, is_all, wide["back_to"])
+
+
 def _as_said(config: Config) -> list[list[str]]:
     """What papers are judged against, the same in whatever order the criteria are."""
     return sorted([name, text] for name, text in config.aims)
@@ -1056,20 +1105,68 @@ class _Contents:
         frames = self.meta.get("frames")
         return not frames or frames[place]["means"] == frames[-1]["means"]
 
+    def queries_made(self) -> dict[int, _Search]:
+        """The searches on record that were for a query, by their numbers."""
+        searches = enumerate(self.meta.get("searches") or [], 1)
+        return {number: s for number, s in searches if "wide" not in s}
+
+    def wide_searches(self) -> list[_WideSearch]:
+        """Those for the key terms. What the survey looked for is what the last one
+        did, as it took the place of the others."""
+        searches = self.meta.get("searches") or []
+        return [cast("_WideSearch", s) for s in searches if "wide" in s]
+
     def unrecorded(self) -> list[str]:
-        """The searches from before these were on record. They count as made for papers
+        """The queries from before these were on record. They count as made for papers
         of any year, and at the start."""
         kept = self.meta.get("unrecorded_searches")
         if kept is not None:
             return kept
-        searches = self.meta.get("searches") or []
-        made = {s["query"] for s in searches if not s["is_again"]}
+        made = {s["query"] for s in self.queries_made().values() if not s["is_again"]}
         return [q for q in self.meta.get("seed_queries") or [] if q not in made]
 
     def still_proves(self, search: _Search) -> bool:
         """Whether this search looked for what the survey is about now."""
         years = self.meta.get("years") or ""
         return (search.get("years") or "") == years and self.holds(search["made_for"])
+
+    def found_by_queries(self) -> set[str]:
+        """The papers that a query returned. One that nothing on record says this of
+        came in by a trace, and a query and then a wide search found it again."""
+        queries = self.queries_made()
+        return {
+            pid
+            for pid, r in self.papers.items()
+            if (r.get("discovered_via") or "").startswith(_BY_QUERY)
+            or r.get("last_search") in queries
+        }
+
+    def give_way(self, via: str, nodes: Iterable[str], found: Collection[str]) -> int:
+        """Let the wide search of `via`, which returned these nodes, take the place of
+        those before. What they share is its own from now on, so that it stays when the
+        same search leaves it out later. What only they brought goes, but for papers
+        `found` some other way, that someone judged, sorted, named or looked up, or that
+        have a citation. Returns how many went."""
+        for node in nodes:
+            r = self.papers[node]
+            if (r.get("discovered_via") or "").startswith(_BY_TERMS):
+                r["discovered_via"] = via
+        owner, named = self.owner(), self.meta.get("must_include") or {}
+        asked_for = [*named.values(), *(self.meta.get("looked_up") or [])]
+        kept = {*found, *(owner.get(pid) for pid in asked_for if pid)}
+        kept |= {pid for citation in self.citations for pid in citation}
+        gone = [
+            pid
+            for pid, r in self.papers.items()
+            if (r.get("discovered_via") or "").startswith(_BY_TERMS)
+            and r.get("discovered_via") != via
+            and not any(r.get(told) for told in _UNTRIAGED)
+            and pid not in kept
+        ]
+        for pid in gone:
+            del self.papers[pid]
+        self._known = None
+        return len(gone)
 
     def change_frame(
         self, was: Config, now: Config, date: str, *, reworded: bool
@@ -1542,6 +1639,8 @@ class Survey:
             return [*like, *asked], unlike
         named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
         like += map(_text, named.values())
+        if wide := self.wide_search:
+            asked += [*wide.terms.thing, *wide.terms.second]
         return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- triage
@@ -1680,7 +1779,7 @@ class Survey:
     # -- seeding
     @property
     def queries(self) -> Collection[str]:
-        """The searches that were made."""
+        """The queries that were made."""
         return self._contents.meta.get("seed_queries") or []
 
     def add_search(
@@ -1699,7 +1798,7 @@ class Survey:
             looked_at = max(
                 (
                     s["limit"]
-                    for s in searches
+                    for s in c.queries_made().values()
                     if _words_of(s["query"]) == words
                     and (s.get("years") or "") == asked_for
                     and c.holds(s["made_for"])
@@ -1720,7 +1819,7 @@ class Survey:
                 "is_again": is_again,
             }
             searches.append(made)
-            nodes, new = c.enter(found, self._origin("seed", f"search:{query}", 0))
+            nodes, new = c.enter(found, self._origin("seed", f"{_BY_QUERY}{query}", 0))
             if not is_known:
                 queries.append(query)
             for node in nodes[looked_at:]:
@@ -1728,6 +1827,63 @@ class Survey:
             if is_again and not new:
                 _ = searches.pop()
         return new
+
+    def add_wide_search(self, terms: Terms, found: Holding, years: Years) -> Haul:
+        """Enter the papers that hold the key terms, for these years. The terms take the
+        place of those before, which may have been too wide: a paper that only those
+        brought, and that nobody judged, is taken out again. Terms that find nothing
+        take no place, as they may be a slip: nothing goes out, and a search before that
+        found any stays the one on record.
+
+        For the end of the search (`last_check`) only the first that found any counts. A
+        later one, in whatever terms for the topic, returns by design what that one
+        brought, and that it finds this again says nothing of what is missing."""
+        papers = [*found.most_cited, *found.newest]
+        dates = [date for p in found.newest if (date := p.get("publicationDate"))]
+        wide: _Wide = {
+            "terms": [[*terms.thing], [*terms.second]],
+            "date": found.date,
+            "total": found.total,
+            "is_all": found.is_all,
+            "back_to": min(dates, default=""),
+        }
+        with self._change() as c:
+            searches = c.meta.setdefault("searches", [])
+            earlier = c.wide_searches()
+            last = next((s for s in earlier[-1:] if c.still_proves(s)), None)
+            is_again = not papers or any(s["wide"]["total"] for s in earlier)
+            by_queries = c.found_by_queries()
+            made: _WideSearch = {
+                "query": terms.text,
+                "limit": len(papers),
+                "years": years.text,
+                "made_for": c.frame,
+                "after_round": len(c.meta.get("traces") or []),
+                "is_again": is_again,
+                "wide": wide,
+            }
+            searches.append(made)
+            via = f"{_BY_TERMS}{terms.text}"
+            nodes, new = c.enter(papers, self._origin("seed", via, 0))
+            taken_back = c.give_way(via, nodes, by_queries) if papers else 0
+            if not is_again:
+                for node in nodes:
+                    c.papers[node]["last_search"] = len(searches)
+            is_slip = not papers and last and last["wide"]["total"]
+            is_told = not new and last and last["wide"] == wide
+            if is_slip or is_told:
+                _ = searches.pop()
+            # The others could not be among what S2 was asked for.
+            by_queries = {q for q in by_queries if years.take(_dates(c.papers[q]))}
+        again = by_queries.intersection(nodes)
+        search = _as_wide_search(wide, years.text)
+        return Haul(search, new, len(by_queries), len(again), taken_back)
+
+    @property
+    def wide_search(self) -> WideSearch | None:
+        """The last one, which counts alone, as it took the place of the others."""
+        made = self._contents.wide_searches()
+        return _as_wide_search(made[-1]["wide"], made[-1]["years"]) if made else None
 
     def add_named(self, records: Mapping[str, S2Paper | None]) -> int:
         """Enter papers the user named as must-includes, by what the user called them;
@@ -1749,6 +1905,14 @@ class Survey:
         with self._change() as c:
             _, new = c.enter([found], self._origin("seed", f"title:{title}", 0))
         return new
+
+    def note_looked_up(self, paper: Paper) -> None:
+        """Put on record that someone asked for this paper by its title, whatever
+        brought it first. So it stays when other terms take the place of those that
+        brought it."""
+        if paper.id not in (self._contents.meta.get("looked_up") or []):
+            with self._change() as c:
+                c.meta.setdefault("looked_up", []).append(paper.id)
 
     @property
     def undated(self) -> list[str]:
@@ -1947,14 +2111,14 @@ class Survey:
 
     @property
     def to_repeat(self) -> Repeat:
-        """The searches for what the survey is about that were made for other years and
+        """The queries for what the survey is about that were made for other years and
         not for the present ones."""
         c, years = self._contents, self.config.years.text
         made = [
             *((q, 0, "", 0) for q in c.unrecorded()),
             *(
                 (s["query"], s["limit"], s.get("years") or "", s["made_for"])
-                for s in c.meta.get("searches") or []
+                for s in c.queries_made().values()
             ),
         ]
         done = [_words_of(query) for query, _, asked, _ in made if asked == years]

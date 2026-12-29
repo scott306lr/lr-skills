@@ -10,7 +10,7 @@ Key resolution order:
 Responses are cached under <cache_dir>/<sha1>.json keyed by method+url+body,
 so re-runs never refetch. When one request asks for many papers, what it says of
 each is kept as the answer to the request for that paper alone. Delete the cache
-dir to force a refresh.
+dir to force a refresh. Only `S2.holding` asks again on another day.
 
 A key that cannot be right is never sent: the first answer that is not in the
 cache fails with what is wrong with it. No message ever holds the key.
@@ -54,6 +54,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from paper_survey.terms import Terms
+
 ADDRESS = "api.semanticscholar.org/graph/v1"
 
 # Fields we pull for every paper node. Kept in one place so the survey folder
@@ -94,6 +96,8 @@ _GROWTH = 10
 _NOT_TOO_MUCH = 100
 # The ids of papers that one request may have.
 _MOST_IDS = 500
+# The most cited, and the newest, that `S2.holding` gives: what comes in one answer.
+OF_A_KIND = 1000
 # The links of one paper come in pages of at most so many.
 _PAGE = 1000
 
@@ -136,6 +140,23 @@ class S2Profile(TypedDict):
 class _SearchPage(TypedDict, total=False):
     data: list[S2Paper]
     next: int
+
+
+class _BulkPage(TypedDict, total=False):
+    total: int
+    token: str | None  # asks for the next page, None when there is none
+    data: list[S2Paper]
+
+
+@dataclass(frozen=True)
+class Holding:
+    """The papers that hold some terms, or the best known and the newest of them."""
+
+    date: str  # the day on which S2 was asked
+    total: int  # as S2 has it, and the lists may not agree with it
+    is_all: bool  # whether `most_cited` are all of them, and there are no `newest`
+    most_cited: list[S2Paper]
+    newest: list[S2Paper]  # the latest date first, and last those without one
 
 
 class _LinkPage(TypedDict, total=False):
@@ -254,6 +275,8 @@ class _Request:
     path: str
     params: Mapping[str, str | int]
     body: object = None  # to POST; without one it is a GET
+    # The day for which its answer counts, "" when it does not change with the days.
+    day: str = ""
 
     @property
     def address(self) -> str:
@@ -265,7 +288,7 @@ class _Request:
         were asked for, so that the answers from before they were still count."""
         sent = json.dumps(self.body, sort_keys=True) if self.body else ""
         address = self.address.replace("publicationDate%2C", "")
-        request = f"{'POST' if self.body else 'GET'} https://{address} {sent}"
+        request = f"{'POST' if self.body else 'GET'} https://{address} {sent}{self.day}"
         name = hashlib.sha1(request.encode(), usedforsecurity=False).hexdigest()
         return f"{name}.json"
 
@@ -274,6 +297,15 @@ def _paper_request(ref: str) -> _Request:
     """What asks for one paper by itself."""
     path = f"/paper/{urllib.parse.quote(ref, safe=':/')}"
     return _Request(path, {"fields": PAPER_FIELDS})
+
+
+def _phrases(terms: Terms) -> str:
+    """These terms in the query language of S2, each as a phrase."""
+    return " + ".join(
+        '("' + '" | "'.join(thing) + '")'
+        for thing in (terms.thing, terms.second)
+        if thing
+    )
 
 
 # -- the links of many papers in one request --------------------------------
@@ -364,6 +396,7 @@ class S2:
         self, world: World, cache_dir: Path | None = None, tries: int = MAX_TRIES
     ) -> None:
         """Without a `cache_dir` nothing is kept. `tries` is as in `Service`."""
+        self._world: World = world
         self._tries: int = tries
         self._service: Service = Service(world, "s2", TURN_SECONDS, tries)
         self._cache_dir: Path | None = cache_dir
@@ -452,6 +485,30 @@ class S2:
             if not page.get("next") or not data:
                 break
         return out
+
+    def holding(self, terms: Terms, year: str | None = None) -> Holding:
+        """The papers that have these terms in the title or the abstract, up to 1000
+        that are cited most and the 1000 newest, in at most two requests. `year` is as
+        in `search`. What S2 answered on another day does not count, as it may have
+        newer papers since."""
+        day = self._world.today()
+
+        def page(sort: str) -> _BulkPage:
+            params: dict[str, str | int] = {
+                "query": _phrases(terms),
+                "sort": f"{sort}:desc",
+                "fields": LINKED_FIELDS,  # this endpoint has no tldr either
+            }
+            if year:
+                params["year"] = year
+            request = _Request("/paper/search/bulk", params, day=day)
+            return cast("_BulkPage", self._answer(request))
+
+        first = page("citationCount")
+        most_cited = first.get("data") or []
+        is_all = not first.get("token")
+        newest = [] if is_all else page("publicationDate").get("data") or []
+        return Holding(day, first.get("total") or 0, is_all, most_cited, newest)
 
     def lookup(self, idents: Sequence[str]) -> list[S2Paper | None]:
         """The record for each arXiv id, DOI or S2 id (see paper_ref), None where S2

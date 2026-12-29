@@ -1,4 +1,5 @@
-"""Bring papers into the survey: by searches, by the ids of must-includes, by titles.
+"""Bring papers into the survey: by queries, by a wide search for the key terms, by the
+ids of must-includes, by titles.
 And bring the dates into one that an older version made.
 
 Each paper and each query is saved as soon as S2 has answered it, and the answers are
@@ -8,10 +9,11 @@ nothing and adds nothing.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from paper_survey.s2 import FEW_TRIES, S2, S2Error
-from paper_survey.status import say_search
+from paper_survey.status import came_in, say_search
 from paper_survey.titles import normal_title
 from paper_survey.world import say, warn
 
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from paper_survey.folder import Paper, Survey
+    from paper_survey.terms import Terms
     from paper_survey.world import World
 
 
@@ -35,6 +38,8 @@ def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
             is_new = survey.add_titled(title, match) > 0
             held = survey.find(match["paperId"])
         added += is_new
+        if held:
+            survey.note_looked_up(held)
         if not held:
             stands = "S2 has none of this title"
         elif is_new:
@@ -77,6 +82,46 @@ def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
     return new
 
 
+def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
+    """One search for all that holds the key terms. Returns the number of new papers."""
+    years = survey.config.years
+    told = f" (years {years.text})" if years.text else ""
+    warn(f"searching for every paper with {terms.text}{told}")
+    found = client.holding(terms, year=years.text or None)
+    haul = survey.add_wide_search(terms, found, years)
+    if found.total:
+        held = f"{found.total} paper(s) have them on {found.date}"
+        say(f"key terms: {held}, {came_in(haul.search)}")
+    else:
+        say(
+            f"key terms: no paper has {terms.text}{told}. Each is looked for as a",
+            "phrase. If some should have them, search again with shorter or more",
+            "common ones, and with a comma and a space between two.",
+        )
+    if not found.is_all:
+        papers = {p["paperId"]: p for p in (*found.most_cited, *found.newest)}
+        texts = [
+            f"{p.get('title') or ''} {p.get('abstract') or ''}".lower()
+            for p in papers.values()
+        ]
+        counts = ", ".join(f'"{name}" {n}' for name, n in terms.in_texts(texts))
+        say(f"  how many of these show each name: {counts}")
+    if haul.taken_back:
+        say(f"  {haul.taken_back} papers that only other terms had brought are out")
+    if haul.by_queries and found.total:
+        say(
+            f"  {haul.again} of the {haul.by_queries} papers that the queries found",
+            "are among these",
+        )
+        if not found.is_all:
+            say(
+                "  if that is next to none, the terms are too wide: leave out the name",
+                "that most have and that means other things too, and search again,",
+                "which takes these back out",
+            )
+    return haul.new
+
+
 def complete_dates(survey: Survey, world: World) -> None:
     """Ask S2 for the dates of the papers that an older version entered, which knew only
     their years. For the commands that ask S2 for something anyway: they do not fail
@@ -99,19 +144,27 @@ def seed(
     titles: Sequence[str],
     queries: Sequence[str],
     limit: int,
+    terms: Terms | None,
 ) -> int:
-    """Enter papers. A query S2 refuses is reported and does not keep the others from
-    being asked for; when S2 stops answering, its S2Error goes to the caller."""
+    """Enter papers. The wide search comes after the queries, as what these found shows
+    whether its terms fit. A search S2 refuses is reported and does not keep the others
+    from being asked for; when S2 stops answering, its S2Error goes to the caller."""
     new = _add_must_includes(client, survey, ids)
     new += _add_titles(client, survey, titles)
     refused: list[str] = []
-    for query in queries:
+    searches = [
+        (repr(query), partial(_run_query, client, survey, query, limit))
+        for query in queries
+    ]
+    if terms:
+        searches.append((terms.text, partial(_run_wide_search, client, survey, terms)))
+    for sought, search in searches:
         try:
-            new += _run_query(client, survey, query, limit)
+            new += search()
         except S2Error as e:
             if e.code is None:
                 raise
-            refused.append(f"search {query!r}: {e}")
+            refused.append(f"search {sought}: {e}")
     say(f"seeded: +{new} new papers, {len(survey.papers)} found so far")
     absent = [i for i in ids if i in survey.must_include and not survey.must_include[i]]
     if absent:

@@ -54,7 +54,7 @@ def test_init_says_what_the_survey_holds_and_how_to_go_on(folder: Folder) -> Non
   facet guarantee: lossless, lossy
   thread A: Alpha (first)
   thread B: Beta
-next: survey.py seed {folder.dir} --query ...  # finds papers
+next: survey.py seed {folder.dir} --query ... --terms ...  # finds papers
 """
     )
     folder.enter(KEEP)

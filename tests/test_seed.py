@@ -197,7 +197,7 @@ def test_a_search_can_be_narrowed_to_years(folder: Folder, outside: Outside) -> 
 
 def test_a_query_or_an_id_is_needed(folder: Folder) -> None:
     done = folder.run("seed", code=2)
-    assert "give at least one --query, --id or --title" in done.err
+    assert "give at least one --query, --terms, --id or --title" in done.err
 
 
 # -- S2 stops answering part-way: what is done is kept, and the same again goes on ---

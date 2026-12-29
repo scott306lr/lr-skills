@@ -19,7 +19,9 @@ from paper_survey.folder import (
     Step,
     Stretch,
     Survey,
+    WideSearch,
 )
+from paper_survey.s2 import OF_A_KIND
 from paper_survey.stopping import FOUND_PER_MISSED
 from paper_survey.world import next_step, say
 
@@ -89,6 +91,17 @@ def rests_on(stretch: Stretch) -> str:
         f"after {stretch.read} in a row, from the top of the list, that held nothing "
         "for the survey; so very likely fewer than 1 in "
         f"{FOUND_PER_MISSED + 1} of the papers that belong are among them"
+    )
+
+
+def came_in(wide: WideSearch) -> str:
+    """Which of the papers with the key terms a wide search brought in."""
+    if wide.is_all:
+        return "and all came in"
+    back_to = wide.back_to[: len("2024-05")] or "nobody knows when"
+    return (
+        f"of which the {OF_A_KIND} most cited came in, and the {OF_A_KIND} newest, "
+        f"which go back to {back_to}"
     )
 
 

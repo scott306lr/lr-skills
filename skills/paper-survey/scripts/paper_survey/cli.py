@@ -42,6 +42,7 @@ from paper_survey.folder import (
     Thread,
     Years,
 )
+from paper_survey.terms import Terms, names
 from paper_survey.world import World, next_step, say, warn
 
 if TYPE_CHECKING:
@@ -68,6 +69,8 @@ class _Args(Protocol):
     queries: list[str]
     ids: list[str]
     titles: list[str]
+    terms: list[tuple[str, ...]]
+    second: list[tuple[str, ...]]
     limit: int
     direction: Literal["backward", "forward", "both"]
     max_cite: int
@@ -94,6 +97,13 @@ class _Args(Protocol):
 
 def _words(text: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _names(text: str) -> tuple[str, ...]:
+    try:
+        return names(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def _count(text: str) -> int:
@@ -197,7 +207,8 @@ def _init(args: _Args, world: World) -> int:
         sub = f" ({thread.sub})" if thread.sub else ""
         say(f"  thread {tid}: {thread.name}{sub}")
     if not survey.papers:
-        say(next_step("finds papers", "seed", args.dir, "--query", "..."))
+        both = "--query", "...", "--terms", "..."
+        say(next_step("finds papers", "seed", args.dir, *both))
     elif survey.to_regrade or args.years is not None:
         status.say_search(survey)
     return 0
@@ -205,11 +216,17 @@ def _init(args: _Args, world: World) -> int:
 
 # -- the other commands --------------------------------------------------------------
 def _seed(args: _Args, world: World) -> int:
-    if not args.queries and not args.ids and not args.titles:
-        args.usage.error("give at least one --query, --id or --title")
+    if not (args.queries or args.ids or args.titles or args.terms or args.second):
+        args.usage.error("give at least one --query, --terms, --id or --title")
+    if len(args.terms) > 1 or len(args.second) > len(args.terms):
+        wanted = "one --terms, with all the names of one thing and commas between them"
+        args.usage.error(f"give {wanted}, and at most one --and, for a second thing")
+    terms = Terms(*args.terms, *args.second) if args.terms else None
     survey = _open(args, world)
     client = s2.S2(world, survey.files.cache)
-    done = seed.seed(survey, client, args.ids, args.titles, args.queries, args.limit)
+    done = seed.seed(
+        survey, client, args.ids, args.titles, args.queries, args.limit, terms
+    )
     seed.complete_dates(survey, world)
     return done
 
@@ -383,10 +400,13 @@ def parser() -> argparse.ArgumentParser:
 
     p = add(
         "seed",
-        "DIR (--query WORDS | --id ID | --title TITLE) ... [flags]",
+        "DIR (--query WORDS | --terms NAMES | --id ID | --title TITLE) ... [flags]",
         _seed,
         "bring in papers by searches, by id or by title",
-        "What S2 answers is kept, so the same command goes on after a stop.",
+        (
+            "What S2 answers is kept, so the same command goes on after a stop. Only "
+            "--terms asks again on another day, and then brings what is new since."
+        ),
     )
     _ = p.add_argument(
         "--query",
@@ -398,6 +418,28 @@ def parser() -> argparse.ArgumentParser:
             "a search of titles and abstracts; 2 to 4 words return papers up to the "
             "limit, and a long phrase next to none (repeatable)"
         ),
+    )
+    _ = p.add_argument(
+        "--terms",
+        action="append",
+        type=_names,
+        default=[],
+        metavar="NAME, NAME",
+        help=(
+            "one wide search: of all papers that have one of these names of a thing in "
+            "the title or abstract, the 1000 most cited and the 1000 newest; it goes "
+            "by the stems of words, so 'drafter' brings every draft; other names than "
+            "the last time take back what only those brought and nobody judged"
+        ),
+    )
+    _ = p.add_argument(
+        "--and",
+        dest="second",
+        action="append",
+        type=_names,
+        default=[],
+        metavar="NAME, NAME",
+        help="with --terms: only those that also have one of these, of a second thing",
     )
     _ = p.add_argument(
         "--id",
@@ -423,7 +465,7 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     _ = p.add_argument(
-        "--limit", type=_count, default=40, metavar="N", help="papers per search (40)"
+        "--limit", type=_count, default=40, metavar="N", help="papers per query (40)"
     )
 
     p = add(
