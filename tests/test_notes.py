@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -25,6 +26,16 @@ def rewrite(note: Path, *changes: tuple[str, str]) -> None:
     _ = note.write_text(text, encoding="utf-8")
 
 
+def fill(note: Path, *but: str) -> None:
+    """Answer every question of a note, but for these and those of Pass 3."""
+    lines = note.read_text(encoding="utf-8").split("\n")
+    for i, line in enumerate(lines):
+        asked = re.match(r"- \*\*(.+?)\*\*", line)
+        if asked and asked.group(1) not in but:
+            lines[i] = f"{line.rstrip()} Said."
+    _ = note.write_text("\n".join(lines), encoding="utf-8")
+
+
 @pytest.fixture
 def noted(folder: Folder) -> Folder:
     """Two keeps with an empty note each."""
@@ -38,7 +49,7 @@ def read(noted: Folder) -> Folder:
     """The same, and the first note is filled in but for its main result."""
     note = noted.note("k1")
     _ = noted.edit(note.stem, "pass=2", "thread=A", "guarantee=lossy")
-    rewrite(note, ("- **Setting** (models): \n", "- **Setting** (models): Qwen3-30B\n"))
+    fill(note, "Main result")
     return noted
 
 
@@ -49,6 +60,25 @@ def test_a_note_asks_what_the_survey_asks(noted: Folder) -> None:
     assert "guarantee:   # one of: lossless | lossy\n" in text
     assert "\nthread: \n" in text
     assert "https://arxiv.org/abs/2402.00002" in text
+
+
+def test_a_note_asks_for_the_code_once(folder: Folder) -> None:
+    folder.enter(EXPERTS, ROUTING, decision="keep")
+    _ = folder.run("init", "--field", "Code generation result:score")
+    _ = folder.run("note", "k1")
+    note = folder.note("k1")
+    hint = "(what `repos` says of each repository, or none)"
+    assert f"\n- **Code** {hint}: \n" in note.read_text(encoding="utf-8")
+    # The answer to a field whose name begins alike is none to this one.
+    fill(note, "Code")
+    _ = folder.edit(note.stem, "pass=2", "thread=A", "guarantee=lossy")
+    out = folder.run("check-notes", note.stem, code=1).out
+    assert "no answer to 'Code'\n" in out
+    _ = folder.run("init", "--field", "code:links")
+    _ = folder.run("note", "k2")
+    text = folder.note("k2").read_text(encoding="utf-8")
+    assert "\n- **code** (links): \n" in text
+    assert "**Code**" not in text
 
 
 def test_a_note_starts_with_what_the_survey_knows(folder: Folder) -> None:
@@ -80,7 +110,7 @@ s2id: k1
 citations: 10
 thread: A
 short:   # 1-3 word label for the atlas; blank = derived from the title
-counter: false   # true for counter-evidence (a negative result, a critique)
+counter: false   # true if its main result speaks against what the others claim
 guarantee:   # one of: lossless | lossy
 ---
 # On "Fast" Experts
@@ -107,9 +137,9 @@ def test_a_note_can_be_made_of_a_paper_of_which_little_is_known(
     asked = """## Survey fields
 - **Setting** (models, hardware, batch size / scale): \n\
 - **Mechanism** (one line): \n\
-- **Main result** (numbers from the body or tables, with baseline): \n\
+- **Main result** (numbers with their baseline, and where the paper has them): \n\
 - **Benchmarks** (exactly which datasets / metrics): \n\
-- **Code** (repo URL, or none): \n\
+- **Code** (what `repos` says of each repository, or none): \n\
 - **Relevance** (one line, to the survey question): \n"""
     assert asked in text
 
@@ -256,39 +286,156 @@ def test_notes_can_be_asked_for_by_the_start_of_an_id_all_or_none(
 
 
 # -- check ---------------------------------------------------------------------------
-def test_check_wants_every_field_of_a_deep_read_answered(read: Folder) -> None:
-    done = read.run("check-notes", code=1)
-    assert "'Main result' is empty" in done.out
-    assert "'Setting' is empty" not in done.out
-    assert "1 problem(s), so nothing recorded" in done.out
-    assert read.papers()["k1"]["pass"] == 1
-    rewrite(read.note("k1"), ("- **Main result**: \n", "- **Main result**: 2x\n"))
-    _ = read.run("check-notes")
+QUESTIONS = """'Category', 'Context', 'Correctness', 'Contribution', 'Clarity', \
+'Decision rationale', 'Summary', 'Figures/tables', 'References', 'Problem', 'Claim', \
+'Evidence', 'Limitations', 'Verdict', 'Setting', 'Main result', 'Code'"""
+
+
+def test_check_wants_every_question_of_a_read_note_answered(noted: Folder) -> None:
+    note = noted.note("k1")
+    _ = noted.edit(note.stem, "pass=2", "thread=A", "guarantee=lossy")
+    out = noted.run("check-notes", code=1).out
+    assert out.startswith(f"{note.stem}: no answer to {QUESTIONS}\n")
+    assert "1 problem(s), so nothing recorded" in out
+    assert noted.papers()["k1"]["pass"] == 1
+    fill(note, "Clarity", "Verdict", "Main result")
+    out = noted.run("check-notes", code=1).out
+    assert "no answer to 'Clarity', 'Verdict', 'Main result'\n" in out
+
+
+OLD_NOTE = """---
+type: paper note
+title: "Keep paper about speculative experts"
+pass: 2
+s2id: k1
+thread: A
+guarantee: lossy
+---
+## Pass 1 — the 5 C's
+- **Category** — new-system / measurement / analysis / survey / tool / theory: Said.
+- **Context** — what it builds on / competes with: Said.
+- **Correctness** — do the core assumptions pass a smell test?
+- **Contribution** — 1-3 things claimed new: Said.
+- **Clarity** — well written?
+
+**Decision rationale** — relevance (near my work?) x significance (worth my hours?):
+
+## Pass 2 — content read (~1 hr) — then set `pass: 2`
+> Skip proofs; study figures & tables.
+- Summary (with evidence):
+- Figures/tables worth citing:
+- References to chase:
+
+## Interrogation — the critical lens
+- **Problem** — what problem, why it matters: Said.
+- **Claim** — what exactly is asserted new (state precisely): Said.
+- **Evidence** — experiments / benchmarks / ablations, under what setup: Said.
+- **Limitations** — what must hold, strongest objection: Said.
+
+> Does the evidence support the claim, at the scope the claim is stated?
+
+**Partly.**
+
+## Survey fields
+- **Setting** (models): Said.
+- **Main result**: Said.
+"""
+
+
+def test_check_asks_an_old_note_only_what_it_asked(folder: Folder) -> None:
+    folder.enter(EXPERTS, decision="keep")
+    note = folder.dir / "notes" / "@lovelace2025keep.md"
+    _ = note.write_text(OLD_NOTE, encoding="utf-8")
+    blank = "no answer to 'Correctness', 'Clarity', 'Decision rationale'\n"
+    assert f"{note.stem}: {blank}" in folder.run("check-notes", code=1).out
+    # When nobody has begun to read it, it is only named.
+    untouched = OLD_NOTE.replace(" Said.", "").replace("**Partly.**\n", "")
+    unread = untouched.replace("pass: 2", "pass: 1", 1)
+    _ = note.write_text(unread, encoding="utf-8")
+    assert f"\n  {note.stem}\n" in folder.run("check-notes", code=1).out
+    _ = note.write_text(OLD_NOTE.replace("?\n", "? Yes.\n"), encoding="utf-8")
+    rewrite(note, ("(worth my hours?):", "(worth my hours?): High."))
+    assert "1 of 1 note(s) are complete" in folder.run("check-notes").out
+
+
+def test_check_fails_when_there_is_no_note(folder: Folder) -> None:
+    done = folder.run("check-notes", code=1)
+    assert done.out == ""
+    assert "there is no note yet, so nothing was read in depth" in done.err
+    assert commands_in(done.err) == [["show", str(folder.dir), "core"]]
 
 
 def complete(folder: Folder) -> None:
-    """Answer the last field of the first note."""
-    rewrite(folder.note("k1"), ("- **Main result**: \n", "- **Main result**: 2x\n"))
+    """Answer the last question of the first note."""
+    fill(folder.note("k1"), "nothing else")
 
 
-def test_check_records_what_was_read(read: Folder) -> None:
+def test_check_fails_while_a_note_is_unread_and_records_the_others(
+    read: Folder,
+) -> None:
     complete(read)
-    out = read.run("check-notes").out
-    assert "1 paper(s) updated from their notes" in out
-    assert f"not read in depth yet: {read.note('k2').stem}\n" in out
-    assert commands_in(out) == [["status", str(read.dir), "--provenance"]]
+    _ = read.judge("k2 - - B")
+    out = read.run("check-notes", code=1).out
+    assert "1 of 2 note(s) are complete; 1 paper(s) updated from their notes" in out
+    unread = read.note("k2")
+    assert f"not to be read:\n  {unread.stem}\n" in out
+    assert commands_in(out) == [["brief", str(read.dir), "B"]]
     papers = read.papers()
     assert [(papers[p]["pass"], papers[p]["thread"]) for p in ("k1", "k2")] == [
         (2, "A"),
-        (1, None),
+        (1, "B"),
     ]
+    # Of a note that a reader left half-way it says what is missing.
+    fill(unread, "Setting")
+    assert f"  {unread.stem}: no answer to 'Setting'\n" in (
+        read.run("check-notes", code=1).out
+    )
+    unread.unlink()
+    out = read.run("check-notes").out
+    assert "1 of 1 note(s) are complete" in out
+    assert commands_in(out) == [["status", str(read.dir), "--provenance"]]
+
+
+def test_a_paper_read_from_its_abstract_is_done_and_named(read: Folder) -> None:
+    complete(read)
+    note = read.note("k2")
+    fill(note)
+    out = read.run("check-notes", code=1).out
+    assert f"{note.stem}: thread=(blank) not in ['A', 'B']" in out
+    assert f"{note.stem}: guarantee=(blank) not in" in out
+    _ = read.edit(note.stem, "thread=B", "guarantee=lossless")
+    out = read.run("check-notes").out
+    assert f"from the abstract only by their pass: {note.stem}\n" in out
+    assert "2 of 2 note(s) are complete" in out
+    assert read.papers()["k2"]["pass"] == 1
+    assert "thread B has no note left" in read.run("brief", "B", code=1).err
+
+
+def test_a_reader_checks_their_own_notes_only(read: Folder) -> None:
+    mine, other = read.note("k1").stem, read.note("k2")
+    rewrite(other, ("thread: ", "thread: Z"))
+    done = read.run("check-notes", mine, code=1)
+    assert done.out.startswith(f"{mine}: no answer to 'Main result'\n1 problem(s)")
+    complete(read)
+    for key in (mine, mine.removeprefix("@"), f"{mine}.md"):
+        out = read.run("check-notes", key).out
+        assert out.startswith("1 of 1 note(s) are complete;")
+        assert commands_in(out) == []
+    assert read.papers()["k1"]["pass"] == 2
+    rewrite(other, ("thread: Z", "thread: B"))
+    done = read.run("check-notes", mine, other.stem, code=1)
+    assert f"  {other.stem}\n" in done.out
+    assert commands_in(done.out) == []
+    done = read.run("check-notes", mine, "nosuchkey", code=1)
+    assert "no note @nosuchkey.md" in done.err
 
 
 def test_a_note_that_takes_its_pass_back_does_so_in_the_survey(read: Folder) -> None:
     complete(read)
-    _ = read.run("check-notes")
-    _ = read.edit(read.note("k1").stem, "pass=1")
-    _ = read.run("check-notes")
+    mine = read.note("k1").stem
+    _ = read.run("check-notes", mine)
+    _ = read.edit(mine, "pass=1")
+    _ = read.run("check-notes", mine)
     assert read.papers()["k1"]["pass"] == 1
 
 
@@ -303,30 +450,28 @@ def test_check_finds_answers_in_the_ways_readers_write_them(read: Folder) -> Non
         ("guarantee: lossy", "guarantee: 'lossy'  # by its own proof"),
         ("- **Main result**: \n", "- **Main result (speed)?**\n  1.3x, and\n  2x\n"),
     )
-    done = read.run("check-notes")
-    assert "ok: 1 note(s) at pass >= 2 are complete; 1 paper(s) updated" in done.out
+    done = read.run("check-notes", read.note("k1").stem)
+    assert "1 of 1 note(s) are complete; 1 paper(s) updated" in done.out
 
 
 def test_check_finds_answers_wherever_they_were_written(read: Folder) -> None:
     rewrite(
         read.note("k1"),
         ("- **Main result**: \n", "- **MAIN RESULT**: 2x\n"),
-        ("- **Setting** (models): Qwen3-30B\n", ""),
+        ("- **Setting** (models): Said.\n", ""),
         (
             "## Interrogation — the critical lens\n",
             "## Interrogation — the critical lens\n- **Setting**: Qwen3-30B\n",
         ),
     )
-    _ = read.run("check-notes")
+    _ = read.run("check-notes", read.note("k1").stem)
 
 
 def test_check_takes_no_hint_for_an_answer(noted: Folder) -> None:
     note = noted.note("k1")
     _ = noted.edit(note.stem, "pass=2", "thread=A", "guarantee=lossy")
     rewrite(note, ("- **Setting** (models): \n", "- **Setting** (models):\n"))
-    out = noted.run("check-notes", code=1).out
-    assert "'Setting' is empty" in out
-    assert "'Main result' is empty" in out
+    assert "'Setting', 'Main result', " in noted.run("check-notes", code=1).out
 
 
 @pytest.mark.parametrize(
@@ -345,17 +490,19 @@ def test_check_takes_no_hint_for_an_answer_whatever_it_says(
     _ = folder.run("init", "--field", f"Setting:{hint}")
     folder.enter(EXPERTS, decision="keep")
     _ = folder.run("note")
-    _ = folder.edit(folder.note("k1").stem, "pass=2", "thread=A")
-    assert "'Setting' is empty" in folder.run("check-notes", code=1).out
+    note = folder.note("k1")
+    _ = folder.edit(note.stem, "pass=2", "thread=A")
+    fill(note, "Setting")
+    assert "no answer to 'Setting'\n" in folder.run("check-notes", code=1).out
 
 
 def test_check_knows_the_hint_a_field_had_before(noted: Folder) -> None:
     note = noted.note("k1")
     _ = noted.edit(note.stem, "pass=2")
     rewrite(note, ("**Setting** (models): ", "**Setting** (models (GPU: type)): "))
-    assert "'Setting' is empty" in noted.run("check-notes", code=1).out
+    assert "'Setting'" in noted.run("check-notes", code=1).out
     rewrite(note, ("(GPU: type)): ", "(GPU: type)): 7B"))
-    assert "'Setting' is empty" not in noted.run("check-notes", code=1).out
+    assert "'Setting'" not in noted.run("check-notes", code=1).out
 
 
 def test_check_wants_a_pass_and_a_thread_that_are_one_of_every_note(
@@ -405,7 +552,7 @@ def test_check_moves_a_paper_to_the_thread_of_its_note_and_no_more(
     folder.enter(EXPERTS, decision="keep", thread="B")
     _ = folder.run("note")
     _ = folder.edit(folder.note("k1").stem, "thread=A", "decision=discard")
-    _ = folder.run("check-notes")
+    _ = folder.run("check-notes", code=1)  # as it is unread
     paper = folder.papers()["k1"]
     assert (paper["thread"], paper["decision"]) == ("A", "keep")
 
@@ -418,7 +565,7 @@ def test_check_leaves_what_a_note_does_not_say(folder: Folder, unread: str) -> N
     stray = folder.dir / "notes" / "@stray2025note.md"
     _ = stray.write_text("---\ns2id: gone\npass: 1\nthread: A\n---\n")
     before = folder.papers()
-    assert "0 paper(s) updated" in folder.run("check-notes").out
+    assert "0 paper(s) updated" in folder.run("check-notes", code=1).out
     assert folder.papers() == before
 
 
@@ -437,7 +584,7 @@ def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
 def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
     _ = noted.judge("k2 - - A")
     _ = noted.run("merge", "k2", "k1")
-    assert f"{noted.note('k1').name}, " in noted.run("brief", "A").out
+    assert f"\n{noted.note('k1').name}, " in noted.run("brief", "A").out
 
 
 # -- set -----------------------------------------------------------------------------
@@ -463,7 +610,8 @@ def test_set_reads_many_lines(noted: Folder) -> None:
         f"{two.stem} short=C#x guarantee=lossless  #don't stop\n{one.stem} thread=A\n"
     )
     done = noted.run("note-set", stdin=lines)
-    assert commands_in(done.out) == [["check-notes", str(noted.dir)]]
+    keys = [note.stem.removeprefix("@") for note in (one, two)]
+    assert commands_in(done.out) == [["check-notes", str(noted.dir), *keys]]
     assert "set 5 field(s) in 2 note(s)" in done.out
     assert "\nshort: Fast MoE\n" in one.read_text(encoding="utf-8")
     assert "\nshort: C#x\n" in two.read_text(encoding="utf-8")
@@ -566,7 +714,10 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
     mine = sorted(assigned.note(pid).name for pid in ("k1", "k2"))
     assert ", ".join(mine) in out
     assert assigned.note("k3").name not in out
-    assert "`thread: A` (or another of\n   A, B " in out
+    assert "`thread: A`, or another when" in out
+    assert "(the\n   others: B (Beta))" in out
+    keys = " ".join(name[1:].removesuffix(".md") for name in mine)
+    assert f" check-notes {assigned.dir} {keys}`" in out
     rule = "Lossless iff the output distribution is exact."
     assert f"- `guarantee`: lossless | lossy. {rule}" in out
 
@@ -578,7 +729,8 @@ def test_a_brief_names_the_folder_in_full(runner: Runner) -> None:
     _ = here.run("note")
     out = here.run("brief", "A").out
     program = shlex.join([sys.executable, str(SURVEY_PY)])
-    assert f"`{program} check-notes {Path.cwd()}`" in out
+    assert f"`{program} check-notes {Path.cwd()} lovelace2025keep`" in out
+    assert "(the\n   others: none)" in out
     assert f"`{program} repos <url>`" in out
     assert str(Path.cwd() / "notes") in out
 

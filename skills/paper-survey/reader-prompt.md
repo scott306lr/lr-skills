@@ -17,36 +17,36 @@ For each paper:
 
 1. **Read the full text yourself.** Try `https://arxiv.org/html/<id>` first, then
    `https://ar5iv.org/abs/<id>`; the arXiv id is in the note's Info line. Take
-   every number from the body or tables, never from an abstract or a PDF
-   auto-summary. If the full text is paywalled or missing, keep `pass: 1`,
-   write "abstract only" at the top of Pass 2, and mark each claim that rests
-   on the abstract.
-2. **Fill the note in place.** Pass 1 (the 5 C's), Pass 2 (summary with
-   evidence, figures worth citing, references to chase), Interrogation, and
-   the closing question "Does the evidence support the claim, at the scope the
-   claim is stated?". Leave Pass 3 empty.
-3. **Answer every `## Survey fields` bullet** after its colon, on that line.
-   Keep the bullet names exactly as they are. Write "none" or "n/a" rather
-   than leaving one blank.
-4. **Set the frontmatter:** `pass: 2`; `thread: {{THREAD}}` (or another of
-   {{THREAD_IDS}} when a paper clearly belongs there); `short:` (a 1–3 word
-   label, e.g. the method name); `counter: true` if the paper is a negative
-   result or a critique; and each facet to one of its values, by its rule:
+   every number from the paper itself, never from an abstract or a PDF
+   auto-summary. One that only a plot has is welcome, marked as read off it:
+   "about 1.3x (read off Fig. 3)". If the full text is paywalled or missing,
+   start the Summary with "abstract only", and mark each claim that rests on the
+   abstract.
+2. **Fill the note in place.** Answer every bullet under Pass 1, Pass 2,
+   Interrogation and Survey fields, after its colon or question mark, and keep
+   the bold names exactly as they are. Write "none" or "n/a" rather than leave
+   one blank. Leave Pass 3 empty.
+3. **Set the frontmatter:** `pass: 2`, or `pass: 1` when you had only the abstract;
+   `thread: {{THREAD}}`, or another when the paper clearly belongs there (the
+   others: {{OTHER_THREADS}}); `short:` (a 1–3 word label, e.g. the method name);
+   `counter: true` if its main result speaks against what the other papers of the
+   survey claim, as a critique or a failed replication does, and not merely because
+   it is about a failure; and each facet to one of its values, by its rule:
 {{FACETS}}
    `{{SURVEY_PY}} note-set {{SURVEY_DIR}}` sets these, and refuses a value that
    is none. Its standard input has a line per note, as in
    `smith2025fast pass=2 short='Fast MoE'`.
-5. **Check volatile facts live.** For each code repo, run
-   `{{SURVEY_PY}} repos <url>` and copy its line into the
-   note's Code bullet under Survey fields; add `- **Code**:` there when the
-   survey's fields have none.
+4. **Check code repositories live.** For each one the paper links,
+   `{{SURVEY_PY}} repos <url>` prints a line to answer the Code bullet with.
+   When there is none, the answer is "none".
 
 Flag thin evidence where you see it: FLOPs-only or simulated speedups, a
 single model, tiny benchmarks, weak or re-implemented baselines, a budget
 tuned on the test set.
 
-When all notes are done, run `{{SURVEY_PY}} check-notes {{SURVEY_DIR}}`
-and fix what it reports for your papers.
+When all are done, run
+`{{SURVEY_PY}} check-notes {{SURVEY_DIR}} {{NOTE_KEYS}}`
+and fix what it reports.
 
 Final reply, no preamble, leaving detail in the notes: one table row per paper
 (paper | mechanism | headline result vs baseline | cost or loss | evidence

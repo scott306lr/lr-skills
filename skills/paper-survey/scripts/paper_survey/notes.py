@@ -1,9 +1,13 @@
 """The notes of a survey: a file per paper that is read in depth.
 
-A note is `@<citekey>.md`: Pass 1/2/3 and an Interrogation, a `## Survey fields` block
-whose bullets are the survey's fields, and a frontmatter with a line for each of its
-facets. Readers write into it, and `check` carries their pass and thread into the
-survey, so that its counts say what was read.
+A note is `@<citekey>.md`: questions under Pass 1, 2 and 3, an Interrogation and the
+survey's own fields, and a frontmatter with a line for each of its facets. Readers write
+into it, and `check` carries their pass and thread into the survey, so that its counts
+say what was read.
+
+A note is complete when each of its questions has an answer, but for those of Pass 3,
+which are for a later and deeper reading. That goes for a paper read from its abstract
+only as well, whose note stays at pass 1.
 """
 
 from __future__ import annotations
@@ -37,18 +41,30 @@ if TYPE_CHECKING:
 DEFAULT_FIELDS = {
     "Setting": "models, hardware, batch size / scale",
     "Mechanism": "one line",
-    "Main result": "numbers from the body or tables, with baseline",
+    "Main result": "numbers with their baseline, and where the paper has them",
     "Benchmarks": "exactly which datasets / metrics",
-    "Code": "repo URL, or none",
+    "Code": "what `repos` says of each repository, or none",
     "Relevance": "one line, to the survey question",
 }
-
-
+_FIVE_CS = {
+    "Category": "new-system / measurement / analysis / survey / tool / theory",
+    "Context": "what it builds on / competes with",
+    "Correctness": "do the core assumptions pass a smell test?",
+    "Contribution": "1-3 things claimed new",
+    "Clarity": "well written?",
+    "Decision rationale": "relevance (near my work?) x significance (worth my hours?)",
+}
+_CONTENT = {
+    "Summary": "with evidence",
+    "Figures/tables": "worth citing, or none",
+    "References": "unread ones to chase, or none",
+}
 _INTERROGATION = {
     "Problem": "what problem, why it matters",
     "Claim": "what exactly is asserted new (state precisely)",
     "Evidence": "experiments / benchmarks / ablations, under what setup",
     "Limitations": "what must hold, strongest objection",
+    "Verdict": "does the evidence support the claim, at the scope the claim is stated?",
 }
 
 
@@ -63,8 +79,8 @@ def _hint(text: str) -> str:
 
 
 def _prompt(text: str) -> str:
-    """What stands between an Interrogation label and its answer."""
-    return f" — {text}:"
+    """What stands between any other label and its answer."""
+    return f" — {text}" + ("" if text.endswith("?") else ":")
 
 
 _STOP = {
@@ -103,11 +119,14 @@ def render(p: Paper, config: Config) -> str:
         f"{name}:   # one of: {_facet_hint(facet)}\n"
         for name, facet in config.facets.items()
     )
-    fields = "".join(
-        f"- **{name}**{_hint(hint)} \n" for name, hint in survey_fields(config).items()
-    )
-    interrogation = "".join(
-        f"- **{label}**{_prompt(prompt)}\n" for label, prompt in _INTERROGATION.items()
+    own = dict(survey_fields(config))
+    # Asked of every paper: what becomes of its code no citation tells.
+    if not any(name.lower() == "code" for name in own):
+        own["Code"] = DEFAULT_FIELDS["Code"]
+    fields = "".join(f"- **{name}**{_hint(hint)} \n" for name, hint in own.items())
+    five_cs, content, interrogation = (
+        "".join(f"- **{label}**{_prompt(text)} \n" for label, text in asked.items())
+        for asked in (_FIVE_CS, _CONTENT, _INTERROGATION)
     )
     return f"""---
 type: paper note
@@ -122,7 +141,7 @@ s2id: {p.id}
 citations: {p.cites}
 thread: {p.thread}
 short:   # 1-3 word label for the atlas; blank = derived from the title
-counter: false   # true for counter-evidence (a negative result, a critique)
+counter: false   # true if its main result speaks against what the others claim
 {facets}---
 # {p.title}
 
@@ -131,21 +150,11 @@ counter: false   # true for counter-evidence (a negative result, a critique)
 > **Abstract:** {p.abstract or "(none fetched)"}
 
 ## Pass 1 — the 5 C's
-- **Category** — new-system / measurement / analysis / survey / tool / theory:
-- **Context** — what it builds on / competes with:
-- **Correctness** — do the core assumptions pass a smell test?
-- **Contribution** — 1-3 things claimed new:
-- **Clarity** — well written?
-
-**Decision rationale** — relevance (near my work?) x significance (worth my hours?):
-
+{five_cs}
 ## Pass 2 — content read (~1 hr) — then set `pass: 2`
 > Skip proofs; study figures & tables (watch: a figure showing a *narrower* win \
 than the abstract). Note + flag unread refs.
-- Summary (with evidence):
-- Figures/tables worth citing:
-- References to chase:
-
+{content}
 ## Pass 3 — deep read (hours-days) — then set `pass: 3`
 > Virtual re-implementation: re-derive it yourself.
 - Hidden assumptions / limitations:
@@ -154,15 +163,14 @@ than the abstract). Note + flag unread refs.
 
 ## Interrogation — the critical lens
 {interrogation}
-> Does the evidence support the claim, at the scope the claim is stated?
-
 ## Survey fields
 {fields}"""
 
 
 # -- parsing ------------------------------------------------------------------
 _FM_LINE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$")
-_BULLET = re.compile(r"^- \*\*(.+?)\*\*(.*)$")
+# Notes from before the decision rationale was a bullet have it as a paragraph.
+_BULLET = re.compile(r"^(?:- |(?=\*\*Decision rationale\*\*))\*\*(.+?)\*\*(.*)$")
 _QUOTED = re.compile(r"""(["'])(.*?)\1(?:\s+#.*)?""")
 # What stands before an answer when it is not the text of a new note: the hint that the
 # field had when the note was made (in brackets, which may hold others), or only a colon
@@ -181,9 +189,11 @@ class Note:
     key: str  # the file name without '@' and '.md'
     path: Path
     frontmatter: Mapping[str, str]
-    # The bullets of `## Survey fields` and `## Interrogation`: label -> answer.
+    # The bullets of `## Survey fields`, of `## Interrogation`, and of `## Pass 1` and
+    # `## Pass 2`: label -> answer.
     fields: Mapping[str, str]
     interrogation: Mapping[str, str]
+    first_passes: Mapping[str, str]
 
     @property
     def paper_id(self) -> str:
@@ -205,6 +215,25 @@ class Note:
         answers = {**self.interrogation, **self.fields}
         near = (v for k, v in answers.items() if is_label_of(k, name))
         return answers.get(name) or next(filter(None, near), "")
+
+    def is_begun(self) -> bool:
+        parts = (self.first_passes, self.interrogation, self.fields)
+        return any(any(part.values()) for part in parts)
+
+    def unanswered(self, config: Config) -> list[str]:
+        """The questions that keep it from being complete: what stands in the note
+        itself, and each survey field. So a note from before another question was asked
+        does not lack it."""
+        parts = (self.first_passes, self.interrogation, self.fields)
+        asked = chain.from_iterable(part.items() for part in parts)
+        return [
+            *(label for label, answer in asked if not answer),
+            *(
+                name
+                for name in survey_fields(config)
+                if name not in self.fields and not self.answer(name)
+            ),
+        ]
 
 
 def _clean(value: str) -> str:
@@ -257,14 +286,17 @@ def _parsed(path: Path, asked: Collection[str]) -> Note:
         frontmatter={m.group(1): _clean(m.group(2)) for m in lines},
         fields=_bullets(_section(body, "Survey fields"), asked),
         interrogation=_bullets(_section(body, "Interrogation"), asked),
+        first_passes={
+            **_bullets(_section(body, "Pass 1"), asked),
+            **_bullets(_section(body, "Pass 2"), asked),
+        },
     )
 
 
 def read_notes(survey: Survey) -> list[Note]:
-    asked = [
-        *map(_hint, survey_fields(survey.config).values()),
-        *map(_prompt, _INTERROGATION.values()),
-    ]
+    fields = {**DEFAULT_FIELDS, **survey_fields(survey.config)}
+    prompts = {**_FIVE_CS, **_CONTENT, **_INTERROGATION}
+    asked = [*map(_hint, fields.values()), *map(_prompt, prompts.values())]
     return [_parsed(path, asked) for path in sorted(survey.files.notes.glob("@*.md"))]
 
 
@@ -274,8 +306,14 @@ def mapped_notes(survey: Survey) -> list[Note]:
     return [note for note in read_notes(survey) if note.thread in threads]
 
 
+def _is_unread(survey: Survey, note: Note) -> bool:
+    """Whether a reader still has to fill it in. One that is complete below pass 2 was
+    read from the abstract, as there was no more to read."""
+    return note.reading_pass < DEEP_READ and bool(note.unanswered(survey.config))
+
+
 def _unread(survey: Survey) -> list[Note]:
-    return [note for note in read_notes(survey) if note.reading_pass < DEEP_READ]
+    return [note for note in read_notes(survey) if _is_unread(survey, note)]
 
 
 def _thread(survey: Survey, note: Note) -> str:
@@ -286,9 +324,9 @@ def _thread(survey: Survey, note: Note) -> str:
 
 # -- check ---------------------------------------------------------------------
 def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
-    """What is missing or wrong: every pass is one and every thread one of the survey's;
-    a note at pass >= 2 has a thread, answers every survey field and has valid facets;
-    no two notes are on one work."""
+    """What is wrong: every pass is one and every thread one of the survey's; a note
+    that was read is complete, has a thread and has valid facets; no two notes are on
+    one work."""
     config = survey.config
     out: list[str] = []
     by_work: dict[str, list[tuple[str, str]]] = {}  # the notes, each with its paper
@@ -299,20 +337,16 @@ def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
             arxiv = f"arXiv {paper.arxiv.lower()}" if paper.arxiv else ""
             work = arxiv or f"paper {paper.id}"
             by_work.setdefault(work, []).append((where, paper.id))
-        deep = note.reading_pass >= DEEP_READ
-        # What a deep read must have, and what no note may get wrong.
-        needed = [*config.facets, "thread"] if deep else []
+        read = not _is_unread(survey, note)
+        # What a note that was read must have, and what no note may get wrong.
+        needed = [*config.facets, "thread"] if read else []
         for name in dict.fromkeys(["pass", "thread", *needed]):
             value = stated.get(name, "")
             problem = edit_problem(config, name, value)
             if problem and (value or name in needed):
                 out.append(f"{where}: {problem}")
-        if deep:
-            out += [
-                f"{where}: survey field '{name}' is empty"
-                for name in survey_fields(config)
-                if not note.answer(name)
-            ]
+        if read and (blank := note.unanswered(config)):
+            out.append(f"{where}: {_no_answer(blank)}")
     for work, about in by_work.items():
         if len(about) > 1:
             shared = (
@@ -327,11 +361,31 @@ def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
     return out
 
 
-def check(survey: Survey) -> int:
-    """Say what is wrong with the notes. When nothing is, record the pass and thread
-    that each one states, so that the survey counts as read what a note shows. Pass 0
-    states nothing: a note made before its paper was judged still says so."""
-    notes = read_notes(survey)
+def _no_answer(questions: Iterable[str]) -> str:
+    return f"no answer to {', '.join(map(repr, questions))}"
+
+
+def _path(survey: Survey, key: str) -> Path:
+    """The file of a note, by its KEY with or without the '@' and '.md'."""
+    path = survey.files.notes / f"@{key.lstrip('@').removesuffix('.md')}.md"
+    if not path.is_file():
+        msg = f"no note {path.name} in {survey.files.notes}"
+        raise SurveyError(msg)
+    return path
+
+
+def check(survey: Survey, keys: Collection[str]) -> int:
+    """Say what is wrong with the notes, or with those named, and which are still to be
+    read. When nothing is wrong, record the pass and thread that each one states, so
+    that the survey counts as read what a note shows. Pass 0 states nothing: a note made
+    before its paper was judged still says so. A reader names their own notes, and is
+    not told of the next step, which is for whoever sent them."""
+    named = {_path(survey, key) for key in keys}
+    notes = [n for n in read_notes(survey) if not named or n.path in named]
+    if not notes:
+        rank = next_step("ranks what to read", "show", survey.dir, "core")
+        msg = f"there is no note yet, so nothing was read in depth\n{rank}"
+        raise SurveyError(msg)
     wrong = problems(survey, notes)
     if wrong:
         say("\n".join(wrong))
@@ -345,16 +399,29 @@ def check(survey: Survey) -> int:
         for note in notes
         if survey.get(note.paper_id)
     )
-    unread = [f"@{note.key}" for note in notes if note.reading_pass < DEEP_READ]
+    unread = [note for note in notes if _is_unread(survey, note)]
     say(
-        f"ok: {len(notes) - len(unread)} note(s) at pass >= 2 are complete;",
+        f"{len(notes) - len(unread)} of {len(notes)} note(s) are complete;",
         f"{changed} paper(s) updated from their notes",
     )
+    shallow = [
+        f"@{note.key}"
+        for note in notes
+        if note.reading_pass < DEEP_READ and note not in unread
+    ]
+    if shallow:
+        say(f"complete, but from the abstract only by their pass: {', '.join(shallow)}")
     if unread:
-        say(f"not read in depth yet: {', '.join(unread)}")
-    coverage = "gives the coverage for the summary"
-    say(next_step(coverage, "status", survey.dir, "--provenance"))
-    return 0
+        say("not read yet. Fill each in, or delete the note of a paper not to be read:")
+        for note in unread:
+            blank = f": {_no_answer(note.unanswered(survey.config))}"
+            say(f"  @{note.key}{blank if note.is_begun() else ''}")
+    if not named and unread:
+        _say_briefs(survey)
+    elif not named:
+        coverage = "gives the coverage for the summary"
+        say(next_step(coverage, "status", survey.dir, "--provenance"))
+    return 1 if unread else 0
 
 
 # -- frontmatter edits ----------------------------------------------------------
@@ -402,10 +469,7 @@ def _edits(
 ) -> tuple[Path, list[tuple[str, str]]]:
     """The note and the fields that `KEY field=value ...` changes. Raises
     SurveyError with every problem, a line each."""
-    path = survey.files.notes / f"@{key.lstrip('@').removesuffix('.md')}.md"
-    if not path.is_file():
-        msg = f"no note {path.name} in {survey.files.notes}"
-        raise SurveyError(msg)
+    path = _path(survey, key)
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---") or "\n---" not in text[3:]:
         msg = f"{path.name} has no frontmatter"
@@ -463,7 +527,9 @@ def set_fields(survey: Survey, text: str) -> int:
     for path, edits in planned.items():
         save_text(path, set_frontmatter(path.read_text(encoding="utf-8"), edits))
     say(f"set {sum(map(len, planned.values()))} field(s) in {len(planned)} note(s)")
-    say(next_step("records pass and thread", "check-notes", survey.dir))
+    # Only these, as a reader who sets them is not to look after the notes of others.
+    keys = [path.stem.removeprefix("@") for path in planned]
+    say(next_step("records pass and thread", "check-notes", survey.dir, *keys))
     return 0
 
 
@@ -492,25 +558,28 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
 
 
 def reader_brief(survey: Survey, thread: str, focus: str) -> int:
-    """Print the prompt for the reader of one thread: its notes below pass 2."""
+    """Print the prompt for the reader of one thread: its notes that are still to be
+    read."""
     config = survey.config
     if problem := config.no_thread(thread):
         define = next_step("defines one", "init", survey.dir, "--thread", "ID:NAME")
         msg = f"{problem}\n{define}"
         raise SurveyError(msg)
     unread = _unread(survey)
-    files = [note.path.name for note in unread if _thread(survey, note) == thread]
-    if not files:
+    keys = [note.key for note in unread if _thread(survey, note) == thread]
+    if not keys:
         rank = next_step("ranks what to read", "show", survey.dir, "core")
         msg = f"thread {thread} has no note left to fill in\n{rank}"
         raise SurveyError(msg)
+    others = [f"{t} ({has.name})" for t, has in config.threads.items() if t != thread]
     facets = [f"   - `{name}`: {_facet_hint(f)}" for name, f in config.facets.items()]
     slots = {
         "FOCUS": focus,
         "NOTES_DIR": str(survey.files.notes.resolve()),
-        "NOTE_FILES": ", ".join(files),
+        "NOTE_FILES": ", ".join(f"@{key}.md" for key in keys),
+        "NOTE_KEYS": shlex.join(keys),
         "THREAD": thread,
-        "THREAD_IDS": ", ".join(config.threads),
+        "OTHER_THREADS": ", ".join(others) or "none",
         "FACETS": "\n".join(facets) or "   (none)",
     }
     say(_brief(survey, 1, slots))

@@ -66,7 +66,7 @@ class _Args(Protocol):
     dry_run: bool
     # status
     provenance: bool
-    # note, brief, note-find, atlas-diff, repos
+    # note, brief, note-find, check-notes, atlas-diff, repos
     thread: str | None
     web: bool
     focus: str
@@ -499,7 +499,10 @@ def parser() -> argparse.ArgumentParser:
         "--web", action="store_true", help="for sources that are no papers, instead"
     )
     _ = p.add_argument(
-        "--focus", default="", metavar="TEXT", help="what matters most to this survey"
+        "--focus",
+        default="",
+        metavar="TEXT",
+        help="what matters most; a note answers it only in a --field of init",
     )
     _ = add(
         "note-set",
@@ -515,12 +518,13 @@ def parser() -> argparse.ArgumentParser:
         "look up the KEY of a note by method name or title",
     )
     _ = p.add_argument("texts", nargs="+", metavar="TEXT")
-    _ = add(
+    p = add(
         "check-notes",
-        "DIR",
-        lambda args, world: notes.check(_open(args, world)),
-        "check that the notes are complete, and record what was read",
+        "DIR [KEY ...]",
+        lambda args, world: notes.check(_open(args, world), args.texts),
+        "check that every note is read and complete, and record what was read",
     )
+    _ = p.add_argument("texts", nargs="*", metavar="KEY", help="only these notes")
 
     p = add(
         "atlas",
