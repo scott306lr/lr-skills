@@ -419,21 +419,21 @@ KEPT = {
 @pytest.mark.parametrize(
     ("command", "stdin", "changed"),
     [
-        (("triage",), "aaaa1111 5 -\n", {"grade": 5, "pass": 1}),
+        (("triage",), "aaaa1111 5 -\n", {"grade": 5, "graded_for": 0, "pass": 1}),
         (
             ("triage",),
             "aaaa1 5 A\n",
-            {"grade": 5, "thread": "A", "pass": 1},
+            {"grade": 5, "graded_for": 0, "thread": "A", "pass": 1},
         ),
         (
             ("set-aside", "--reviewed"),
             "",
-            {"grade": 1, "pass": 1},
+            {"grade": 1, "graded_for": 0, "pass": 1},
         ),
         (
             ("merge", "aaaa1111", "cccc"),
             "",
-            {"aliases": ["cccc4444"]},
+            {"aliases": ["cccc4444"], "graded_for": 0},
         ),
     ],
 )

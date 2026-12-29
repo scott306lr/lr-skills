@@ -59,6 +59,7 @@ class _Args(Protocol):
     criteria: list[str] | None
     fields: list[str]
     facets: list[str]
+    grades_hold: bool
     threads: list[str]
     thread_keywords: list[str]
     # seed, trace
@@ -165,7 +166,15 @@ def _extended(config: Config, args: _Args) -> Config:
 
 
 def _init(args: _Args, world: World) -> int:
-    survey = Survey.init(args.dir, world, lambda config: _extended(config, args))
+    says_aims = args.question or args.scope or args.target or args.criteria is not None
+    survey = Survey.init(
+        args.dir,
+        world,
+        lambda config: _extended(config, args),
+        reworded=args.grades_hold,
+    )
+    if args.grades_hold and not says_aims:
+        survey.hold_grades()
     config = survey.config
     say(f"survey: {args.dir}")
     say(f"  question: {config.question or '(unset)'}")
@@ -184,6 +193,8 @@ def _init(args: _Args, world: World) -> int:
         say(f"  thread {tid}: {thread.name}{sub}{words}")
     if not survey.papers:
         say(next_step("finds papers", "seed", args.dir, "--query", "..."))
+    elif survey.to_regrade:
+        status.say_search(survey)
     return 0
 
 
@@ -310,6 +321,15 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     _ = p.add_argument(
+        "--grades-hold",
+        action="store_true",
+        help=(
+            "with a new --question, --scope, --target or --criterion: it means the "
+            "same as before, and puts no grade in doubt; without: every grade that "
+            "show DIR regrade lists holds"
+        ),
+    )
+    _ = p.add_argument(
         "--thread",
         dest="threads",
         action="append",
@@ -387,7 +407,10 @@ def parser() -> argparse.ArgumentParser:
             "The survey is listed by grade, and within a grade as --by says. In the "
             "frontier and left-out a paper comes first when it is tied to the survey, "
             "or reads like the papers you graded 3 and up and unlike those you graded "
-            "lower. The hubs come by how many papers in the survey cite them."
+            "lower. The hubs come by how many papers in the survey cite them. "
+            "Regrade starts with those whose grade is likeliest to change: the last of "
+            "that order from the survey and the first of it from those left out, in "
+            "turn."
         ),
     )
     _ = p.add_argument(

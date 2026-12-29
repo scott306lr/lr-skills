@@ -26,6 +26,7 @@ import shutil
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from paper_survey.stopping import enough
@@ -87,6 +88,7 @@ class Paper:
     tldr: str
     # Triage: set by whoever judges the paper, never by a refetch.
     grade: int | None  # one of GRADES, or None until someone judges it
+    graded_for: int  # a place in the folder's own record: ask `Survey.to_regrade`
     reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
     # How it got here.
@@ -223,6 +225,16 @@ class SetAside:
 
 
 @dataclass(frozen=True)
+class FrameChange:
+    """A change of what papers are judged against, made after some had a grade."""
+
+    date: str
+    parts: tuple[str, ...]  # of question, scope, target and criteria
+    older_grades: int  # that are from before it, now
+    in_doubt: int  # how many of these are to be given again
+
+
+@dataclass(frozen=True)
 class Round:
     """A finished round of citation tracing, as it is on record."""
 
@@ -280,6 +292,7 @@ _PAPERS, _EDGES, _META = "papers.jsonl", "edges.jsonl", "meta.json"
 
 class _Judgement(TypedDict, total=False):
     grade: int | None
+    graded_for: int  # the place in `frames`, or the first when it is not there
     # In place of the grade in folders from before it, until `_graded` has read them.
     relevance: int | None
     decision: str | None
@@ -364,6 +377,17 @@ class _Rule(TypedDict, total=False):
     unless_title: str | None
 
 
+class _Frame(TypedDict):
+    """What papers were judged against for a time."""
+
+    date: str  # since when, but for the first
+    aims: list[list[str]]  # as in `Config.aims`, sorted
+    # A number that it shares with those that mean the same: a grade given for one of
+    # them holds for all.
+    means: int
+    is_used: bool  # someone or a rule gave a grade for it
+
+
 class _Thread(TypedDict, total=False):
     name: str
     sub: str
@@ -376,12 +400,16 @@ class _Meta(TypedDict, total=False):
     scope: str
     target: str
     criteria: list[str]
+    # The last one is what counts now. There are none until the first change after a
+    # grade.
+    frames: list[_Frame]
     seed_queries: list[str]
     must_include: dict[str, str | None]
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
     auto_rules: list[_Rule]
     read_in_a_row: int  # see Stretch
+    read_for: int  # the place in `frames`, as in `graded_for`
     fields: list[dict[str, str]]
     facets: dict[str, list[str]]
     facet_rules: dict[str, str]
@@ -467,6 +495,7 @@ def _as_paper(r: _Record) -> Paper:
         abstract=r.get("abstract") or "",
         tldr=(r.get("tldr") or {}).get("text") or "",
         grade=r.get("grade"),
+        graded_for=r.get("graded_for") or 0,
         reading_pass=r.get("pass") or 0,
         thread=r.get("thread") or "",
         found_via=r.get("discovered_via") or "",
@@ -513,6 +542,21 @@ def _as_config(meta: _Meta) -> Config:
     )
 
 
+def _as_said(config: Config) -> list[list[str]]:
+    """What papers are judged against, the same in whatever order the criteria are."""
+    return sorted([name, text] for name, text in config.aims)
+
+
+def _parts(was: _Frame, now: _Frame) -> tuple[str, ...]:
+    """What of question, scope, target and criteria is not the same in both."""
+    old, new = was["aims"], now["aims"]
+    lines = [line for line in old if line not in new]
+    lines += [line for line in new if line not in old]
+    changed = {"criteria" if name == "criterion" else name for name, _ in lines}
+    parts = ("question", "scope", "target", "criteria")
+    return tuple(part for part in parts if part in changed)
+
+
 def _put_config(meta: _Meta, config: Config) -> None:
     """Record what `config` changes, and leave the rest as it is written: a key that
     is not there, and one that nobody here knows."""
@@ -525,8 +569,6 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["target"] = config.target
     if config.criteria != was.criteria:
         meta["criteria"] = list(config.criteria)
-    if (config.question, config.aims) != (was.question, was.aims):
-        _ = meta.pop("read_in_a_row", None)  # judged against something else
     if [*config.fields.items()] != [*was.fields.items()]:
         rows = {f["name"]: f for f in meta.get("fields") or []}
         meta["fields"] = [
@@ -659,7 +701,46 @@ class _Contents:
     def grade(self, pid: str, grade: int) -> None:
         """Give a paper this grade. Every grade that someone or a rule gives comes
         through here."""
-        self.papers[pid]["grade"] = grade
+        r = self.papers[pid]
+        r["grade"], r["graded_for"] = grade, self.frame
+        if frames := self.meta.get("frames"):
+            frames[-1]["is_used"] = True
+
+    @property
+    def frame(self) -> int:
+        """The place in `frames` of what papers are judged against now."""
+        return max(0, len(self.meta.get("frames") or []) - 1)
+
+    def holds(self, place: int) -> bool:
+        """Whether what was judged by the frame in this place still counts."""
+        frames = self.meta.get("frames")
+        return not frames or frames[place]["means"] == frames[-1]["means"]
+
+    def change_frame(
+        self, was: Config, now: Config, date: str, *, reworded: bool
+    ) -> None:
+        """Put on record that papers are judged against something else from now on, if
+        any has a grade already. What comes back means what it did before. `reworded`
+        says that it means the same as what it takes the place of."""
+        aims = _as_said(now)
+        is_graded = any(r.get("grade") for r in self.papers.values())
+        if not is_graded or aims == _as_said(was):
+            return
+        first: _Frame = {
+            "date": "",
+            "aims": _as_said(was),
+            "means": 0,
+            "is_used": True,
+        }
+        frames = self.meta.setdefault("frames", [first])
+        before = next((f["means"] for f in frames if f["aims"] == aims), None)
+        means = 1 + max(f["means"] for f in frames) if before is None else before
+        if reworded:
+            means = frames[-1]["means"]
+            for frame in frames:
+                if frame["means"] == before:
+                    frame["means"] = means
+        frames.append({"date": date, "aims": aims, "means": means, "is_used": False})
 
     def progress(self) -> _Partial:
         """The ledger of the round in progress."""
@@ -719,15 +800,24 @@ class _Contents:
             _ = self.meta.pop("read_in_a_row", None)
         return nodes, new
 
+    def _standing(self, r: _Record) -> tuple[bool, bool, int, int]:
+        """What makes the grade of one record of a work count and not that of another:
+        that there is one, that it still holds, and that it is higher. Last its place in
+        `frames`, which goes with it."""
+        grade, place = r.get("grade") or 0, r.get("graded_for") or 0
+        return grade > 0, self.holds(place), grade, place
+
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
         deepest reading and every citation. The grade that a rule gave to a paper nobody
-        had read does not count once someone has read a record of the work."""
+        had read does not count once someone has read a record of the work, and one in
+        doubt not when another holds."""
         k = self.papers[keep]
         aliases = dict.fromkeys(k.get("aliases") or [])
         records = [k, *(self.papers[pid] for pid in drops)]
         read = [r for r in records if r.get("pass")]
-        k["grade"] = max(r.get("grade") or 0 for r in read or records) or None
+        *_, grade, place = max(map(self._standing, read or records))
+        k["grade"], k["graded_for"] = grade or None, place
         for pid in drops:
             r = self.papers.pop(pid)
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
@@ -790,11 +880,17 @@ class Survey:
 
     @classmethod
     def init(
-        cls, folder: Path, world: World, revise: Callable[[Config], Config]
+        cls,
+        folder: Path,
+        world: World,
+        revise: Callable[[Config], Config],
+        *,
+        reworded: bool = False,
     ) -> Survey:
         """Create a survey, or extend the one that is there. `revise` turns the present
         config (an empty one for a new survey) into the wanted one. If it raises,
-        nothing is created or changed."""
+        nothing is created or changed. `reworded` says that the question, scope,
+        target and criteria mean the same as before, so that no grade comes in doubt."""
         survey = cls(folder, world)
         if not survey._exists():
             _ = revise(Config())  # let it raise before there is a folder
@@ -802,7 +898,10 @@ class Survey:
             part.mkdir(parents=True, exist_ok=True)
         with survey._change() as c:
             _ = c.meta.setdefault("created", world.today())
-            _put_config(c.meta, revise(_as_config(c.meta)))
+            was = _as_config(c.meta)
+            config = revise(was)
+            _put_config(c.meta, config)
+            c.change_frame(was, config, world.today(), reworded=reworded)
             _ = c.meta.setdefault("traces", [])
         return survey
 
@@ -838,6 +937,47 @@ class Survey:
             for p in self._papers.values()
             if p.grade is not None and p.grade < IN_SURVEY
         ]
+
+    @property
+    def frame_changes(self) -> list[FrameChange]:
+        """The changes of the frame since the first grade, the first one first. What
+        nobody gave a grade for before it changed again counts as never said."""
+        frames = self._contents.meta.get("frames") or []
+        given_for = Counter(p.graded_for for p in self.graded(1))
+        doubted = Counter(p.graded_for for p in self.to_regrade)
+        last = len(frames) - 1
+        used = [n for n, frame in enumerate(frames) if frame["is_used"] or n == last]
+        return [
+            FrameChange(
+                # Since when it was said, though something else came in between.
+                date=next(
+                    f["date"]
+                    for f in frames[was + 1 : now + 1]
+                    if f["aims"] == frames[now]["aims"]
+                ),
+                parts=_parts(frames[was], frames[now]),
+                older_grades=sum(given_for[n] for n in range(now)),
+                in_doubt=sum(doubted[n] for n in range(now)),
+            )
+            for was, now in pairwise(used)
+            if frames[was]["aims"] != frames[now]["aims"]
+        ]
+
+    @property
+    def to_regrade(self) -> list[Paper]:
+        """The papers whose grade was given for a frame that means something else than
+        the present one. Folders from before this was on record have none until their
+        frame changes."""
+        return [p for p in self.graded(1) if not self._contents.holds(p.graded_for)]
+
+    def hold_grades(self) -> None:
+        """Say that every grade given so far holds for the present frame."""
+        with self._change() as c:
+            frames = c.meta.get("frames") or []
+            doubted = {frames[p.graded_for]["means"] for p in self.to_regrade}
+            for frame in frames:
+                if frame["means"] in doubted:
+                    frame["means"] = frames[-1]["means"]
 
     def get(self, paper_id: str) -> Paper | None:
         """The paper that goes by this id, or None."""
@@ -928,28 +1068,46 @@ class Survey:
 
         Two orders make this one, and a place near the top of either counts: the ties to
         the papers in the survey (Connection.weight), and how the title and abstract
-        read. The second learns from the grades: like the papers in the survey, and
-        unlike those that someone read and left out. What the user asked for counts as
-        a paper in the survey, and so does one the user named until it has a grade. So
-        there is an order before the first grade. The scope does not count, since it
-        names what is out as well as what is in, and words alone do not tell which."""
-        config = self.config
-        asked = (config.question, config.target, *config.criteria, *self.queries)
-        named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
-        like = [_text(p) for p in (*self.graded(IN_SURVEY), *named.values())]
-        like.append(" ".join(asked))
-        unlike = [_text(p) for p in self.left_out if not p.is_set_aside_unread]
+        read, by `_examples`. While grades are in doubt (`to_regrade`) the ties do not
+        count, as they lead to what belonged before the frame changed."""
+        like, unlike = self._examples()
         reads = likeness([_text(p) for p in papers], like, unlike)
-        ties = self.connections()
         by_words = _places({p.id: r for p, r in zip(papers, reads, strict=True)})
-        by_tie = _places({p.id: ties[p.id].weight for p in papers})
+        orders = [by_words]
+        ties = self.connections()
+        if not self.to_regrade:
+            orders.append(_places({p.id: ties[p.id].weight for p in papers}))
 
         def key(p: Paper) -> tuple[float, int, str]:
-            places = by_words[p.id], by_tie[p.id]
-            fused = sum(1 / (_FUSION + place) for place in places)
+            fused = sum(1 / (_FUSION + places[p.id]) for places in orders)
             return -fused, -(p.year or 0), p.id
 
         return [Entry(p, ties[p.id], by_words[p.id]) for p in sorted(papers, key=key)]
+
+    def _examples(self) -> tuple[list[str], list[str]]:
+        """Texts like that of a paper that belongs in the survey, and unlike it: the
+        papers in it, and those that someone read and left out.
+
+        What the user asked for counts as a paper in the survey, and so does one the
+        user named until it has a grade. So there is an order before the first grade.
+        The scope does not count, since it names what is out as well as what is in, and
+        words alone do not tell which.
+
+        While grades are in doubt what is asked for now has to lead, or the order finds
+        what it was asked for before. So the question, the target and each criterion
+        count as a paper of their own, next to the grades given since, and the searches
+        and the named papers, which are from before, do not count."""
+        doubted = {p.id for p in self.to_regrade}
+        read = [p for p in self.left_out if not p.is_set_aside_unread]
+        like = [_text(p) for p in self.graded(IN_SURVEY) if p.id not in doubted]
+        unlike = [_text(p) for p in read if p.id not in doubted]
+        config = self.config
+        asked = [config.question, config.target, *config.criteria]
+        if doubted:
+            return [*like, *asked], unlike
+        named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
+        like += map(_text, named.values())
+        return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- triage
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
@@ -957,10 +1115,12 @@ class Survey:
         papers changed."""
         with self._change() as c:
             judged: set[str] = set()
+            is_graded = False
             for pid, t in judgements:
                 r = self._node(c, pid)
                 judged.add(r["paperId"])
                 if t.grade is not None:
+                    is_graded = True
                     c.grade(r["paperId"], t.grade)
                     r["pass"] = max(r.get("pass") or 0, 1)
                 if t.reading_pass is not None:
@@ -969,8 +1129,8 @@ class Survey:
                     r["thread"] = t.thread
             now = {pid: _as_paper(c.papers[pid]) for pid in judged}
             row = self._read_in_a_row(now)
-            if row != self.stretch.read:
-                c.meta["read_in_a_row"] = row
+            if is_graded and (row or "read_in_a_row" in c.meta):
+                c.meta["read_in_a_row"], c.meta["read_for"] = row, c.frame
             return sum(paper != self._papers[pid] for pid, paper in now.items())
 
     def _read_in_a_row(self, now: Mapping[str, Paper]) -> int:
@@ -1005,7 +1165,9 @@ class Survey:
     def stretch(self) -> Stretch:
         """How far the reading has come towards leaving the rest of the frontier
         unread."""
-        read = self._contents.meta.get("read_in_a_row") or 0
+        meta = self._contents.meta
+        is_for_this = self._contents.holds(meta.get("read_for") or 0)
+        read = (meta.get("read_in_a_row") or 0) if is_for_this else 0
         left = len(self._rest())
         return Stretch(
             read, enough(len(self.graded(IN_SURVEY)), unread=read + left), left
@@ -1291,8 +1453,8 @@ class Survey:
     def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it
         takes over the highest grade, the deepest reading and every citation. The grade
-        of a rule does not count once someone has read one of them. Notes of the
-        dropped papers are left alone."""
+        of a rule does not count once someone has read one of them, and one in doubt not
+        when another holds. Notes of the dropped papers are left alone."""
         with self._change() as c:
             into = self._node(c, keep)["paperId"]
             gone = dict.fromkeys(self._node(c, pid)["paperId"] for pid in drops)

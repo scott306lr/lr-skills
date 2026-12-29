@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from paper_survey import notes
@@ -25,12 +26,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
 # -- listing papers ------------------------------------------------------------------
-View = Literal["frontier", "survey", "left-out", "hubs"]
+View = Literal["frontier", "survey", "left-out", "hubs", "regrade"]
 VIEWS: Mapping[View, str] = {
     "frontier": "papers nobody has judged yet",
     "survey": f"papers in the survey, which have grade {IN_SURVEY} and up",
     "left-out": f"papers with a grade below {IN_SURVEY}, read or not",
     "hubs": "what the survey builds on, whatever its grade: the papers it cites most",
+    "regrade": "papers graded before the question, scope, target or criteria changed",
 }
 
 
@@ -45,10 +47,17 @@ class _GoesBy(NamedTuple):
 # survey come as they are likely to belong there. Of those left out, the grade does not
 # count, as a rule may have given it to a paper that nobody read.
 _PROMISE = _GoesBy("words and weight together", "words")
+# While grades are in doubt, the ties to the papers that have them are no guide.
+_PROMISE_IN_DOUBT = _GoesBy("words alone, as there are papers to regrade", "words")
+# The papers to grade again come as their grade is likely to change, by the same order.
+_DOUBT = _GoesBy(
+    "doubt: the last of the survey and the first left out, in turn", "words"
+)
 OWN_ORDER: Mapping[View, _GoesBy] = {
     "frontier": _PROMISE,
     "left-out": _PROMISE,
     "hubs": _GoesBy("in-cites", "in-cites"),
+    "regrade": _DOUBT,
 }
 # The others go by the grade first, and within a grade by this.
 _WITHIN_GRADE: Mapping[Order, _GoesBy] = {
@@ -109,6 +118,11 @@ def _ranked(survey: Survey, view: View, order: Order) -> list[Entry]:
         case "frontier" | "left-out":
             papers = survey.frontier if view == "frontier" else survey.left_out
             return survey.by_promise(papers)
+        case "regrade":
+            old = survey.by_promise(survey.to_regrade)
+            inside = [e for e in reversed(old) if (e.paper.grade or 0) >= IN_SURVEY]
+            outside = [e for e in old if (e.paper.grade or 0) < IN_SURVEY]
+            return [e for pair in zip_longest(inside, outside) for e in pair if e]
 
 
 def _state(p: Paper) -> str:
@@ -191,6 +205,8 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
     for name, text in survey.config.aims:
         say(f"# {name}: {text}")
     own = OWN_ORDER.get(view)
+    if own is _PROMISE and survey.to_regrade:
+        own = _PROMISE_IN_DOUBT
     goes_by = own or _WITHIN_GRADE[order]
     by = goes_by.what if own else f"grade, then {goes_by.what}"
     say(f"# {view} ({len(entries)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
@@ -206,6 +222,9 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
         say(next_step(choose, "note", survey.dir, "ID"))
     elif view != "hubs":
         say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
+    if view == "regrade":
+        hold = "says that the others hold, once two lists in a row moved none"
+        say(next_step(hold, "init", survey.dir, "--grades-hold"))
     return 0
 
 
@@ -260,9 +279,19 @@ def triage(survey: Survey, text: str) -> int:
     if not judgements:
         msg = f"nothing to record: write a '{LINE}' line per paper to standard input"
         raise SurveyError(msg)
+    regraded = [survey.papers[pid] for pid in {pid for pid, t in judgements if t.grade}]
     _ = survey.triage(judgements)
     tally = by_grade((t.grade for _, t in judgements), none="with the grade as it was")
     say(f"recorded {len(judgements)} paper(s): {tally}")
+    was_in = {p.id: p.grade >= IN_SURVEY for p in regraded if p.grade}
+    if was_in:
+        now_in = {p.id for p in survey.graded(IN_SURVEY)}
+        came = sum(pid in now_in and not was for pid, was in was_in.items())
+        went = sum(pid not in now_in and was for pid, was in was_in.items())
+        say(
+            f"{len(was_in)} had a grade before: {came} of them came into the survey,",
+            f"and {went} went out",
+        )
     say_search(survey)
     return 0
 

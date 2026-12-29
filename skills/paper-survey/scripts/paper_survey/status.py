@@ -83,6 +83,14 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     tails inflate. What may still lead to another is not in the count, so it is named: a
     paper that came in later by a search and was never traced."""
     folder = survey.dir
+    if older := survey.to_regrade:
+        # First of all, as the order of the frontier learns from the grades.
+        changes = [c for c in survey.frame_changes if c.in_doubt]
+        parts = " and ".join(dict.fromkeys(part for c in changes for part in c.parts))
+        doubt = f"{len(older)} grade(s) are from before the {parts} changed"
+        first = "lists them, the likeliest to change first"
+        again = next_step(first, "show", folder, "regrade", "--top", "50")
+        return f"not known yet: {doubt}", again
     search = ("seed", folder, "--query", "...")
     trace = next_step("follows the citations of the new papers", "trace", folder)
     waiting = len(survey.frontier)
@@ -186,6 +194,14 @@ def _provenance(survey: Survey) -> str:
         f"- **Never read, even by title:** {_unread(survey)}.",
         f"- **Reading depth, from grade {IN_SURVEY} up:** {depth}.",
     ]
+    for change in survey.frame_changes:
+        parts = " and ".join(change.parts).capitalize()
+        now = f"{change.in_doubt} of them in doubt" if change.in_doubt else "and hold"
+        older = f"{change.older_grades} grades are from before that, {now}"
+        if not change.older_grades:
+            older = "every grade from before that was given again"
+        note = f"- **{parts} changed ({change.date}):** {older}."
+        lines.append(note)
     for rule in survey.set_asides:
         if not rule.reviewed:
             if rule.stretch:
