@@ -233,6 +233,83 @@ def test_a_source_with_references_needs_no_arxiv_page(
     assert "no S2 references" not in done.out
 
 
+# -- many papers at once -------------------------------------------------------------
+@pytest.fixture
+def field(folder: Folder, outside: Outside) -> Folder:
+    """Papers to trace of every kind there is."""
+    folder.enter(
+        record("k1", "Paper number one, cited by few"),
+        record("k2", "Paper number two, tied to the first"),
+        record("k3", "Paper number three, with many citers", cites=1200),
+        record("k4", "Paper number four, gone from S2"),
+        {**SPECLA, "paperId": "k5"},
+        record("k6", "A hub", cites=9000),
+        grade=4,
+    )
+    unnamed = {**record("", "A link S2 has no paper for"), "paperId": None}
+    outside.references = {
+        "k1": [REFERENCE1, unnamed, REFERENCE2],
+        "k2": [REFERENCE2, KEEP1],
+        "k3": [KEEP2],
+        "k6": [record("r9", "What only the hub cites")],
+    }
+    outside.citations = {
+        "k1": [CITING, KEEP2],
+        "k3": [record(f"c{i}", f"Citing work number {i}") for i in range(1200)],
+        "k5": [CITING],
+    }
+    outside.fails("k4", lambda: refusal(404))
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.papers["ARXIV:2402.05109"] = record("hy", "Hydra")
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    outside.titles[WORKSHOP] = record("zz", "A wrong match S2 guessed for it")
+    return folder
+
+
+def test_a_trace_enters_what_s2_has_of_each_paper(field: Folder) -> None:
+    done = field.run("trace")
+    many = [f"c{i}" for i in range(1000)]  # as many as the limit allows
+    assert field.edges() == sorted(
+        [
+            *[("k1", "r1"), ("k1", "r2"), ("c1", "k1"), ("k2", "k1")],
+            *[("k2", "r2"), ("k3", "k2"), *((pid, "k3") for pid in many)],
+            *[("k5", "hy"), ("k5", "me"), ("c1", "k5")],
+        ]
+    )
+    # Which paper brought another in goes by the order of the sources.
+    via = {pid: p["discovered_via"] for pid, p in field.papers().items()}
+    found = {pid: how for pid, how in via.items() if how != "search:q"}
+    assert found == {
+        **dict.fromkeys(many, "cited_by:k3"),
+        "r1": "ref_of:k1",
+        "r2": "ref_of:k1",
+        "c1": "cited_by:k1",
+        "hy": "arxiv_ref_of:k5",
+        "me": "arxiv_ref_of:k5",
+    }
+    (row,) = field.meta()["traces"]
+    assert (row["sources"], row["hub_skipped"], row["no_refs"]) == (5, 1, 2)
+    assert (row["discovered"], row["new"], row["edges_added"]) == (1010, 1004, 1009)
+    assert [ln for ln in done.err.splitlines() if ln.startswith("  [")] == [
+        "  [1/6] Paper number one, cited by few  (backward+forward)",
+        "  [2/6] Paper number two, tied to the first  (backward+forward)",
+        "  [3/6] Paper number three, with many citers  (backward+forward)",
+        "  [4/6] Paper number four, gone from S2  (backward+forward)",
+        f"  [5/6] {str(SPECLA['title'])[:60]}  (backward+forward)",
+        "  [6/6] skipped, as 9000 papers cite it: A hub  (name it to trace it: k6)",
+    ]
+
+
+def test_tracing_some_of_the_papers_again_asks_nothing(
+    field: Folder, outside: Outside
+) -> None:
+    _ = field.run("trace")
+    before = len(outside.asked)
+    _ = field.run("trace", "--from", "k3", "k2")
+    _ = field.run("trace", "--from", "k5", "--direction", "backward")
+    assert len(outside.asked) == before
+
+
 # -- what counts as a round ----------------------------------------------------------
 def test_a_run_that_traces_nothing_records_no_round(
     folder: Folder, outside: Outside
