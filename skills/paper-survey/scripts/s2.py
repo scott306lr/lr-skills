@@ -112,9 +112,9 @@ class _LinkPage(TypedDict, total=False):
 
 
 class S2Error(RuntimeError):
-    """A request without an answer. `code` is the HTTP status when S2 refused it,
+    """A request without an answer. `code` is the HTTP status when S2 refused this one,
     and None when the next request would fare no better: the retry budget ran out
-    (rate limit, network) or the key cannot be right."""
+    (rate limit, network) or the key is wrong."""
 
     def __init__(self, msg: str, code: int | None = None) -> None:
         super().__init__(msg)
@@ -269,10 +269,10 @@ class S2:
                 f"S2 rejected the API key from {self._key_source} (403): "
                 "re-issue or re-paste it"
             )
-        else:
-            msg = f"HTTP {e.code} for https://{address}"
-            with contextlib.suppress(*NO_ANSWER):  # its text may be cut off
-                msg += f": {e.read().decode(errors='replace')[:200]}"
+            return S2Error(msg)
+        msg = f"HTTP {e.code} for https://{address}"
+        with contextlib.suppress(*NO_ANSWER):  # its text may be cut off
+            msg += f": {e.read().decode(errors='replace')[:200]}"
         return S2Error(msg, code=e.code)
 
     def _request(

@@ -214,6 +214,16 @@ def test_a_run_stopped_on_an_id_leaves_it_and_the_queries(
     assert "2606.13705" not in folder.meta().get("must_include", {})
 
 
+def test_a_key_that_s2_rejects_stops_the_run_at_once(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.env["S2_API_KEY"] = "k" * 40
+    outside.fails("q1", lambda: refusal(403))
+    done = folder.run("seed", "--query", "q1", "--query", "q2", code=1)
+    assert "stopped: S2 rejected the API key from $S2_API_KEY" in done.err
+    assert not any("q2" in address for address in outside.asked)
+
+
 def test_an_id_s2_refuses_does_not_block_the_queries(
     folder: Folder, outside: Outside
 ) -> None:

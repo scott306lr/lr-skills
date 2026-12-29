@@ -134,8 +134,9 @@ def test_a_refusal_says_why(outside: Outside) -> None:
     with pytest.raises(S2Error, match=r"HTTP 400 for https:.*: no") as stop:
         _ = client.paper("p1")
     assert stop.value.code == 400
-    with pytest.raises(S2Error, match=r"rejected the API key from \$S2_API_KEY"):
+    with pytest.raises(S2Error, match=r"rejected the API key from \$S2_") as stop:
         _ = client.paper("p2")
+    assert stop.value.code is None  # as any other request would fare
 
 
 def test_what_s2_does_not_know_is_nothing_and_no_failure(
