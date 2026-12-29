@@ -21,6 +21,8 @@
   --c0:#BB881A; --c1:#C253A3; --c2:#89890D; --c3:#6463D4; --c4:#C23D5D; --c5:#0986E4; --c6:#0E8C41; --c7:#9351BD; --c8:#C2460D; --c9:#0792B1; color-scheme:dark }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+/* A scroll bar that comes with a taller tab must not take width from what is drawn. */
+html{scrollbar-gutter:stable}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
 .wrap{max-width:1680px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
 header{display:grid;gap:8px}
