@@ -92,8 +92,10 @@ def rows(folder: Folder, name: str) -> list[Record]:
 def test_a_folder_people_already_have_opens(old: Folder) -> None:
     out = old.run("status", "--provenance").out
     assert "papers: 4   citations: 3   to judge: 1" in out
-    assert "new papers of grade 4 and up by round: r0=1, r?=1\n" in out
-    assert "last trace: both from 1 paper(s) → 4 found, 1 new" in out
+    assert (
+        "    1 search(es) with 2 new paper(s): 2\n    round 1, from 1 paper(s): 0\n"
+        in out
+    )
     assert "2 paper(s) named by id; not in S2: 2601.22484." in out
     assert (
         "Set aside unread (2026-01-03):** 1 papers, with ≤1 ties to the survey." in out
@@ -345,7 +347,7 @@ def test_a_change_that_cannot_be_saved_is_not_shown_either(old: Folder) -> None:
     old.dir.chmod(0o555)
     try:
         with pytest.raises(PermissionError):
-            _ = survey.add_search("another query", [])
+            _ = survey.add_search("another query", [], limit=40)
     finally:
         old.dir.chmod(0o755)
     assert survey.queries == ["q"]

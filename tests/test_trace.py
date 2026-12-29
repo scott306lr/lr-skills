@@ -37,6 +37,7 @@ def test_a_round_goes_from_grade_4_and_up_to_what_they_cite_and_who_cites_them(
         {
             "round": 1,
             "direction": "both",
+            "picked": 0,
             "sources": 1,
             "skipped": 0,
             "hub_skipped": 0,
@@ -45,6 +46,7 @@ def test_a_round_goes_from_grade_4_and_up_to_what_they_cite_and_who_cites_them(
             "edges_added": 3,
             "no_refs": 0,
             "arxiv_recovered": 0,
+            "unanswered": 0,
         }
     ]
     assert "round 1: 1 paper(s) traced, 0 already traced" in done.out
@@ -363,7 +365,6 @@ def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
     assert "1 paper(s) traced before, 0 hub(s) skipped" in done.out
     assert "No round recorded" in done.out
     assert "Tracing a paper again reads the same answers" in done.out
-    assert "stalled: 1 of 2 rounds" in folder.run("status").out
     outside.references["k1"] = [REFERENCE1, REFERENCE2]
     for answer in (folder.dir / ".cache").glob("*.json"):
         answer.unlink()
@@ -378,7 +379,12 @@ def test_a_hub_is_skipped_and_not_left_pending(folder: Folder) -> None:
     assert "skipped, as 9000 papers cite it" in done.err
     assert "(name it to trace it: k1)" in done.err
     assert folder.papers()["k1"]["hub_skipped"] == 9000
-    assert "stalled" in folder.run("status").out
+    # It counts once it is all there is, as no citation was followed without it.
+    status = folder.run("status").out
+    assert "not saturated: very many papers cite each one of grade 4 and up" in status
+    assert commands_in(status) == [["trace", str(folder.dir), "--from", "k1"]]
+    _ = folder.run("trace", "--from", "k1")
+    assert "none is left to trace" in folder.run("status").out
 
 
 def test_a_round_beside_a_hub_says_that_it_skipped_one(
@@ -581,8 +587,8 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     done = folder.run("trace")
     assert "arXiv did not answer for 1 paper(s)" in done.out
     assert "SpecLA" in done.out
-    # A round without a new paper to trace ends the search, whether or not arXiv is up.
-    assert "stalled: 1 of 2 rounds" in folder.run("status").out
+    # Nothing is left to trace, whether or not arXiv is up.
+    assert "none is left to trace" in folder.run("status").out
 
     command, *_ = commands_in(done.out)
     name, survey, *flags = command
@@ -592,8 +598,7 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     assert "No round recorded" in again.out
     assert "reads the same answers" not in again.out
     assert commands_in(again.out)[0] == command
-    # Nobody looked, so it is no second round without a new paper.
-    assert "stalled: 1 of 2 rounds" in folder.run("status").out
+    assert len(folder.meta()["traces"]) == 1
 
     outside.recovers()
     done = folder.run("trace", *flags)

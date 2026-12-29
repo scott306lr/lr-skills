@@ -57,6 +57,9 @@ def test_a_paper_is_stored_as_s2_sent_it_with_its_triage_still_open(
         "role": "seed",
         "discovered_via": "search:q1",
         "round": 0,
+        "after_round": 0,
+        "after_search": 1,
+        "last_search": 1,
         "added": paper["added"],
     }
 

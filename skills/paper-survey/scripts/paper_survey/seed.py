@@ -37,7 +37,7 @@ def _run_query(
     """One relevance search into the survey. Returns the number of new papers."""
     warn(f"searching: {query!r} (limit {limit}{f', year {year}' if year else ''})")
     hits = client.search(query, limit=limit, year=year)
-    new = survey.add_search(query, hits)
+    new = survey.add_search(query, hits, limit)
     warn(f"  {len(hits)} hits, {new} new")
     return new
 

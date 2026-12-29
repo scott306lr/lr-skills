@@ -4,7 +4,6 @@ needs attention."""
 from __future__ import annotations
 
 from collections import Counter
-from itertools import takewhile
 from typing import TYPE_CHECKING
 
 from paper_survey.folder import (
@@ -12,7 +11,11 @@ from paper_survey.folder import (
     DIRECTIONS,
     IN_SURVEY,
     TO_TRACE,
+    Named,
     Paper,
+    Round,
+    Searches,
+    Step,
     Stretch,
     Survey,
 )
@@ -23,9 +26,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-# The rounds in a row without a new paper to trace after which a search has run dry. A
-# working default that nobody has validated.
-STOP_AFTER = 2
+# How many papers new searches have to return, each counted once and none of them a new
+# one to trace, before the search has run dry. Nobody has validated it. In the example
+# of SYMBALS (van Haastrecht et al. 2021, doi 10.3389/frma.2021.685591) snowballing ends
+# after as many references with less than 5 that belong.
+SEARCHED_ENOUGH = 100
 # The papers that the stop rule counts, which are those that a trace starts from.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
 
@@ -59,29 +64,39 @@ def rests_on(stretch: Stretch) -> str:
     )
 
 
-def _new_by_round(survey: Survey) -> Counter[int | None]:
-    """How many papers worth tracing each round found (0 = seeding)."""
-    return Counter(p.round for p in survey.graded(TO_TRACE))
-
-
-def _by_round(new: Counter[int | None]) -> str:
-    """New papers per round, unnumbered ones last."""
-    order = sorted(new, key=lambda n: (n is None, n or 0))
-    return ", ".join(f"r{'?' if n is None else n}={new[n]}" for n in order)
-
-
-def _counted_rounds(survey: Survey) -> list[int]:
-    """The rounds that are evidence on saturation. One that traced no source
-    surfaced nothing, so it is none."""
-    return [r.number for r in survey.rounds if r.number is not None and r.sources]
+def _step(step: Step) -> str:
+    """A step of the search, with what it brought for what it looked at."""
+    match step.what:
+        case Searches(count, new):
+            what = f"{count} search(es) with {new} new paper(s)"
+        case Named(count):
+            what = f"{count} paper(s) named by id"
+        case Round() as r:
+            way = "" if r.direction == "both" else f", {r.direction} only"
+            cut = ", cut short" if r.is_open else ""
+            what = f"round {r.number}{cut}{way}, from {r.sources} paper(s)"
+            if r.picked:
+                what += f", {r.picked} hand-picked"
+            if r.without_references:
+                what += f", {r.without_references} without a reference list"
+            if r.unanswered:
+                what += f", arXiv did not answer for {r.unanswered}"
+    return f"{what}: {step.brought}"
 
 
 def _verdict(survey: Survey) -> tuple[str, str]:
     """Whether the search has run dry, in words that also fit a summary, and the next
-    step. The stop rule (Wohlin/SYMBALS) is STOP_AFTER traced rounds in a row without a
-    new paper worth tracing. It does not count raw papers, which off-topic citation
-    tails inflate. What may still lead to another is not in the count, so it is named: a
-    paper that came in later by a search and was never traced."""
+    step. It has when two ways to find papers have, that do not depend on each other:
+
+    - the citations of every paper worth tracing were followed, which is where
+      snowballing ends (Wohlin 2014, doi 10.1145/2601248.2601268, section 3.3). Hubs are
+      passed over, but not when there is nothing else;
+    - since the last paper worth tracing came in, new searches returned
+      SEARCHED_ENOUGH papers.
+
+    Citations alone stay in the part of a field that the first searches found, and many
+    papers have no reference list to follow. It does not matter which papers were traced
+    in one round, so that tracing some more by hand proves nothing."""
     folder = survey.dir
     if older := survey.to_regrade:
         # First of all, as the order of the frontier learns from the grades.
@@ -108,39 +123,38 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     if not sources:
         none = f"no paper {_WORTH_TRACING} to trace from"
         return none, next_step("finds papers", *search)
-    rounds = _counted_rounds(survey)
-    if survey.rounds and not rounds:
-        return "not known: the rounds so far have no numbers", trace
-    new = _new_by_round(survey)
-    empty = len(list(takewhile(lambda n: not new[n], reversed(rounds))))
     untraced = sum(not p.is_hub and not _is_traced(p) for p in sources)
-    left = f"{untraced} paper(s) not traced both ways"
-    if empty >= STOP_AFTER:
-        row = f"{empty} traced rounds in a row without a new paper {_WORTH_TRACING}"
-        if untraced:
-            why = "traces them, unless you left them out on purpose"
-            return f"SATURATED but for {left}: {row}", next_step(why, "trace", folder)
-        done = f"SATURATED: {row}"
-        if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
-            return done, next_step("ranks what to read", "show", folder, "survey")
-        coverage = "gives the coverage for the summary"
-        return done, next_step(coverage, "status", folder, "--provenance")
-    streak = (
-        f"{empty} of {STOP_AFTER} rounds in a row without a new paper {_WORTH_TRACING}"
-    )
     if untraced:
-        return f"not saturated: {streak}, with {left}", trace
-    # Nothing is left to trace, and tracing the old papers again is no evidence. Only
-    # papers from elsewhere can go on from here.
-    stalled = f"not saturated but stalled: {streak}, and none left to trace"
-    return stalled, next_step("brings in papers no citation led to", *search)
+        left = f"{untraced} paper(s) {_WORTH_TRACING} not traced both ways"
+        return f"not saturated: {left}", trace
+    if not any(p.traced for p in sources):
+        smallest = min(sources, key=lambda p: p.cites)
+        verdict = f"not saturated: very many papers cite each one {_WORTH_TRACING}, so"
+        follows = "follows the citations of the one with the fewest"
+        by_name = next_step(follows, "trace", folder, "--from", smallest.id)
+        return f"{verdict} none was traced", by_name
+    check = survey.last_check
+    looked = f"since the last new paper {_WORTH_TRACING}"
+    if check.papers < SEARCHED_ENOUGH:
+        so_far = f"new searches returned {check.papers} of the {SEARCHED_ENOUGH} papers"
+        stands = f"not saturated: none is left to trace, but {looked} {so_far} it takes"
+        checks = "looks where no citation leads, in words not used yet"
+        return stands, next_step(checks, *search)
+    done = (
+        f"SATURATED: none is left to trace, and {looked} "
+        f"{check.searches} new search(es) returned {check.papers} papers"
+    )
+    if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
+        return done, next_step("ranks what to read", "show", folder, "survey")
+    coverage = "gives the coverage for the summary"
+    return done, next_step(coverage, "status", folder, "--provenance")
 
 
 def say_search(survey: Survey) -> None:
     """End a step of the search with how it stands and what comes next."""
-    verdict, step = _verdict(survey)
+    verdict, next_line = _verdict(survey)
     say(f"search: {verdict}")
-    say(step)
+    say(next_line)
 
 
 def _is_traced(p: Paper) -> bool:
@@ -175,20 +189,15 @@ def _provenance(survey: Survey) -> str:
     numbers come from the survey rather than from memory."""
     papers = survey.papers.values()
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
-    numbered = _new_by_round(survey)
-    del numbered[None]
     depth = ", ".join(f"pass {p}: {n}" for p, n in sorted(passes.items()))
     lines = [
         (
             f"- **Survey:** `{survey.dir}`: {len(papers)} papers, "
             f"{len(survey.citations)} citation edges."
         ),
-        f"- **Seeding:** {len(survey.queries)} queries.",
-        (
-            f"- **Tracing:** {len(_counted_rounds(survey))} counted round(s); "
-            f"{_traced(survey)}; "
-            f"new ones by round: {_by_round(numbered)} (stop rule k={STOP_AFTER})."
-        ),
+        f"- **Steps, each with its new papers {_WORTH_TRACING}:**",
+        *(f"  - {_step(step)}" for step in survey.steps),
+        f"- **Tracing:** {_traced(survey)}.",
         f"- **Saturation:** {_verdict(survey)[0]}.",
         f"- **Grades:** {by_grade(p.grade for p in papers)}.",
         f"- **Never read, even by title:** {_unread(survey)}.",
@@ -253,17 +262,12 @@ def status(survey: Survey, *, provenance: bool) -> int:
     if passes:
         depth = ", ".join(f"{n} at pass {p}" for p, n in sorted(passes.items()))
         say(f"  in the survey, from grade {IN_SURVEY} up: {depth}")
-    new = _new_by_round(survey)
-    if new:
-        say(f"  new papers {_WORTH_TRACING} by round: {_by_round(new)}")
+    if steps := survey.steps:
+        say(f"  steps, each with its new papers {_WORTH_TRACING}:")
+        for step in steps:
+            say(f"    {_step(step)}")
         say(f"  tracing: {_traced(survey)}")
-    if survey.rounds:
-        last = survey.rounds[-1]
-        say(
-            f"  last trace: {last.direction} from {last.sources} paper(s)",
-            f"→ {last.found} found, {last.new} new",
-        )
-    verdict, step = _verdict(survey)
+    verdict, next_line = _verdict(survey)
     say(f"  search: {verdict}")
     absent, dropped = _must_include(survey)
     if absent:
@@ -276,5 +280,5 @@ def status(survey: Survey, *, provenance: bool) -> int:
             f"  must-include left out: {', '.join(dropped)}. Judge it again, or say in",
             "the summary why it is out.",
         )
-    say(f"\n{_provenance(survey)}" if provenance else step)
+    say(f"\n{_provenance(survey)}" if provenance else next_line)
     return 0

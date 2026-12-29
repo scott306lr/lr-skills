@@ -8,7 +8,7 @@
   SUMMARY.md, atlas.json, atlas.html   written later
 
 Open one with `Survey.open(dir, world)` and read it through plain values (`Paper`,
-`Config`, `Round`). Those are frozen: the only way to change a survey is to call one
+`Config`, `Step`). Those are frozen: the only way to change a survey is to call one
 of its methods. Each call reads the folder afresh, makes its whole change and saves it
 before it returns. So there is nothing to remember to save, two commands can work on
 one folder, and a run that dies or fails leaves the survey as it was before the call
@@ -23,6 +23,7 @@ import json
 import math
 import re
 import shutil
+import unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -94,7 +95,8 @@ class Paper:
     reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
     # How it got here.
-    found_via: str  # "search:QUERY", "id:ID", "ref_of:PAPER", "cited_by:PAPER"...
+    # "search:QUERY", "id:ID", "ref_of:PAPER", "cited_by:PAPER"...
+    found_via: str
     round: int | None  # the trace round that found it (0 = seeded)
     traced: frozenset[Direction]
     is_hub: bool  # a trace passed over it because too many papers cite it
@@ -237,13 +239,40 @@ class FrameChange:
 
 @dataclass(frozen=True)
 class Round:
-    """A finished round of citation tracing, as it is on record."""
+    """A round of citation tracing, as it is on record."""
 
-    number: int | None  # None on rounds from before they were numbered
-    direction: str
+    number: int
+    is_open: bool  # it was cut short, and the next trace goes on with it
+    direction: str  # "backward", "forward" or "both"
     sources: int
-    found: int
-    new: int
+    picked: int  # how many of them were named
+    # The sources whose references neither S2 nor arXiv has, so that nobody looked at
+    # what these cite; and those for which arXiv may have them, but did not answer.
+    without_references: int
+    unanswered: int
+
+
+@dataclass(frozen=True)
+class Searches:
+    """The searches made between two rounds, or before the first."""
+
+    count: int
+    new: int  # papers they brought into the survey, of any grade
+
+
+@dataclass(frozen=True)
+class Named:
+    """Papers that came in by name between two rounds, or before the first."""
+
+    count: int
+
+
+@dataclass(frozen=True)
+class Step:
+    """A step of the search for papers, and what came of it."""
+
+    what: Searches | Named | Round
+    brought: int  # new papers that have grade TO_TRACE and up by now
 
 
 @dataclass(frozen=True)
@@ -265,6 +294,7 @@ class OpenRound:
     """What the round of citation tracing in progress has come to, over all its runs."""
 
     number: int
+    picked: int  # how many of its sources were named
     traced: frozenset[tuple[str, Direction]]  # by the id of the source
     sources: int  # that got an answer, whatever it was
     found: int
@@ -280,6 +310,20 @@ class OpenRound:
     # Else tracing a source again only read the answers kept in the folder, which hold
     # nothing new however much there is to find.
     is_evidence: bool
+
+    @property
+    def direction(self) -> str:
+        """Which way it went, or "both"."""
+        ways = {way for _, way in self.traced}
+        return ways.pop() if len(ways) == 1 else "both"
+
+
+@dataclass(frozen=True)
+class Check:
+    """What was searched for since the last paper worth tracing came in."""
+
+    searches: int
+    papers: int  # that these returned, each once, and known ones too
 
 
 @dataclass(frozen=True)
@@ -334,6 +378,9 @@ _Node = TypedDict(
         "thread": "str | None",
         "discovered_via": "str | None",
         "round": "int | None",
+        "after_round": "int | None",
+        "after_search": "int | None",
+        "last_search": "int | None",
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
         "hub_skipped": "int | None",
@@ -353,12 +400,24 @@ class _Edge(TypedDict):
     rel: str
 
 
+class _Origin(TypedDict):
+    """What a node says of how it got here."""
+
+    role: str
+    discovered_via: str
+    round: int
+    after_round: int
+    after_search: int
+    added: str
+
+
 class _Traced(TypedDict, total=False):
     """What tracing one direction of one source gave."""
 
     found: int
     new: int
     again: bool  # an earlier round traced it too
+    picked: bool  # it was named
     no_refs: bool  # S2 has none
     recovered: bool  # but its bibliography gave some
     unanswered: bool  # or could not be read, so nobody knows
@@ -369,8 +428,22 @@ class _Partial(TypedDict):
     edges: int
 
 
+class _Search(TypedDict):
+    """A request to S2. In `searches` they are numbered from 1, for `after_search` and
+    `last_search` of a node: the last one before it came in, and the last to return
+    it."""
+
+    query: str
+    limit: int
+    made_for: int  # the place in `frames`, as in `graded_for`
+    after_round: int  # how many rounds were on record
+    # It looked nowhere new, and is here for the papers that it brought all the same.
+    is_again: bool
+
+
 class _Trace(TypedDict, total=False):
     round: int
+    picked: int  # missing in old folders, as in the ledger
     direction: str
     sources: int
     skipped: int
@@ -380,6 +453,7 @@ class _Trace(TypedDict, total=False):
     edges_added: int
     no_refs: int
     arxiv_recovered: int
+    unanswered: int
 
 
 class _Rule(TypedDict, total=False):
@@ -419,6 +493,7 @@ class _Meta(TypedDict, total=False):
     # grade.
     frames: list[_Frame]
     seed_queries: list[str]
+    searches: list[_Search]  # with these queries, but for those from before it
     must_include: dict[str, str | None]
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
@@ -450,6 +525,7 @@ _TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
     "backward": "traced_back",
     "forward": "traced_fwd",
 }
+_BY_NAME = "id:"  # what `Paper.found_via` begins with when no search found it
 _SET_ASIDE = 1  # the grade that a rule gives
 _BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles read
 
@@ -519,6 +595,53 @@ def _as_paper(r: _Record) -> Paper:
         traced=frozenset(d for d, key in _TRACED_KEY.items() if r.get(key)),
         is_hub=bool(r.get("hub_skipped")),
         aliases=tuple(r.get("aliases") or ()),
+    )
+
+
+def _words_of(query: str) -> set[str]:
+    """What a search looks for. The signs in "C++" and "C#" are a part of it."""
+    words = unicodedata.normalize("NFKC", query).lower().split()
+    return {word.strip(",.;:?!'\"()") for word in words}
+
+
+def _came_in(r: _Node) -> tuple[int, bool, int]:
+    """When this record came in, against others: the searches after a round come before
+    the next one."""
+    number, after = r.get("round") or 0, r.get("after_round")
+    before = max(number - 1, 0) if after is None else after
+    return before, number > 0, r.get("after_search") or 0
+
+
+def _as_trace(r: OpenRound, skipped: int = 0, hubs: int = 0) -> _Trace:
+    """What goes on record of a round."""
+    return {
+        "round": r.number,
+        "direction": r.direction,
+        "picked": r.picked,
+        "sources": r.sources,
+        "skipped": skipped,
+        "hub_skipped": hubs,
+        "discovered": r.found,
+        "new": r.new,
+        "edges_added": r.new_citations,
+        "no_refs": len(r.without_references),
+        "arxiv_recovered": len(r.without_references) - len(r.lost),
+        "unanswered": len(r.unanswered),
+    }
+
+
+def _as_round(number: int, t: _Trace, *, is_open: bool) -> Round:
+    """A round from its record, of which old folders lack some."""
+    unanswered = t.get("unanswered") or 0
+    without = (t.get("no_refs") or 0) - (t.get("arxiv_recovered") or 0)
+    return Round(
+        number=number,
+        is_open=is_open,
+        direction=t.get("direction") or "both",
+        sources=t.get("sources") or 0,
+        picked=t.get("picked") or 0,
+        without_references=without - unanswered,
+        unanswered=unanswered,
     )
 
 
@@ -745,7 +868,10 @@ class _Contents:
 
     def progress(self) -> _Partial:
         """The ledger of the round in progress."""
-        return self.meta.get("trace_partial") or {"finished": {}, "edges": 0}
+        return self.meta.get("trace_partial") or {
+            "finished": {},
+            "edges": 0,
+        }
 
     def cite(self, citing: str, cited: str) -> None:
         """Record a citation, once and never of a paper by itself."""
@@ -829,6 +955,19 @@ class _Contents:
                 if r.get(flag):
                     k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
+        # The work came in with its first record, and any may have been found since.
+        first = min(records, key=_came_in)
+        if first is not k:
+            node = cast("dict[str, object]", cast("object", k))
+            for part in _Origin.__annotations__:
+                _ = node.pop(part, None)
+            node |= {
+                part: said
+                for part, said in first.items()
+                if part in _Origin.__annotations__
+            }
+        if last := max(r.get("last_search") or 0 for r in records):
+            k["last_search"] = last
         k["aliases"] = [pid for pid in aliases if pid != keep]
         self._known = None
         self.move_citations(dict.fromkeys(drops, keep))
@@ -1219,13 +1358,39 @@ class Survey:
         """The searches that were made."""
         return self._contents.meta.get("seed_queries") or []
 
-    def add_search(self, query: str, found: Sequence[S2Paper]) -> int:
-        """Enter the results of a seed query. Returns how many papers are new."""
+    def add_search(self, query: str, found: Sequence[S2Paper], limit: int) -> int:
+        """Enter the results of a seed query, the best first, for up to `limit` papers.
+        Returns how many papers are new. A search of the same words, in any order, looks
+        only at those past its old limit, whatever else it asks for, unless the papers
+        are judged against something else by now. One from before searches were on
+        record looks nowhere new, as nobody knows its limit."""
         with self._change() as c:
             queries = c.meta.setdefault("seed_queries", [])
-            if query not in queries:
+            searches = c.meta.setdefault("searches", [])
+            words = _words_of(query)
+            before = [s for s in searches if _words_of(s["query"]) == words]
+            looked_at = max(
+                (s["limit"] for s in before if c.holds(s["made_for"])), default=0
+            )
+            is_known = words in map(_words_of, queries)
+            if is_known and all(s["is_again"] for s in before):
+                looked_at = limit
+            is_again = looked_at >= limit
+            made: _Search = {
+                "query": query,
+                "limit": limit,
+                "made_for": c.frame,
+                "after_round": len(c.meta.get("traces") or []),
+                "is_again": is_again,
+            }
+            searches.append(made)
+            nodes, new = c.enter(found, self._origin("seed", f"search:{query}", 0))
+            if not is_known:
                 queries.append(query)
-            _, new = c.enter(found, self._origin("seed", f"search:{query}", 0))
+            for node in nodes[looked_at:]:
+                c.papers[node]["last_search"] = len(searches)
+            if is_again and not new:
+                _ = searches.pop()
         return new
 
     def add_named(self, records: Mapping[str, S2Paper | None]) -> int:
@@ -1241,10 +1406,16 @@ class Survey:
                 total += new
         return total
 
-    def _origin(self, role: str, via: str, number: int) -> dict[str, object]:
+    def _origin(self, role: str, via: str, number: int) -> _Origin:
         """What a node says of how it got here."""
-        today = self._world.today()
-        return {"role": role, "discovered_via": via, "round": number, "added": today}
+        return {
+            "role": role,
+            "discovered_via": via,
+            "round": number,
+            "after_round": len(self._contents.meta.get("traces") or []),
+            "after_search": len(self._contents.meta.get("searches") or []),
+            "added": self._world.today(),
+        }
 
     @property
     def must_include(self) -> dict[str, Paper | None]:
@@ -1275,6 +1446,7 @@ class Survey:
 
         return OpenRound(
             number=len(self._contents.meta.get("traces") or []) + 1,
+            picked=len({source for source, _, t in ledger if t.get("picked")}),
             traced=frozenset((source, way) for source, way, _ in ledger),
             sources=len({s for s, _, line in ledger if not line.get("unanswered")}),
             found=sum(t.get("found", 0) for t in lines),
@@ -1287,14 +1459,15 @@ class Survey:
             or any(not (t.get("again") or t.get("unanswered")) for t in lines),
         )
 
-    def add_traces(self, answers: Iterable[Answer]) -> None:
-        """Enter what tracing gave. It is one change, whose cost goes by the size of the
-        survey: so give many answers at once, when many are there."""
+    def add_traces(self, answers: Iterable[Answer], *, picked: bool = False) -> None:
+        """Enter what tracing gave; `picked` says that its sources were named. It is one
+        change, whose cost goes by the size of the survey: so give many answers at once,
+        when many are there."""
         with self._change() as c:
             for answer in answers:
-                self._add_trace(c, answer)
+                self._add_trace(c, answer, picked=picked)
 
-    def _add_trace(self, c: _Contents, answer: Answer) -> None:
+    def _add_trace(self, c: _Contents, answer: Answer, *, picked: bool) -> None:
         r = self._node(c, answer.source)
         node = r["paperId"]
         direction = answer.direction
@@ -1313,7 +1486,12 @@ class Survey:
                 c.cite(node, other)
             else:
                 c.cite(other, node)
-        line: _Traced = {"found": len(others), "new": new, "again": again}
+        line: _Traced = {
+            "found": len(others),
+            "new": new,
+            "again": again,
+            "picked": picked,
+        }
         if answer.from_arxiv:
             line["no_refs"] = True
             line["recovered"] = bool(others)
@@ -1333,45 +1511,74 @@ class Survey:
                 r = self._node(c, source)
                 r["hub_skipped"] = r.get("citationCount") or 0
 
-    def close_round(self, direction: str, *, skipped: int, hubs: int) -> OpenRound:
+    def close_round(self, *, skipped: int, hubs: int) -> OpenRound:
         """End the round and return what it came to. It goes on record if it is
-        evidence on how much of the field is still unseen.
-        `direction` is what was asked for, and the counts are of the sources passed
-        over, as already traced or as hubs."""
+        evidence on how much of the field is still unseen. The counts are of the papers
+        passed over, as already traced or as hubs."""
         with self._change() as c:
             done = self.open_round
             _ = c.meta.pop("trace_partial", None)
             if done.is_evidence:
-                c.meta.setdefault("traces", []).append(
-                    {
-                        "round": done.number,
-                        "direction": direction,
-                        "sources": done.sources,
-                        "skipped": skipped,
-                        "hub_skipped": hubs,
-                        "discovered": done.found,
-                        "new": done.new,
-                        "edges_added": done.new_citations,
-                        "no_refs": len(done.without_references),
-                        "arxiv_recovered": len(done.without_references)
-                        - len(done.lost),
-                    }
-                )
+                row = _as_trace(done, skipped, hubs)
+                c.meta.setdefault("traces", []).append(row)
         return done
 
     @property
-    def rounds(self) -> list[Round]:
-        """The rounds on record, the first one first."""
-        return [
-            Round(
-                number=t.get("round"),
-                direction=t.get("direction") or "",
-                sources=t.get("sources") or 0,
-                found=t.get("discovered") or 0,
-                new=t.get("new") or 0,
-            )
-            for t in self._contents.meta.get("traces") or []
+    def steps(self) -> list[Step]:
+        """What the search for papers did so far, in order: the first searches, each
+        round on record, and what was searched for or named between two of them.
+
+        What came in before its step was on record counts as from before the rounds."""
+        meta = self._contents.meta
+        traces = meta.get("traces") or []
+        rounds = [_as_round(n, t, is_open=False) for n, t in enumerate(traces, 1)]
+        if meta.get("trace_partial"):
+            now = self.open_round
+            rounds.append(_as_round(now.number, _as_trace(now), is_open=True))
+        searches = meta.get("searches") or []
+        made = Counter(s["after_round"] for s in searches)
+        # The queries from before searches were on record.
+        known = {s["query"] for s in searches if not s["is_again"]}
+        made[0] += len({*self.queries} - known)
+        new, brought = Counter[tuple[type, int]](), Counter[tuple[type, int]]()
+        worth_tracing = {p.id for p in self.graded(TO_TRACE)}
+        for p in self._papers.values():
+            if p.round:
+                step = Round, p.round
+            else:
+                kind = Named if p.found_via.startswith(_BY_NAME) else Searches
+                step = kind, self._contents.papers[p.id].get("after_round") or 0
+            new[step] += 1
+            brought[step] += p.id in worth_tracing
+        steps: list[Step] = []
+        for place in range(len(rounds) + 1):
+            if place:
+                steps.append(Step(rounds[place - 1], brought[Round, place]))
+            if made[place] or new[Searches, place]:
+                what = Searches(made[place], new[Searches, place])
+                steps.append(Step(what, brought[Searches, place]))
+            if named := new[Named, place]:
+                steps.append(Step(Named(named), brought[Named, place]))
+        return steps
+
+    @property
+    def last_check(self) -> Check:
+        """What was searched for since the last paper of grade TO_TRACE and up came in,
+        whatever brought it, and since the papers are judged against what they are now.
+        When an earlier question comes back, only searches in new words count for it.
+        Searches that are not on record were made before that, for all that is known."""
+        searches = self._contents.meta.get("searches") or []
+        nodes = self._contents.papers
+        came_in = [nodes[p.id].get("after_search") or 0 for p in self.graded(TO_TRACE)]
+        for_another = [
+            number
+            for number, s in enumerate(searches, 1)
+            if not self._contents.holds(s["made_for"])
         ]
+        since = max([0, *came_in, *for_another])
+        returned = sum((r.get("last_search") or 0) > since for r in nodes.values())
+        made = sum(not s["is_again"] for s in searches[since:])
+        return Check(made, returned)
 
     # -- duplicates
     #

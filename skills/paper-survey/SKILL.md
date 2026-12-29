@@ -147,24 +147,26 @@ question of its time, then `triage`, then `seed`, and go on from the `next:` lin
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. What it finds is the next
-frontier. Go back to step 3 until `status DIR` says SATURATED.
+frontier. Go back to step 3 until `status DIR` says SATURATED. It does when two ways to
+find papers have run dry: no paper of grade 4 and up is left to trace, and since the last
+new one of these came in, new searches returned enough papers, known or not.
 
+- **Search again once nothing is left to trace**, as the `next:` line says: in words that
+  the papers of grade 4 and 5 use and no search had yet.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
-  you have a reason to leave out. Trace those that `status` counts as not traced, unless
-  you left them out for drift.
+  you have a reason to leave out.
 - **Watch for drift**: a round whose new papers all belong to one downstream sub-field
-  that cites the topic but does not answer the question. Trace only the papers that do
-  (`trace DIR --from ID ID`). List the cluster with `show DIR frontier --title WORDS`
-  and grade it 1 or 2, as papers without a grade hold up the end of step 3.
+  that cites the topic but does not answer the question. List the cluster with
+  `show DIR frontier --title WORDS`. No paper of it bears on the answer, so none gets
+  more than a 3, and `trace` leaves them alone.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
-- **You may stop sooner** when the human wants a small survey, or when the search has
-  stalled and new phrasings bring nothing. Empty the frontier first, with `set-aside DIR
-  --early` if need be. Leave the "not saturated" that the coverage then has, and say
-  beside it why you stopped.
-- When arXiv did not answer, run the command it prints later. Papers it still lists as
-  without references go into the summary.
+- **You may stop sooner** when the human wants a small survey, or when each step in
+  `status` brings few new papers for what it looked at. Empty the frontier first, with
+  `set-aside DIR --early` if need be. Leave the "not saturated" that the coverage then
+  has, and say beside it why you stopped.
+- When arXiv did not answer, run the command it prints later.
 
 ## 5. Read the core
 
@@ -203,8 +205,8 @@ One coherent account of the field as it stands, with these sections:
 - **Open questions**: what is still moving.
 - **Possibilities the survey opens**: untested directions, best supported first.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
-  grade 4 and up but was not read in depth, what S2 lacks, and what had no references.
-  Also what the human changed at a check-in, or that nobody was there to answer.
+  grade 4 and up but was not read in depth, and what S2 lacks. Also what the human
+  changed at a check-in, or that nobody was there to answer.
 
 Write Open questions and Possibilities as numbered lists (`1. **Title.** body`, citing
 notes as `@key`), which the atlas shows as cards.

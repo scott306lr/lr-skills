@@ -224,7 +224,7 @@ def trace(
 
     def enter() -> None:
         if to_enter:
-            survey.add_traces(to_enter)
+            survey.add_traces(to_enter, picked=bool(named))
             to_enter.clear()
 
     warn(f"tracing {direction} from {len(sources)} paper(s)")
@@ -262,7 +262,7 @@ def trace(
             raise
 
     enter()
-    closed = survey.close_round(direction, skipped=skipped, hubs=len(hubs))
+    closed = survey.close_round(skipped=skipped, hubs=len(hubs))
     if not closed.is_evidence:
         say(
             f"nothing new: {skipped + closed.sources} paper(s) traced before,",

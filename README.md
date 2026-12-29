@@ -68,7 +68,7 @@ page is detail.
    the searches or any grade. It asks once more after the first round of citations and then
    runs to the end. For a survey without stops, say so when you start.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
-   and 3 repeat until new rounds bring no more of them.
+   and 3 repeat until neither citations nor new searches bring more of them.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a
    note for each paper.
 5. **Summarize.** You get the reading list, the state of the field, open questions,
