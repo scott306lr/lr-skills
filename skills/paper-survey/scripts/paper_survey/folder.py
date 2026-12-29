@@ -655,6 +655,11 @@ class _Contents:
                 _ = ids.setdefault(alias, pid)
         return ids
 
+    def grade(self, pid: str, grade: int) -> None:
+        """Give a paper this grade. Every grade that someone or a rule gives comes
+        through here."""
+        self.papers[pid]["grade"] = grade
+
     def progress(self) -> _Partial:
         """The ledger of the round in progress."""
         return self.meta.get("trace_partial") or {"finished": {}, "edges": 0}
@@ -955,7 +960,7 @@ class Survey:
                 r = self._node(c, pid)
                 judged.add(r["paperId"])
                 if t.grade is not None:
-                    r["grade"] = t.grade
+                    c.grade(r["paperId"], t.grade)
                     r["pass"] = max(r.get("pass") or 0, 1)
                 if t.reading_pass is not None:
                     r["pass"] = t.reading_pass
@@ -1023,8 +1028,8 @@ class Survey:
                 msg = f"nothing set aside: read on, as {stretch.so_far}\n{lists}"
                 raise SurveyError(msg)
             for p in rest:
-                r = c.papers[p.id]
-                r["grade"], r["pass"] = _SET_ASIDE, int(reviewed)
+                c.grade(p.id, _SET_ASIDE)
+                c.papers[p.id]["pass"] = int(reviewed)
             rule: _Rule = {
                 "date": self._world.today(),
                 "count": len(rest),
