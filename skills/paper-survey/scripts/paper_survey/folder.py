@@ -269,6 +269,13 @@ class SetAside:
     max_conn: int | None
     unless_title: str
 
+    @property
+    def is_early(self) -> bool:
+        """Whether the papers were left unread before the stop rule allowed it. Of a
+        rule from before that one nobody can say."""
+        too_soon = self.stretch is not None and not self.stretch.is_enough
+        return too_soon and not self.reviewed
+
 
 @dataclass(frozen=True)
 class FrameChange:
@@ -1532,6 +1539,13 @@ class Survey:
     def set_asides(self) -> list[SetAside]:
         """What `set_aside` did so far."""
         return [_as_set_aside(r) for r in self._contents.meta.get("auto_rules") or []]
+
+    @property
+    def is_cut_short(self) -> bool:
+        """Whether papers are unread that were set aside early. Which of several rules
+        left a paper unread is not on record, so in doubt it was that one."""
+        is_early = any(rule.is_early for rule in self.set_asides)
+        return is_early and any(p.is_set_aside_unread for p in self.inside)
 
     # -- seeding
     @property

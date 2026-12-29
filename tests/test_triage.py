@@ -788,10 +788,21 @@ def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
 ) -> None:
     _ = grade(long, *range(20))
     assert "set aside 80 paper(s)\n" in long.run("set-aside", "--early").out
-    why = "after 20 in a row that held nothing for the survey, where the stop rule asks"
-    assert f"80 papers, {why} for 96.\n" in long.run("status", "--provenance").out
+    why = (
+        "before the stop rule allowed it: it asks for 96 in a row that hold nothing for"
+    )
+    why += " the survey, and there were 20"
+    assert f"80 papers, {why}.\n" in long.run("status", "--provenance").out
     done = long.run("set-aside", "--early", "--reviewed", code=2)
     assert "not allowed with" in done.err
+
+
+def test_a_list_left_before_its_first_paper_was_read_is_told_as_one(
+    long: Folder,
+) -> None:
+    out = long.run("set-aside", "--early").out
+    assert "They were left before the stop rule allowed it: it asks for " in out
+    assert "in a row that hold nothing for the survey, and there were none\n" in out
 
 
 @pytest.mark.parametrize("line", ["aaaa1111 1", "aaaa1111 4 A"])

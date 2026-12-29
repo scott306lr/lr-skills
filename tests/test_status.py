@@ -342,6 +342,40 @@ def test_nothing_is_saturated_while_a_paper_waits_to_be_judged(
     assert "SATURATED" in frontier.run("set-aside", "--reviewed").out
 
 
+def test_nothing_is_saturated_over_papers_that_were_left_unread_early(
+    frontier: Folder,
+) -> None:
+    frontier.enter(KEEP, grade=4, **TRACED)
+    papers = known(frontier, 100)
+    _ = search(frontier, "one", *papers)
+    out = frontier.run("set-aside", "--early").out
+    assert "SATURATED" not in out
+    assert "search: not saturated: none is left to trace, and since the last new" in out
+    said = "returned 100 papers, but the reading ended before the stop rule allowed it"
+    assert f"{said}\n" in out
+    # The human chose that, so the survey goes on to its reading.
+    assert commands_in(out) == [["show", str(frontier.dir), "survey"]]
+    coverage = frontier.run("status", "--provenance").out
+    assert "- **Saturation:** not saturated: none is left to trace" in coverage
+    assert f"{said}.\n" in coverage
+    # Whoever reads them after all has the claim back.
+    out = frontier.judge("aaaa1111 1", "aaaa2222 1", "bbbb3333 1").out
+    assert "SATURATED" in out
+
+
+def test_a_list_that_was_read_until_the_stop_rule_allowed_is_saturated(
+    folder: Folder,
+) -> None:
+    folder.enter(KEEP, grade=4, **TRACED)
+    _ = search(folder, "one", *known(folder, 100))
+    rule = {"date": "2026-01-02", "count": 1, "reviewed": False}
+    enough = {**rule, "read_in_a_row": 96, "enough_in_a_row": 96}
+    before_it = {**rule, "max_conn": 1}
+    folder.enter(record("u1", "Never read"), grade=1, **{"pass": 0})
+    folder.set_meta(auto_rules=[enough, before_it])
+    assert "SATURATED" in folder.run("status").out
+
+
 @pytest.mark.parametrize("one_way", ["traced_back", "traced_fwd"])
 def test_a_paper_traced_one_way_is_not_done(folder: Folder, one_way: str) -> None:
     folder.enter(KEEP, grade=4, **{one_way: True})

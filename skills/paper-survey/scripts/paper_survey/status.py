@@ -58,10 +58,13 @@ def _outside(survey: Survey) -> str:
 
 
 def rests_on(stretch: Stretch) -> str:
-    """After what papers were left unread, and how safe that is."""
-    row = f"after {stretch.read} in a row that held nothing for the survey"
+    """When papers were left unread, and how safe that is."""
     if not stretch.is_enough:
-        return f"{row}, where the stop rule asks for {stretch.enough}"
+        return (
+            f"before the stop rule allowed it: it asks for {stretch.enough} in a row "
+            f"that hold nothing for the survey, and there were {stretch.read or 'none'}"
+        )
+    row = f"after {stretch.read} in a row that held nothing for the survey"
     sure = f"{float(1 - SURPRISE):.0%}"
     return (
         f"{row}; if more than 1 in {FOUND_PER_MISSED + 1} of all that belong were "
@@ -101,7 +104,11 @@ def _verdict(survey: Survey) -> tuple[str, str]:
 
     Citations alone stay in the part of a field that the first searches found, and many
     papers have no reference list to follow. It does not matter which papers were traced
-    in one round, so that tracing some more by hand proves nothing."""
+    in one round, so that tracing some more by hand proves nothing.
+
+    Neither proves anything of papers that were found and that nobody read. So a survey
+    that left them unread early is not called saturated, though its next step is the
+    same: the human chose to stop there."""
     folder = survey.dir
     if older := survey.to_regrade:
         # First of all, as the order of the frontier learns from the grades.
@@ -153,9 +160,14 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         checks = "looks where no citation leads, in words not used yet"
         return stands, next_step(checks, *search)
     done = (
-        f"SATURATED: none is left to trace, and {looked} "
+        f"none is left to trace, and {looked} "
         f"{check.searches} new search(es) returned {check.papers} papers"
     )
+    if survey.is_cut_short:
+        done = f"not saturated: {done}, but the reading ended before the stop rule "
+        done += "allowed it"
+    else:
+        done = f"SATURATED: {done}"
     if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
         return done, next_step("ranks what to read", "show", folder, "survey")
     coverage = "gives the coverage for the summary"
