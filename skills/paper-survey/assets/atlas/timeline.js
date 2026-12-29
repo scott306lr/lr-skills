@@ -111,33 +111,24 @@ $("#scroller").addEventListener("scroll", showBeyond, {passive: true});
 });
 ON_RESIZE.push(build);
 
-function visible(p){
-  if (!state.threads.has(p.thread)) return false;
-  if (state.shape.size && !state.shape.has(p.facets[SHAPE.facet])) return false;
-  if (state.ringOnly && !ringOf(p)) return false;
-  for (const f in state.filters){ if (state.filters[f].size && !state.filters[f].has(p.facets[f])) return false; }
-  return true;
-}
-function haystack(p){ return (p.title + " " + p.short + " " + Object.values(p.fields).join(" ")).toLowerCase(); }
-function applyFilters(){
+function markNodes(){
   const hl = state.highlight;
   document.querySelectorAll("#tl .node").forEach(function(g){
-    const p = P[g.dataset.k];
-    const hit = (state.q && haystack(p).indexOf(state.q) >= 0) || (hl && hl.has(p.key));
-    g.classList.toggle("dim", !visible(p) || ((state.q || hl) && !hit));
+    const p = P[g.dataset.k], hit = (state.q && matches(p, state)) || (hl && hl.has(p.key));
+    g.classList.toggle("dim", faded(p, state));
     g.classList.toggle("hit", !!hit);
     g.classList.toggle("sel", p.key === state.sel);
   });
   drawLinks();
-  ON_FILTER.forEach(function(f){ f(); });
 }
+ON_FILTER.push(markNodes);
 function curve(a, b){
   const A = POS[a], B = POS[b], mx = (A.x + B.x) / 2;
   return "M" + A.x + " " + A.y + "C" + mx + " " + A.y + " " + mx + " " + B.y + " " + B.x + " " + B.y;
 }
 function drawLinks(){
   const g = $("#links"); if (!g) return; g.innerHTML = "";
-  const show = function(k){ return visible(P[k]); };
+  const show = function(k){ return fits(P[k], state); };
   if (state.allLinks) DATA.edges.forEach(function(e){ if (show(e[0]) && show(e[1])) el("path", {d: curve(e[0], e[1]), fill: "none", stroke: "var(--muted)", "stroke-width": .6, opacity: .25}, g); });
   const s = state.sel; if (!s) return;
   (OUT[s] || []).forEach(function(b){ if (show(b)) el("path", {d: curve(s, b), fill: "none", stroke: "var(--muted)", "stroke-width": 1.6, opacity: .85}, g); });

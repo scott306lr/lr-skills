@@ -51,6 +51,7 @@ STYLES = ["base.css", "groups.css"]
 MODULES = [
     "text.js",
     "layout.js",
+    "filter.js",
     "core.js",
     "timeline.js",
     "detail.js",

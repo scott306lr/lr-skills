@@ -15,7 +15,7 @@ DATA.papers.forEach(function(p){
 });
 const gstate = {mode: store.get(NSKEY + "gmode") || "groups", coauth: true, cites: false, min: 1, sel: null, drawn: {}};
 
-function gvisible(g){ return g.works.some(function(k){ return P[k] && visible(P[k]); }); }
+function gvisible(g){ return g.works.some(function(k){ return P[k] && fits(P[k], state); }); }
 function gmatch(g){
   if (!state.q) return false;
   const hay = (g.label + " " + g.members.map(function(a){ return (PEOPLE[a] || {}).name || ""; }).join(" ") + " " +
@@ -170,7 +170,7 @@ function gfilter(){
       vis = gvisible(gg); hit = gmatch(gg); inSel = selGroups.indexOf(gg.id) >= 0; isSel = gstate.sel === gg.id;
     } else {
       const a = id.slice(2), p = PEOPLE[a];
-      vis = p.works.some(function(k){ return P[k] && visible(P[k]); });
+      vis = p.works.some(function(k){ return P[k] && fits(P[k], state); });
       hit = state.q && (p.name.toLowerCase().indexOf(state.q) >= 0);
       inSel = (P[selWork] && (P[selWork].people || []).indexOf(a) >= 0); isSel = gstate.sel === a;
     }

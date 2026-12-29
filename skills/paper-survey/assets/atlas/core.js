@@ -2,7 +2,7 @@
 // into a single <script>. A module adds a view with addTab(), reacts to the shared
 // filters through ON_FILTER, to the selected work through ON_SELECT and to another width
 // of the window through ON_RESIZE, and reads only DATA. What can be worked out without
-// the page is in text.js and layout.js.
+// the page is in text.js, layout.js and filter.js.
 const P = Object.create(null); DATA.papers.forEach(function(p){ P[p.key] = p; });
 const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });
@@ -36,8 +36,8 @@ const store = {
   set: function(k, v){ try { localStorage.setItem(k, v); } catch (e) {} },
 };
 const NSKEY = "atlas." + (DATA.id || "survey") + ".";
-// shape and filters[facet] are Sets of chosen facet values; an empty Set means All (see visible()).
-const state = {threads: new Set(ORDER), shape: new Set(), ringOnly: false, allLinks: false, q: "", filters: {},
+// What the user has chosen; filter.js says what each part of it that filters means.
+const state = {threads: new Set(ORDER), facets: [], q: "", allLinks: false,
   sel: store.get(NSKEY + "sel") || DATA.initial || (DATA.papers[0] || {}).key, tab: store.get(NSKEY + "tab") || ""};
 if (!P[state.sel]) state.sel = DATA.initial || (DATA.papers[0] || {}).key;
 state.highlight = null;   // Set of work keys another view asked the timeline to mark
@@ -83,9 +83,13 @@ $("#lede").textContent = DATA.lede || "";
   $("#stats").innerHTML = bits.join("");
 })();
 
+function applyFilters(){ ON_FILTER.forEach(function(f){ f(); }); }
+
 // ---------- controls ----------
-// A facet filter: a checkbox menu filling the Set `chosen`; an empty Set means All.
-function multiSelect(host, label, values, chosen){
+function facetFilter(facet){ const f = {facet: facet, chosen: new Set()}; state.facets.push(f); return f.chosen; }
+// A facet filter: a checkbox menu of the values.
+function multiSelect(host, label, facet, values){
+  const chosen = facetFilter(facet);
   host.innerHTML = '<details class="msel"><summary aria-label="Filter by ' + esc(label) + '">All</summary><div class="mopts">' +
     values.map(function(v){ return '<label><input type="checkbox" value="' + esc(v) + '"> ' + esc(words(v)) + "</label>"; }).join("") +
     '<button type="button" class="mclear">All</button></div></details>';
@@ -110,18 +114,18 @@ ORDER.forEach(function(t){
 });
 if (SHAPE.facet){
   $("#shapeLbl").textContent = SHAPE.label;
-  multiSelect($("#shapeSel"), SHAPE.label, SHAPE.values || [], state.shape);
+  multiSelect($("#shapeSel"), SHAPE.label, SHAPE.facet, SHAPE.values || []);
 } else $("#shapeGroup").hidden = true;
 if (RING.facet){
   $("#ringLbl").textContent = RING.label;
-  $("#ringOnly").onchange = function(e){ state.ringOnly = e.target.checked; applyFilters(); };
+  const chosen = facetFilter(RING.facet);
+  $("#ringOnly").onchange = function(e){ RING.solid.concat(RING.dashed).forEach(function(v){ e.target.checked ? chosen.add(v) : chosen.delete(v); }); applyFilters(); };
 } else $("#ringTog").hidden = true;
 FILTERS.forEach(function(f, i){
   const wrap = document.createElement("span"); wrap.className = "group";
   wrap.innerHTML = '<span class="lbl">' + esc(f.label) + '</span><span id="filter-' + i + '"></span>';
   $("#filterGroups").appendChild(wrap);
-  state.filters[f.facet] = new Set();
-  multiSelect(wrap.lastChild, f.label, f.values, state.filters[f.facet]);
+  multiSelect(wrap.lastChild, f.label, f.facet, f.values);
 });
 $("#allLinks").onchange = function(e){ state.allLinks = e.target.checked; drawLinks(); };
 $("#q").oninput = function(e){ state.q = e.target.value.trim().toLowerCase(); applyFilters(); };

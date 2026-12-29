@@ -28,7 +28,7 @@ def script(pytester: pytest.Pytester) -> Script:
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node, to run JavaScript")
-    names = ("text.js", "layout.js")
+    names = ("text.js", "layout.js", "filter.js")
     source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in names)
 
     def call(function: str, *args: object) -> object:
@@ -142,6 +142,53 @@ def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
 def test_names_are_shown_as_words(script: Script) -> None:
     assert script("words", "batch_evidence") == "batch evidence"
     assert script("words", "measured-serving") == "measured-serving"
+
+
+# -- the filters ---------------------------------------------------------------------
+WORK = {
+    "key": "k",
+    "thread": "A",
+    "title": "Fast Decoding",
+    "short": "FD",
+    "facets": {"kind": "exact"},
+    "fields": {"Problem": "Batches"},
+}
+ALL = {"threads": ["A", "B"], "facets": [], "q": ""}
+
+
+def chosen(*values: str) -> dict[str, object]:
+    return {"facets": [{"facet": "kind", "chosen": values}]}
+
+
+def rule(script: Script, name: str, on: dict[str, object]) -> object:
+    """What a rule of filter.js says of the work when the user has chosen this."""
+    call = f"""(p, on) => {name}(p, {{...on,
+        threads: new Set(on.threads),
+        facets: on.facets.map((f) => ({{...f, chosen: new Set(f.chosen)}})),
+        highlight: on.highlight ? new Set(on.highlight) : null}})"""
+    return script(call, WORK, {**ALL, **on})
+
+
+@pytest.mark.parametrize(
+    ("on", "fades"),
+    [
+        ({}, False),
+        ({"threads": ["B"]}, True),
+        (chosen(), False),
+        (chosen("exact", "lossy"), False),
+        (chosen("lossy"), True),
+        *(({"q": q}, False) for q in ("fast dec", "fd", "batches")),
+        ({"q": "exact"}, True),
+        ({"highlight": ["k"]}, False),
+        ({"highlight": ["x"]}, True),
+        ({"highlight": ["x"], "q": "fast"}, False),
+        ({"highlight": ["k"], "threads": ["B"]}, True),
+    ],
+)
+def test_the_timeline_fades_what_the_filters_leave_out(
+    script: Script, on: dict[str, object], *, fades: bool
+) -> None:
+    assert rule(script, "faded", on) == fades
 
 
 # -- the timeline --------------------------------------------------------------------
