@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from paper_survey import notes
 from paper_survey.folder import (
     DECISIONS,
     DEEP_READ,
@@ -219,35 +220,32 @@ def show(survey: Survey, view: View, only: Filter, *, full: bool) -> int:
 
 
 # -- recording decisions -------------------------------------------------------------
-def _judgement(survey: Survey, line: str) -> tuple[str, Triage]:
-    """What one line says, and of which paper. Raises SurveyError with every problem."""
+def _judgement(survey: Survey, line: str) -> tuple[str, Triage, list[str]]:
+    """What one line says, of which paper, and every problem with it but for a thread
+    that the survey does not have."""
     match line.split():
         case [token, relevance, decision, *rest] if len(rest) <= 1:
             pass
         case _:
-            msg = f"want '{LINE}', got {line.strip()!r}"
-            raise SurveyError(msg)
-    # "-" leaves that part as it is.
-    thread = next((t for t in rest if t != "-"), None)
-    errors: list[str] = []
+            return "", Triage(), [f"want '{LINE}', got {line.strip()!r}"]
+    problems: list[str] = []
     pid = ""
     try:
         pid = survey.find(token).id
     except SurveyError as e:
-        errors.append(str(e))
+        problems.append(str(e))
+    # "-" leaves that part as it is.
     if relevance not in {"-", *map(str, RELEVANCES)}:
-        errors.append(f"relevance must be 1-5 (5 = core) or -, got {relevance!r}")
+        problems.append(f"relevance must be 1-5 (5 = core) or -, got {relevance!r}")
     if decision not in {"-", *DECISIONS}:
-        errors.append(f"decision must be {', '.join(DECISIONS)} or -, got {decision!r}")
-    if thread and (problem := survey.config.no_thread(thread)):
-        errors.append(problem)
-    if errors:
-        raise SurveyError("; ".join(errors))
-    return pid, Triage(
-        relevance=None if relevance == "-" else int(relevance),
+        known = ", ".join(DECISIONS)
+        problems.append(f"decision must be {known} or -, got {decision!r}")
+    said = Triage(
+        relevance=next((r for r in RELEVANCES if str(r) == relevance), None),
         decision=next((d for d in DECISIONS if d == decision), None),
-        thread=thread,
+        thread=next((t for t in rest if t != "-"), None),
     )
+    return pid, said, problems
 
 
 def triage(survey: Survey, text: str) -> int:
@@ -255,14 +253,20 @@ def triage(survey: Survey, text: str) -> int:
     wrong none is recorded, so that the same text can be corrected and sent again."""
     judgements: list[tuple[str, Triage]] = []
     errors: list[str] = []
+    missing: dict[str, None] = {}  # threads, each once however many lines name it
     for n, line in enumerate(text.splitlines(), 1):
-        if said := line.partition("#")[0].strip():
-            try:
-                judgements.append(_judgement(survey, said))
-            except SurveyError as e:
-                errors.append(f"line {n}: {e}")
+        if written := line.partition("#")[0].strip():
+            pid, said, problems = _judgement(survey, written)
+            if said.thread and (unknown := survey.config.no_thread(said.thread)):
+                problems.append(unknown)
+                missing[said.thread] = None
+            if problems:
+                errors.append(f"line {n}: {'; '.join(problems)}")
+            else:
+                judgements.append((pid, said))
     if errors:
-        raise SurveyError("\n".join([*errors, "nothing recorded"]))
+        steps = map(survey.step_to_define, missing)
+        raise SurveyError("\n".join([*errors, "nothing recorded", *steps]))
     if not judgements:
         msg = f"nothing to record: write a '{LINE}' line per paper to standard input"
         raise SurveyError(msg)
@@ -312,15 +316,10 @@ def dupes(survey: Survey) -> int:
         _ = report(same)
     if certain:
         say(next_step("folds each of these groups into one", "merge", survey.dir))
-    known = [{p.id for p in same.papers} for same in certain]
-    alike = [
-        pair
-        for pair in survey.similar_titles(_SAME_TITLE)
-        if not any({p.id for p in pair.papers} <= group for group in known)
-    ]
-    say(f"# {len(alike)} pair(s) with nearly the same title: check each")
-    for pair in alike:
-        ids = report(pair)
+    alike = survey.look_alikes(_SAME_TITLE)
+    say(f"# {len(alike)} group(s) that may be one work by their titles: check each")
+    for same in alike:
+        ids = report(same)
         say(next_step("if they are one work", "merge", survey.dir, *ids))
     return 0
 
@@ -341,9 +340,9 @@ def merge(survey: Survey, tokens: Sequence[str]) -> int:
         survey.merge(into.id, [p.id for p in others])
         keep = survey.find(into.id)  # an earlier group may have folded it
         say(f"folded {len(others)} into {survey.short_id(keep)} ({keep.title})")
-    if groups:
-        names = "names a work that has two notes now, as these are left alone"
-        say(next_step(names, "check-notes", survey.dir))
-    else:
+    if not groups:
         say("nothing to fold: no papers are certain to be one work")
+    if notes.shared(survey, notes.read_notes(survey)):
+        names = "names the work that has two notes, as a merge leaves these alone"
+        say(next_step(names, "check-notes", survey.dir))
     return 0

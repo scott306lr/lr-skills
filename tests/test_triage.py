@@ -377,6 +377,20 @@ def test_triage_records_nothing_when_a_line_is_wrong(
     assert frontier.files() == before
 
 
+def test_a_thread_that_is_missing_can_be_defined(frontier: Folder) -> None:
+    lines = ("aaaa1 5 keep Z", "aaaa2 9 keep Z", "bbbb 3 maybe Y")
+    done = frontier.judge(*lines, code=1)
+    assert (
+        "got '9'; no thread 'Z': the survey has A, B, so define it first\n" in done.err
+    )
+    place = str(frontier.dir)
+    steps = [["init", place, "--thread", f"{tid}:NAME"] for tid in "ZY"]
+    assert commands_in(done.err) == steps
+    for command, _, *flags in steps:
+        _ = frontier.run(command, *flags)
+    _ = frontier.judge("aaaa1 5 keep Z", "bbbb 3 maybe Y")
+
+
 def test_every_wrong_line_is_named_and_so_is_an_empty_input(frontier: Folder) -> None:
     done = frontier.judge("aaaa 9 keeep", "zzzz 1 keep", code=1)
     assert (
@@ -513,7 +527,7 @@ arxiv:2401.1:
   dup22|0|2025|10|keep 5 p2 A|same paper under two ids for testing
   keep1|1|2025|10|discard 1 p1|Same Paper Under Two Ids For Testing
 next: survey.py merge {doubled.dir}  # folds each of these groups into one
-# 0 pair(s) with nearly the same title: check each
+# 0 group(s) that may be one work by their titles: check each
 """
     )
     assert doubled.files() == before
@@ -621,7 +635,7 @@ def test_a_doi_or_a_long_title_and_its_year_mark_duplicates(folder: Folder) -> N
     found = set(re.findall(r"^  (\w\d)\|", certain, re.MULTILINE))
     assert found == {"d1", "d2", "t1", "t2"}
     # What is certain is not asked about again; a year far off is no near miss.
-    assert "# 0 pair(s)" in similar
+    assert "# 0 group(s)" in similar
 
 
 def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> None:
@@ -633,6 +647,7 @@ def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> N
     done = folder.run("merge")
     assert set(folder.papers()) == {"one"}
     assert done.out.count("into one (One)") == 2
+    assert commands_in(done.out) == []  # there is no note to look after
 
 
 def test_papers_can_be_merged_by_hand(doubled: Folder) -> None:
@@ -662,7 +677,7 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     folder: Folder,
 ) -> None:
     title = (
-        "Speculative Verification: Exploiting Information Gain {} Speculative Decoding"
+        "Speculative Verification, Exploiting Information Gain {} Speculative Decoding"
     )
     folder.enter(
         record("aa", title.format("for"), 2026, cites=20),
@@ -671,7 +686,8 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
         record("dd", "A completely different paper about expert offloading", 2025),
     )
     out = folder.run("dupes").out
-    assert "# 1 pair(s) with nearly the same title" in out  # cc is four years off
+    assert "# 1 group(s) that may be one work" in out
+    assert re.search(r"^titles 0\.\d{3} alike:\n  aa\|", out, re.MULTILINE)
     assert f"next: survey.py merge {folder.dir} aa bb  # if they are one work" in out
     _ = folder.judge("bb - keep")
     assert f"merge {folder.dir} bb aa " in folder.run("dupes").out
@@ -684,6 +700,29 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     pairs = [set(argv[2:]) for argv in commands if argv[2:]]
     assert pairs[0] == {"aa", "ee"}
     assert sum("ee" in pair for pair in pairs) == 3
+
+
+def test_a_retitled_work_is_known_by_its_name_and_first_author(folder: Folder) -> None:
+    def named(pid: str, title: str, year: int, author: str = "Zi-Kun Li") -> Record:
+        return {**record(pid, title, year), "authors": [{"name": author}]}
+
+    folder.enter(
+        named("a1", "AdaServe: SLO-Customized LLM Serving", 2023, "Zikun Li"),
+        named("a2", "AdaServe: Accelerating Multi-SLO Serving", 2026),
+        named("a3", "ADAServe : Fine-Grained Decoding", 2026),
+        named("b1", "AdaServe: Someone else took the name", 2026, "Ada Lovelace"),
+        named("b2", "AdaServe-2: Not the same work", 2026),
+        named("c1", "AdaServe", 2026),
+        {**named("d1", "AdaServe: Nobody's", 2026), "authors": []},
+        named("e1", ": No name at all", 2026),
+        named("e2", ": No name either", 2026),
+    )
+    out = folder.run("dupes").out
+    assert "# 1 group(s) that may be one work by their titles" in out
+    assert "\none name and first author:\n  a1|" in out
+    assert commands_in(out) == [["merge", str(folder.dir), "a1", "a2", "a3"]]
+    _ = folder.run("merge", "a1", "a2", "a3")
+    assert "# 0 group(s) that may be" in folder.run("dupes").out
 
 
 def test_a_merge_needs_two_papers(doubled: Folder) -> None:

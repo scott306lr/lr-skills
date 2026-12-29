@@ -463,6 +463,15 @@ def _identity(p: Paper) -> list[str]:
     return keys
 
 
+def _own_name(p: Paper) -> tuple[str, str] | None:
+    """What a paper calls its work, before the colon of the title, and the surname of
+    its first author. Both outlive a new title. None when it lacks one."""
+    name, colon, _ = p.title.partition(":")
+    surname = (p.authors[0].split() or [""])[-1] if p.authors else ""
+    own = normal_title(name), normal_title(surname)
+    return own if colon and all(own) else None
+
+
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
     """The most firmly decided, most deeply read, most cited paper first."""
     return tuple(
@@ -691,6 +700,10 @@ class Survey:
         else:
             msg = f"no paper of the survey has the id {token!r}"
         raise SurveyError(msg)
+
+    def step_to_define(self, tid: str) -> str:
+        """The next step for a thread the survey does not have."""
+        return next_step("defines it", "init", self.dir, "--thread", f"{tid}:NAME")
 
     def find_all(self, tokens: Iterable[str]) -> list[Paper]:
         """The papers that `find` gives, each once. The error names every token that
@@ -997,10 +1010,28 @@ class Survey:
                 _ = groups.setdefault(tuple(same), key)
         return [Duplicates(key, _best_first(same)) for same, key in groups.items()]
 
-    def similar_titles(self, threshold: float) -> list[Duplicates]:
-        """Pairs whose titles are at least `threshold` similar (0-1) and whose years
-        are equal or adjacent, the most similar first: near-duplicates to check by
-        hand, such as a one-word title change. The reason is the similarity."""
+    def look_alikes(self, threshold: float) -> list[Duplicates]:
+        """Papers that may be one work, to check by hand, without those that
+        `duplicates` is certain of: first the groups with one name before the colon of
+        the title and one first author, as a retitled preprint has. Then pairs whose
+        titles are at least `threshold` similar (0-1) and whose years are equal or
+        adjacent, the most similar first."""
+        groups = {frozenset(same.papers) for same in self.duplicates()}
+        out: list[Duplicates] = []
+
+        def add(reason: str, papers: Collection[Paper]) -> None:
+            if len(papers) > 1 and not any(
+                group.issuperset(papers) for group in groups
+            ):
+                groups.add(frozenset(papers))
+                out.append(Duplicates(reason, _best_first(papers)))
+
+        named: dict[tuple[str, str], list[Paper]] = {}
+        for p in self._papers.values():
+            if own := _own_name(p):
+                named.setdefault(own, []).append(p)
+        for same in named.values():
+            add("one name and first author", same)
         titles = {
             pid: title
             for pid, p in self._papers.items()
@@ -1032,10 +1063,9 @@ class Survey:
                     and matcher.ratio() >= threshold
                 ):
                     pairs.append((matcher.ratio(), a, b))
-        return [
-            Duplicates(f"{ratio:.3f}", _best_first((self._papers[a], self._papers[b])))
-            for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0])
-        ]
+        for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0]):
+            add(f"titles {ratio:.3f} alike", (self._papers[a], self._papers[b]))
+        return out
 
     def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it

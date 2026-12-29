@@ -573,7 +573,8 @@ def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
     read: Folder,
 ) -> None:
     complete(read)
-    _ = read.run("merge", "k2", "k1")
+    done = read.run("merge", "k2", "k1")
+    assert commands_in(done.out) == [["check-notes", str(read.dir)]]
     out = read.run("check-notes", code=1).out
     assert "paper k2 has 2 notes: " in out
     read.note("k2").unlink()
@@ -591,7 +592,7 @@ def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
 def test_set_changes_only_the_frontmatter(noted: Folder) -> None:
     note = noted.note("k1")
     before, body = note.read_text(encoding="utf-8").split("\n---\n", 1)
-    fields = ("guarantee=lossy", "thread=A", "pass=2", "extra_note=see appendix B")
+    fields = ("guarantee=lossy", "thread=A", "pass=2")
     _ = noted.edit(note.stem.removeprefix("@"), *fields)
     head, after = note.read_text(encoding="utf-8").split("\n---\n", 1)
     expected = (
@@ -599,8 +600,18 @@ def test_set_changes_only_the_frontmatter(noted: Folder) -> None:
         .replace("thread: ", "thread: A")
         .replace("pass: 1", "pass: 2")
     )
-    assert head == f"{expected}\nextra_note: see appendix B"
+    assert head == expected
     assert after == body
+
+
+def test_set_knows_the_fields_a_note_has_and_those_it_may_lack(noted: Folder) -> None:
+    note = noted.note("k1")
+    # An old note has no line for `short`, and someone gave this one a field of theirs.
+    rewrite(note, ("short: ", "mine: a\nshirt: "))
+    _ = noted.edit(note.stem, "short=MoE", "mine=b")
+    text = note.read_text(encoding="utf-8")
+    assert "\nshort: MoE\n---\n" in text
+    assert "\nmine: b\n" in text
 
 
 def test_set_reads_many_lines(noted: Folder) -> None:
@@ -632,6 +643,8 @@ def test_set_reads_many_lines(noted: Folder) -> None:
         (["guarantee="], "guarantee=(blank) not in ['lossless', 'lossy']"),
         (["relevance=6"], "relevance=6 not in"),
         (["decision=yes"], "decision=yes not in"),
+        (["counter=yes"], "counter=yes not in ['true', 'false']"),
+        (["short=MoE", "colour=red"], "no field 'colour': a note has decision, pass"),
     ],
 )
 def test_set_refuses_what_would_spoil_a_note(
@@ -760,6 +773,8 @@ def test_a_brief_goes_by_the_thread_of_a_note_and_then_of_the_paper(
 def test_there_is_no_brief_without_something_to_read(assigned: Folder) -> None:
     done = assigned.run("brief", "Z", code=1)
     assert "no thread 'Z'" in done.err
+    define = ["init", str(assigned.dir), "--thread", "Z:NAME"]
+    assert commands_in(done.err) == [define]
     _ = assigned.edit(assigned.note("k3").stem, "pass=2")
     done = assigned.run("brief", "B", code=1)
     assert "thread B has no note left to fill in" in done.err

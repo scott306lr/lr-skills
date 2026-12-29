@@ -323,20 +323,14 @@ def _thread(survey: Survey, note: Note) -> str:
 
 
 # -- check ---------------------------------------------------------------------
-def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
+def problems(survey: Survey, notes: Collection[Note]) -> list[str]:
     """What is wrong: every pass is one and every thread one of the survey's; a note
     that was read is complete, has a thread and has valid facets; no two notes are on
     one work."""
     config = survey.config
     out: list[str] = []
-    by_work: dict[str, list[tuple[str, str]]] = {}  # the notes, each with its paper
     for note in notes:
         where, stated = f"@{note.key}", note.frontmatter
-        paper = survey.get(note.paper_id)
-        if paper:
-            arxiv = f"arXiv {paper.arxiv.lower()}" if paper.arxiv else ""
-            work = arxiv or f"paper {paper.id}"
-            by_work.setdefault(work, []).append((where, paper.id))
         read = not _is_unread(survey, note)
         # What a note that was read must have, and what no note may get wrong.
         needed = [*config.facets, "thread"] if read else []
@@ -347,17 +341,29 @@ def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
                 out.append(f"{where}: {problem}")
         if read and (blank := note.unanswered(config)):
             out.append(f"{where}: {_no_answer(blank)}")
+    return out + shared(survey, notes)
+
+
+def shared(survey: Survey, notes: Iterable[Note]) -> list[str]:
+    """The works that have several notes, each with what to do."""
+    by_work: dict[str, list[tuple[str, str]]] = {}  # the notes, each with its paper
+    for note in notes:
+        if paper := survey.get(note.paper_id):
+            arxiv = f"arXiv {paper.arxiv.lower()}" if paper.arxiv else ""
+            work = arxiv or f"paper {paper.id}"
+            by_work.setdefault(work, []).append((f"@{note.key}", paper.id))
+    out: list[str] = []
     for work, about in by_work.items():
         if len(about) > 1:
-            shared = (
+            problem = (
                 f"{work} has {len(about)} notes: {', '.join(key for key, _ in about)} "
                 "(move what they say into one, and delete the others)"
             )
             papers = {pid for _, pid in about}
             if len(papers) > 1:  # else the paper without a note gets one again
                 fold = next_step("folds them into one", "merge", survey.dir)
-                shared += f"; the survey has it as {len(papers)} papers\n{fold}"
-            out.append(shared)
+                problem += f"; the survey has it as {len(papers)} papers\n{fold}"
+            out.append(problem)
     return out
 
 
@@ -430,6 +436,7 @@ _ENUMS = {
     "decision": DECISIONS,
     "pass": tuple(map(str, PASSES)),
     "relevance": tuple(map(str, RELEVANCES)),
+    "counter": ("true", "false"),
 }
 
 
@@ -477,6 +484,8 @@ def _edits(
     if not pairs:
         msg = f"{path.name}: no field=value given"
         raise SurveyError(msg)
+    has = [*_ENUMS, "thread", "short", *survey.config.facets]
+    known = {*has, *_parsed(path, ()).frontmatter}
     edits: list[tuple[str, str]] = []
     wrong: list[str] = []
     for pair in pairs:
@@ -484,6 +493,8 @@ def _edits(
         problem = f"want field=value, got {pair!r}"
         if eq:
             problem = edit_problem(survey.config, field, value)
+            if not problem and field not in known:
+                problem = f"no field {field!r}: a note has {', '.join(has)}"
         if problem:
             wrong.append(f"{path.stem}: {problem}")
         edits.append((field, value))
@@ -562,8 +573,7 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
     read."""
     config = survey.config
     if problem := config.no_thread(thread):
-        define = next_step("defines one", "init", survey.dir, "--thread", "ID:NAME")
-        msg = f"{problem}\n{define}"
+        msg = f"{problem}\n{survey.step_to_define(thread)}"
         raise SurveyError(msg)
     unread = _unread(survey)
     keys = [note.key for note in unread if _thread(survey, note) == thread]

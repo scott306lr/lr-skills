@@ -110,9 +110,11 @@ def test_the_skill_names_commands_that_exist(runner: Runner) -> None:
             assert f"{flag} " in helps or flag == "--help", (flag, about)
 
 
-def test_the_example_of_the_skill_is_taken(folder: Folder) -> None:
+def test_the_examples_of_the_skill_are_taken(folder: Folder) -> None:
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     lines = text.partition("<<'END'\n")[2].partition("END\n")[0]
+    init = text.partition("survey.py init DIR ")[2].partition("```")[0]
+    _ = folder.run("init", *shlex.split(init.replace("\\\n", "")))
     ids = [line.split()[0] for line in lines.splitlines()]
     folder.enter(*(record(f"{pid}ffff", f"Paper {pid}") for pid in ids))
     assert "recorded 2 paper(s)" in folder.run("triage", stdin=lines).out
