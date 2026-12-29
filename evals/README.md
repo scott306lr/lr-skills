@@ -231,9 +231,9 @@ more than one grade apart.
 `frames.json` has a question, a scope and a criterion for two reviews on computer science,
 under `surveys`, from their titles and abstracts alone. Run the skill on one in a fresh
 session, to the end, and at its check-ins only say to go on. `recall REVIEW DIR` then says
-how many of the papers that the experts included are at each grade, set aside unread or
-never seen, and names the missed ones. It also says how large the survey is, as one that
-keeps everything would miss nothing.
+how many of the papers that the experts included are at each grade, set aside unread,
+outside the years or never seen, and names the missed ones. It also says how large the
+survey is, as one that keeps everything would miss nothing.
 
 **Results: not run yet.**
 

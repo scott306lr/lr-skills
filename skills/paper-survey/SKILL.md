@@ -44,15 +44,16 @@ which, and once `check` passes run the `next:` command, which goes on from there
 Look in the working directory for surveys and notes already written: the papers they
 cite are must-includes, and what they cover narrows the question. Then settle with the
 human, recommending an answer to each: the question in a line or two, what is in and out
-of scope, the must-include papers, what the result is for, and what makes one paper on
-the topic matter more to them than another. Scope found late costs a second survey, so do
-this however briefly they asked.
+of scope, from which years, the must-include papers, what the result is for, and what
+makes one paper on the topic matter more to them than another. Scope found late costs a
+second survey, so do this however briefly they asked.
 
 `init DIR` records it, and adds to it when you run it again:
 
 ```bash
 python3 .../survey.py init DIR --question "What keeps speculation fast in big batches?" \
-  --scope "In: LLM serving. Out: training, vision." --target "our vLLM server" \
+  --scope "In: LLM serving. Out: training, vision." --years 2019- \
+  --target "our vLLM server" \
   --criterion "Measured at batch 32 and up" --criterion "Runs on one GPU" \
   --field "Batch result:speedup by batch size, with model and hardware" \
   --facet "control=fixed,adaptive:whether the draft length changes at run time"
@@ -60,10 +61,12 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
 
 Judge papers against the scope, the target, which is the system or experiment the survey
 serves, and the criteria. To change the criteria give them all, as they replace those from
-before. Every note answers the fields in words, and a facet with one of its values.
+before. The years need no judging: the program leaves papers from outside them out, but
+for those that `seed --id` names. Every note answers the fields in words, and a facet with
+one of its values.
 
-Done when the human has confirmed the question, scope, criteria and must-includes as you
-stated them back, and `init` holds the first three.
+Done when the human has confirmed the question, scope, years, criteria and must-includes
+as you stated them back, and `init` holds the first four.
 
 ## 2. Seed
 
@@ -139,9 +142,10 @@ screen:
 - two or three searches you would add, and what you would narrow or widen.
 
 End with one question that "yes" can answer: whether to go on as you recommend. The human
-may instead raise or lower papers, change the question, scope, target or criteria, add or
-drop searches, or say how wide to go. Do that with `init` first, as a grade counts for the
-question of its time, then `triage`, then `seed`, and go on from the `next:` line.
+may instead raise or lower papers, change the question, scope, years, target or criteria,
+add or drop searches, or say how wide to go. Do that with `init` first, as a grade counts
+for the question of its time, then `triage`, then `seed`, and go on from the `next:` line.
+Other years put no grade in doubt, but the searches have to be made again.
 
 ## 4. Trace, and repeat
 

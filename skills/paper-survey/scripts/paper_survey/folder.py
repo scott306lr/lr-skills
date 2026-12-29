@@ -2,7 +2,8 @@
 
   papers.jsonl   one node per line: what S2 says of the paper, then its triage
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
-  meta.json      question, scope, target, criteria, seed queries, trace history, config
+  meta.json      question, scope, years, target, criteria, seed queries, trace history,
+                 config
   .cache/        raw answers of S2 and arXiv (never refetched), and the lock
   notes/         per-paper @citekey.md notes
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -128,11 +129,48 @@ class Facet:
 
 
 @dataclass(frozen=True)
+class Years:
+    """From when to when papers belong in the survey. None is no limit on that side."""
+
+    first: int | None = None
+    last: int | None = None
+
+    @classmethod
+    def read(cls, text: str) -> Years:
+        """Years as S2 has them: 2019-, -2022, 2018-2022 or 2020, and "" for no limit.
+        Raises ValueError for anything else."""
+        first, dash, last = (part.strip() for part in text.partition("-"))
+        if odd := [year for year in (first, last) if not re.fullmatch(r"\d{4}|", year)]:
+            msg = f"{odd[0]!r} is no year"
+            raise ValueError(msg)
+        limits = [int(year) if year else None for year in (first, last)]
+        years = cls(*limits) if dash else cls(limits[0], limits[0])
+        if years.first and years.last and years.first > years.last:
+            msg = f"{years.first} is after {years.last}"
+            raise ValueError(msg)
+        return years
+
+    @property
+    def text(self) -> str:
+        """What `read` takes for these."""
+        if self.first and self.first == self.last:
+            return str(self.first)
+        if self == Years():
+            return ""
+        return f"{self.first or ''}-{self.last or ''}"
+
+    def __contains__(self, year: int | None) -> bool:
+        """Whether a paper of this year may belong. One without a year may."""
+        return year is None or (self.first or year) <= year <= (self.last or year)
+
+
+@dataclass(frozen=True)
 class Config:
     """What the survey is about and what its deep reads record."""
 
     question: str = ""
     scope: str = ""  # what belongs in the survey and what does not
+    years: Years = Years()
     target: str = ""  # the system or experiment the survey serves
     criteria: tuple[str, ...] = ()  # what makes a paper matter to the user
     # name -> what to answer
@@ -142,7 +180,8 @@ class Config:
 
     @property
     def aims(self) -> list[tuple[str, str]]:
-        """What to judge a paper against, each line with its name."""
+        """What to judge a paper against, each line with its name. The years are none of
+        it: the program goes by them, and no grade is in doubt when they change."""
         lines = [("question", self.question)]
         lines += [("scope", self.scope), ("target", self.target)]
         lines += [("criterion", criterion) for criterion in self.criteria]
@@ -329,6 +368,14 @@ class OpenRound:
 
 
 @dataclass(frozen=True)
+class Repeat:
+    """Searches to make again."""
+
+    queries: tuple[str, ...]
+    limit: int  # the highest that one of them had, and 0 when nobody knows
+
+
+@dataclass(frozen=True)
 class Check:
     """What was searched for since the last paper worth tracing came in."""
 
@@ -375,6 +422,7 @@ _Node = TypedDict(
         "paperId": str,
         "title": "str | None",
         "year": "int | None",
+        "other_years": "list[int] | None",  # those of the records folded into it
         "authors": "list[str] | list[S2Author] | None",
         "venue": "str | None",
         "citationCount": "int | None",
@@ -445,6 +493,7 @@ class _Search(TypedDict):
 
     query: str
     limit: int
+    years: str  # missing in some folders, and what such a search asked for is lost
     made_for: int  # the place in `frames`, as in `graded_for`
     after_round: int  # how many rounds were on record
     # It looked nowhere new, and is here for the papers that it brought all the same.
@@ -499,13 +548,15 @@ class _Meta(TypedDict, total=False):
     created: str
     question: str
     scope: str
+    years: str  # as `Years.read` takes them
     target: str
     criteria: list[str]
     # The last one is what counts now. There are none until the first change after a
     # grade.
     frames: list[_Frame]
     seed_queries: list[str]
-    searches: list[_Search]  # with these queries, but for those from before it
+    searches: list[_Search]
+    unrecorded_searches: list[str]  # see `_Contents.unrecorded`
     must_include: dict[str, str | None]
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
@@ -696,6 +747,7 @@ def _as_config(meta: _Meta) -> Config:
     return Config(
         question=meta.get("question") or "",
         scope=meta.get("scope") or "",
+        years=Years.read(meta.get("years") or ""),
         target=meta.get("target") or "",
         criteria=tuple(meta.get("criteria") or ()),
         fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
@@ -733,6 +785,10 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["question"] = config.question
     if config.scope != was.scope:
         meta["scope"] = config.scope
+    if config.years != was.years:
+        meta["years"] = config.years.text
+        # Others may be on the frontier now.
+        _ = meta.pop("read_in_a_row", None)
     if config.target != was.target:
         meta["target"] = config.target
     if config.criteria != was.criteria:
@@ -871,6 +927,21 @@ class _Contents:
         frames = self.meta.get("frames")
         return not frames or frames[place]["means"] == frames[-1]["means"]
 
+    def unrecorded(self) -> list[str]:
+        """The searches from before these were on record. They count as made for papers
+        of any year, and at the start."""
+        kept = self.meta.get("unrecorded_searches")
+        if kept is not None:
+            return kept
+        searches = self.meta.get("searches") or []
+        made = {s["query"] for s in searches if not s["is_again"]}
+        return [q for q in self.meta.get("seed_queries") or [] if q not in made]
+
+    def still_proves(self, search: _Search) -> bool:
+        """Whether this search looked for what the survey is about now."""
+        years = self.meta.get("years") or ""
+        return (search.get("years") or "") == years and self.holds(search["made_for"])
+
     def change_frame(
         self, was: Config, now: Config, date: str, *, reworded: bool
     ) -> None:
@@ -936,6 +1007,8 @@ class _Contents:
         owner, holder = self._known
         nodes: list[str] = []
         new = 0
+        years = Years.read(self.meta.get("years") or "")
+        belongs_now = False
         for p in found:
             fresh = _s2_part(p)
             pid = p["paperId"]
@@ -947,16 +1020,21 @@ class _Contents:
                 new += 1
                 row = {**fresh, **_UNTRIAGED, **origin}
                 self.papers[pid] = cast("_Record", cast("object", row))
-            elif node == pid:
-                self.papers[pid].update(fresh)
-            elif pid not in owner:
+            else:
+                was_from = self.is_from(years, node)
                 r = self.papers[node]
-                r["aliases"] = [*(r.get("aliases") or []), pid]
+                if node == pid:
+                    r.update(fresh)
+                else:
+                    self._add_years(node, fresh)
+                    if pid not in owner:
+                        r["aliases"] = [*(r.get("aliases") or []), pid]
+                belongs_now |= not was_from and self.is_from(years, node)
             owner[pid] = node
             for key in keys:
                 _ = holder.setdefault(key, node)
             nodes.append(node)
-        if new:
+        if new or belongs_now:
             _ = self.meta.pop("read_in_a_row", None)
         return nodes, new
 
@@ -966,6 +1044,23 @@ class _Contents:
         `frames`, which goes with it."""
         grade, place = r.get("grade") or 0, r.get("graded_for") or 0
         return grade > 0, self.holds(place), grade, place
+
+    def is_from(self, years: Years, pid: str) -> bool:
+        """Whether a record of this work is from these years, or its year is unknown.
+        A preprint and what came of it are often a year apart."""
+        r = self.papers[pid]
+        known = [
+            year for year in (r.get("year"), *(r.get("other_years") or [])) if year
+        ]
+        return not known or any(year in years for year in known)
+
+    def _add_years(self, pid: str, other: _Record) -> None:
+        """Note from when another record of the work is."""
+        r = self.papers[pid]
+        found = {other.get("year"), *(other.get("other_years") or [])}
+        found |= {*(r.get("other_years") or [])}
+        if others := sorted(year for year in found if year and year != r.get("year")):
+            r["other_years"] = others
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
@@ -980,6 +1075,7 @@ class _Contents:
         k["grade"], k["graded_for"] = grade or None, place
         for pid in drops:
             r = self.papers.pop(pid)
+            self._add_years(keep, r)
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
             k["thread"] = k.get("thread") or r.get("thread")
             for flag in _TRACED_KEY.values():
@@ -1035,6 +1131,7 @@ class Survey:
         self._papers: dict[str, Paper] = {}
         self._owner: dict[str, str] = {}
         self._starts: Counter[str] = Counter()  # how many ids start so
+        self._outside: frozenset[str] = frozenset()  # see `outside`
 
     @classmethod
     def open(cls, folder: Path, world: World) -> Survey:
@@ -1095,22 +1192,38 @@ class Survey:
 
     @property
     def frontier(self) -> list[Paper]:
-        """Papers nobody has judged yet: the edge of the known."""
-        return [p for p in self._papers.values() if p.grade is None]
+        """Papers that wait for a grade: the edge of the known."""
+        return [p for p in self.inside if p.grade is None]
+
+    @property
+    def outside(self) -> list[Paper]:
+        """Papers from outside the years of the survey, but for those that the user
+        named. They are no part of it and wait for no grade. One that has a grade keeps
+        it, and it counts again when the years change."""
+        return [p for p in self._papers.values() if self.is_outside(p)]
+
+    def is_outside(self, paper: Paper) -> bool:
+        """Whether it is one of `outside`."""
+        return paper.id in self._outside
+
+    @property
+    def inside(self) -> list[Paper]:
+        """All the other papers."""
+        return [p for p in self._papers.values() if not self.is_outside(p)]
 
     def graded(self, lowest: int) -> list[Paper]:
         """The papers of this grade and up. From IN_SURVEY those in the survey, and from
         TO_TRACE those whose citations are followed."""
-        return [p for p in self._papers.values() if (p.grade or 0) >= lowest]
+        return [p for p in self.inside if (p.grade or 0) >= lowest]
+
+    def includes(self, paper: Paper) -> bool:
+        """Whether a paper with this grade is in the survey."""
+        return (paper.grade or 0) >= IN_SURVEY and not self.is_outside(paper)
 
     @property
     def left_out(self) -> list[Paper]:
         """Papers with a grade too low to be in the survey, read or not."""
-        return [
-            p
-            for p in self._papers.values()
-            if p.grade is not None and p.grade < IN_SURVEY
-        ]
+        return [p for p in self.inside if p.grade is not None and p.grade < IN_SURVEY]
 
     @property
     def frame_changes(self) -> list[FrameChange]:
@@ -1309,12 +1422,9 @@ class Survey:
 
     def _read_in_a_row(self, now: Mapping[str, Paper]) -> int:
         """`Stretch.read` when papers have become what `now` says."""
-
-        def belongs(p: Paper) -> bool:
-            return (p.grade or 0) >= IN_SURVEY
-
         found = any(
-            belongs(p) and not belongs(self._papers[pid]) for pid, p in now.items()
+            self.includes(p) and not self.includes(self._papers[pid])
+            for pid, p in now.items()
         )
         row = 0 if found else self.stretch.read
         read = {
@@ -1330,7 +1440,7 @@ class Survey:
         rest = {p.id for p in self._rest()}
         for entry in self.by_promise(self.frontier):
             if entry.paper.id in read:
-                row = 0 if belongs(now[entry.paper.id]) else row + 1
+                row = 0 if self.includes(now[entry.paper.id]) else row + 1
             elif entry.paper.id in rest:
                 break
         return row
@@ -1389,27 +1499,38 @@ class Survey:
         """The searches that were made."""
         return self._contents.meta.get("seed_queries") or []
 
-    def add_search(self, query: str, found: Sequence[S2Paper], limit: int) -> int:
-        """Enter the results of a seed query, the best first, for up to `limit` papers.
+    def add_search(
+        self, query: str, found: Sequence[S2Paper], limit: int, years: Years
+    ) -> int:
+        """Enter the results of a seed query, the best first, for up to `limit` papers
+        of these years, as those of the survey may have changed since S2 was asked.
         Returns how many papers are new. A search of the same words, in any order, looks
-        only at those past its old limit, whatever else it asks for, unless the papers
-        are judged against something else by now. One from before searches were on
-        record looks nowhere new, as nobody knows its limit."""
+        only at those past its old limit, unless the papers are judged against something
+        else by now, or the years are others. One from before searches were on record
+        looks nowhere new unless it is for some years, as nobody knows its limit."""
         with self._change() as c:
             queries = c.meta.setdefault("seed_queries", [])
             searches = c.meta.setdefault("searches", [])
-            words = _words_of(query)
-            before = [s for s in searches if _words_of(s["query"]) == words]
+            words, asked_for = _words_of(query), years.text
             looked_at = max(
-                (s["limit"] for s in before if c.holds(s["made_for"])), default=0
+                (
+                    s["limit"]
+                    for s in searches
+                    if _words_of(s["query"]) == words
+                    and (s.get("years") or "") == asked_for
+                    and c.holds(s["made_for"])
+                ),
+                default=0,
             )
             is_known = words in map(_words_of, queries)
-            if is_known and all(s["is_again"] for s in before):
+            unrecorded = c.meta["unrecorded_searches"] = c.unrecorded()
+            if not asked_for and words in map(_words_of, unrecorded):
                 looked_at = limit
             is_again = looked_at >= limit
             made: _Search = {
                 "query": query,
                 "limit": limit,
+                "years": asked_for,
                 "made_for": c.frame,
                 "after_round": len(c.meta.get("traces") or []),
                 "is_again": is_again,
@@ -1594,9 +1715,7 @@ class Survey:
             rounds.append(_as_round(now.number, _as_trace(now), is_open=True))
         searches = meta.get("searches") or []
         made = Counter(s["after_round"] for s in searches)
-        # The queries from before searches were on record.
-        known = {s["query"] for s in searches if not s["is_again"]}
-        made[0] += len({*self.queries} - known)
+        made[0] += len(self._contents.unrecorded())
         new, brought = Counter[tuple[type, int]](), Counter[tuple[type, int]]()
         worth_tracing = {p.id for p in self.graded(TO_TRACE)}
         for p in self._papers.values():
@@ -1619,10 +1738,32 @@ class Survey:
         return steps
 
     @property
+    def to_repeat(self) -> Repeat:
+        """The searches for what the survey is about that were made for other years and
+        not for the present ones."""
+        c, years = self._contents, self.config.years.text
+        made = [
+            *((q, 0, "", 0) for q in c.unrecorded()),
+            *(
+                (s["query"], s["limit"], s.get("years") or "", s["made_for"])
+                for s in c.meta.get("searches") or []
+            ),
+        ]
+        done = [_words_of(query) for query, _, asked, _ in made if asked == years]
+        missing = [
+            (query, limit)
+            for query, limit, _, made_for in made
+            if c.holds(made_for) and _words_of(query) not in done
+        ]
+        queries = {frozenset(_words_of(query)): query for query, _ in missing}
+        limit = max((limit for _, limit in missing), default=0)
+        return Repeat(tuple(queries.values()), limit)
+
+    @property
     def last_check(self) -> Check:
         """What was searched for since the last paper of grade TO_TRACE and up came in,
-        whatever brought it, and since the papers are judged against what they are now.
-        When an earlier question comes back, only searches in new words count for it.
+        whatever brought it, and since the question and the years are what they are now.
+        When earlier ones come back, only searches in new words count for them.
         Searches that are not on record were made before that, for all that is known."""
         searches = self._contents.meta.get("searches") or []
         nodes = self._contents.papers
@@ -1630,7 +1771,7 @@ class Survey:
         for_another = [
             number
             for number, s in enumerate(searches, 1)
-            if not self._contents.holds(s["made_for"])
+            if not self._contents.still_proves(s)
         ]
         since = max([0, *came_in, *for_another])
         returned = sum((r.get("last_search") or 0) > since for r in nodes.values())
@@ -1768,6 +1909,13 @@ class Survey:
         """Let readers see the contents."""
         self._papers = {pid: _as_paper(r) for pid, r in self._contents.papers.items()}
         self._owner = self._contents.owner()
+        years = self.config.years
+        named = {p.id for p in self.must_include.values() if p}
+        self._outside = frozenset(
+            pid
+            for pid in self._papers
+            if pid not in named and not self._contents.is_from(years, pid)
+        )
         self._starts = Counter(pid[:_SHORT] for pid in self._owner)
 
     def _node(self, c: _Contents, pid: str) -> _Record:

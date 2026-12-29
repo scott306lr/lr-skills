@@ -132,7 +132,10 @@ def _state(p: Paper) -> str:
 
 
 def _mark(survey: Survey, p: Paper) -> str:
-    """What stands before the title of a paper that the human named."""
+    """What stands before the title of a paper that the human named, or that the years
+    of the survey leave out."""
+    if survey.is_outside(p):
+        return "[outside the years] "
     return "[must-include] " if p in survey.must_include.values() else ""
 
 
@@ -283,7 +286,17 @@ def triage(survey: Survey, text: str) -> int:
     _ = survey.triage(judgements)
     tally = by_grade((t.grade for _, t in judgements), none="with the grade as it was")
     say(f"recorded {len(judgements)} paper(s): {tally}")
-    was_in = {p.id: p.grade >= IN_SURVEY for p in regraded if p.grade}
+    if outside := sum(map(survey.is_outside, regraded)):
+        say(
+            f"{outside} of them are from outside the years",
+            f"{survey.config.years.text}, so they stay out all the same: seed --id",
+            "lets one in",
+        )
+    was_in = {
+        p.id: p.grade >= IN_SURVEY
+        for p in regraded
+        if p.grade and not survey.is_outside(p)
+    }
     if was_in:
         now_in = {p.id for p in survey.graded(IN_SURVEY)}
         came = sum(pid in now_in and not was for pid, was in was_in.items())

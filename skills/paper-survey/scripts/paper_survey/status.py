@@ -48,8 +48,13 @@ def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str
 def _unread(survey: Survey) -> str:
     """How many papers went without anyone looking at them. A rule can set aside most of
     what a survey found, so the count is told however small it is."""
-    unread = sum(p.is_set_aside_unread for p in survey.papers.values())
-    return f"{unread} of {len(survey.papers)} papers, set aside by a rule"
+    unread = sum(p.is_set_aside_unread for p in survey.inside)
+    return f"{unread} of {len(survey.inside)} papers, set aside by a rule"
+
+
+def _outside(survey: Survey) -> str:
+    """How many papers the years of the survey leave out."""
+    return f"{len(survey.outside)} paper(s), which nobody had to judge"
 
 
 def rests_on(stretch: Stretch) -> str:
@@ -138,6 +143,13 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     if check.papers < SEARCHED_ENOUGH:
         so_far = f"new searches returned {check.papers} of the {SEARCHED_ENOUGH} papers"
         stands = f"not saturated: none is left to trace, but {looked} {so_far} it takes"
+        repeat = survey.to_repeat
+        if repeat.queries:
+            wanted = [part for query in repeat.queries for part in ("--query", query)]
+            if repeat.limit:
+                wanted += ["--limit", str(repeat.limit)]
+            repeats = "makes the searches again that were for other years"
+            return stands, next_step(repeats, "seed", folder, *wanted)
         checks = "looks where no citation leads, in words not used yet"
         return stands, next_step(checks, *search)
     done = (
@@ -207,10 +219,13 @@ def _provenance(survey: Survey) -> str:
         *(f"  - {_step(step)}" for step in survey.steps),
         f"- **Tracing:** {_traced(survey)}.",
         f"- **Saturation:** {_verdict(survey)[0]}.",
-        f"- **Grades:** {by_grade(p.grade for p in papers)}.",
+        f"- **Grades:** {by_grade(p.grade for p in survey.inside)}.",
         f"- **Never read, even by title:** {_unread(survey)}.",
         f"- **Reading depth, from grade {IN_SURVEY} up:** {depth}.",
     ]
+    if survey.outside:
+        years = survey.config.years.text
+        lines.append(f"- **From outside the years {years}:** {_outside(survey)}.")
     for change in survey.frame_changes:
         parts = " and ".join(change.parts).capitalize()
         now = f"{change.in_doubt} of them in doubt" if change.in_doubt else "and hold"
@@ -264,7 +279,9 @@ def status(survey: Survey, *, provenance: bool) -> int:
         f"  papers: {len(papers)}   citations: {len(survey.citations)}  ",
         f"to judge: {len(survey.frontier)}",
     )
-    say(f"  grades: {by_grade(p.grade for p in papers)}")
+    say(f"  grades: {by_grade(p.grade for p in survey.inside)}")
+    if survey.outside:
+        say(f"  from outside the years {survey.config.years.text}: {_outside(survey)}")
     say(f"  never read, even by title: {_unread(survey)}")
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
     if passes:

@@ -39,6 +39,8 @@ def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
             stands = f"new, {held.title[:70]}"
         else:
             stands = f"found before, {survey.short_id(held)} {_grade_of(held)}"
+        if held and survey.is_outside(held):
+            stands += ", from outside the years of the survey"
         warn(f"title {title!r}: {stands}")
     return added
 
@@ -62,13 +64,13 @@ def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int
     return new
 
 
-def _run_query(
-    client: S2, survey: Survey, query: str, limit: int, year: str | None
-) -> int:
+def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
     """One relevance search into the survey. Returns the number of new papers."""
-    warn(f"searching: {query!r} (limit {limit}{f', year {year}' if year else ''})")
-    hits = client.search(query, limit=limit, year=year)
-    new = survey.add_search(query, hits, limit)
+    years = survey.config.years
+    told = f", years {years.text}" if years.text else ""
+    warn(f"searching: {query!r} (limit {limit}{told})")
+    hits = client.search(query, limit=limit, year=years.text or None)
+    new = survey.add_search(query, hits, limit, years)
     warn(f"  {len(hits)} hits, {new} new")
     return new
 
@@ -80,7 +82,6 @@ def seed(
     titles: Sequence[str],
     queries: Sequence[str],
     limit: int,
-    year: str | None,
 ) -> int:
     """Enter papers. A query S2 refuses is reported and does not keep the others from
     being asked for; when S2 stops answering, its S2Error goes to the caller."""
@@ -89,7 +90,7 @@ def seed(
     refused: list[str] = []
     for query in queries:
         try:
-            new += _run_query(client, survey, query, limit, year)
+            new += _run_query(client, survey, query, limit)
         except S2Error as e:
             if e.code is None:
                 raise

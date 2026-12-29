@@ -108,6 +108,13 @@ def test_papers_that_a_rule_set_aside_have_no_label(survey: Path) -> None:
         assert len(read_survey(folder).corpus.papers) == judged
 
 
+def test_papers_from_outside_the_years_are_no_part_of_a_survey(survey: Path) -> None:
+    assert not any(p.is_outside for p in read_papers(survey))
+    assert cli.main(["init", str(survey), "--years", "2021-"], World()) == 0
+    assert all(p.is_outside for p in read_papers(survey))
+    assert not read_survey(survey).corpus.papers
+
+
 @pytest.mark.parametrize(("length", "works"), [(23, 2), (24, 1)])
 def test_a_title_tells_works_apart_when_it_does_to_the_program(
     length: int, works: int, tmp_path: Path

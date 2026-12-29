@@ -39,6 +39,7 @@ from paper_survey.folder import (
     Survey,
     SurveyError,
     Thread,
+    Years,
 )
 from paper_survey.world import World, next_step, say, warn
 
@@ -55,6 +56,7 @@ class _Args(Protocol):
     # init
     question: str
     scope: str
+    years: Years | None
     target: str
     criteria: list[str] | None
     fields: list[str]
@@ -66,7 +68,6 @@ class _Args(Protocol):
     ids: list[str]
     titles: list[str]
     limit: int
-    year: str | None
     direction: Literal["backward", "forward", "both"]
     max_cite: int
     # show, set-aside
@@ -100,6 +101,14 @@ def _count(text: str) -> int:
         msg = f"want a number from 1 up, got {text!r}"
         raise argparse.ArgumentTypeError(msg)
     return int(text)
+
+
+def _years(text: str) -> Years:
+    try:
+        return Years.read(text)
+    except ValueError as e:
+        msg = f"want years such as 2019-, -2022 or 2018-2022, got {text!r}"
+        raise argparse.ArgumentTypeError(msg) from e
 
 
 # -- init ----------------------------------------------------------------------------
@@ -148,6 +157,7 @@ def _extended(config: Config, args: _Args) -> Config:
     return Config(
         question=args.question or config.question,
         scope=args.scope or config.scope,
+        years=config.years if args.years is None else args.years,
         target=args.target or config.target,
         criteria=config.criteria
         if args.criteria is None
@@ -172,6 +182,9 @@ def _init(args: _Args, world: World) -> int:
     say(f"survey: {args.dir}")
     say(f"  question: {config.question or '(unset)'}")
     say(f"  scope: {config.scope or '(unset)'}")
+    if config.years != Years():
+        found = f"; {len(survey.outside)} paper(s) found are from outside them"
+        say(f"  years: {config.years.text}{found if survey.papers else ''}")
     say(f"  target: {config.target or '(unset)'}")
     for criterion in config.criteria or ("(unset)",):
         say(f"  criterion: {criterion}")
@@ -185,7 +198,7 @@ def _init(args: _Args, world: World) -> int:
         say(f"  thread {tid}: {thread.name}{sub}")
     if not survey.papers:
         say(next_step("finds papers", "seed", args.dir, "--query", "..."))
-    elif survey.to_regrade:
+    elif survey.to_regrade or args.years is not None:
         status.say_search(survey)
     return 0
 
@@ -196,9 +209,7 @@ def _seed(args: _Args, world: World) -> int:
         args.usage.error("give at least one --query, --id or --title")
     survey = _open(args, world)
     client = s2.S2(world, survey.files.cache)
-    return seed.seed(
-        survey, client, args.ids, args.titles, args.queries, args.limit, args.year
-    )
+    return seed.seed(survey, client, args.ids, args.titles, args.queries, args.limit)
 
 
 def _trace(args: _Args, world: World) -> int:
@@ -302,6 +313,17 @@ def parser() -> argparse.ArgumentParser:
         "--scope", default="", help="what is in and what is out; every view shows it"
     )
     _ = p.add_argument(
+        "--years",
+        type=_years,
+        metavar="YEARS",
+        help=(
+            "from when papers belong, as in 2019-, -2022 or 2018-2022, and '' for no "
+            "limit: others take no grade and are not traced, but for those that seed "
+            "--id names and those without a year; make the searches again when you "
+            "change them"
+        ),
+    )
+    _ = p.add_argument(
         "--target", default="", help="what the survey serves; every view shows it"
     )
     _ = p.add_argument(
@@ -374,7 +396,8 @@ def parser() -> argparse.ArgumentParser:
         metavar="ID",
         help=(
             "a must-include paper by arXiv id, DOI, link to either or S2 id "
-            "(repeatable); lists mark it, and no rule sets it aside"
+            "(repeatable); lists mark it, no rule sets it aside, and it may be from "
+            "any year"
         ),
     )
     _ = p.add_argument(
@@ -391,7 +414,6 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument(
         "--limit", type=_count, default=40, metavar="N", help="papers per search (40)"
     )
-    _ = p.add_argument("--year", metavar="YEARS", help="as in 2019- or 2018-2022")
 
     p = add(
         "show",

@@ -1,7 +1,8 @@
 """What is on the map: the works, each with what the survey has of it.
 
 Every paper of the survey is there, read or not. So is a note on one of its threads
-whose paper was graded out of the survey, or is unknown: someone read that.
+whose paper is out of the survey, by its grade or its year, or unknown: someone read
+that.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ def mapped_works(survey: Survey) -> list[Work]:
     for key, note, paper in all_of_it:
         stated = thread_of(survey, note) if note else paper.thread if paper else ""
         thread = stated if stated in survey.config.threads else NO_THREAD
-        if thread or (paper and (paper.grade or 0) >= IN_SURVEY):
+        if thread or (paper and survey.includes(paper)):
             found.append((key, thread, note, paper))
     papers = {paper.id: paper for *_, paper in found if paper}
     places: dict[Order, dict[str, int]] = {

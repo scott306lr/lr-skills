@@ -45,6 +45,17 @@ PAPERS = [
 NAMES = ("ponds", "hops", "skin", "toads", "newts", "eggs", "songs", "legs")
 
 
+def test_a_paper_outside_the_years_is_not_in_the_survey() -> None:
+    later = [replace(held(name, 5), is_outside=True) for name in ("ponds", "hops")]
+    papers = [*later, held("hops", 3)]
+    experts = Experts(REVIEW, tuple(map(listed, ("ponds", "hops"))))
+    text = report(experts, papers)
+    fate = "found, and outside the years of the survey"
+    assert rows(text)["grade 3 and up"] == ("1 of 2 (50%)", "1")
+    assert rows(text)[fate] == ("1 of 2 (50%)", "2")
+    assert missed(text) == [f"- {fate}: A study of ponds (2015) 10.1/ponds"]
+
+
 def test_every_included_paper_is_somewhere() -> None:
     text = report(Experts(REVIEW, tuple(map(listed, NAMES))), PAPERS)
     assert rows(text) == {
@@ -54,6 +65,7 @@ def test_every_included_paper_is_somewhere() -> None:
         "read, and graded below 3": ("1 of 8 (12%)", "2"),
         "set aside unread": ("1 of 8 (12%)", "1"),
         "found, and not judged yet": ("1 of 8 (12%)", "2"),
+        "found, and outside the years of the survey": ("0 of 8 (0%)", "0"),
         "never seen": ("2 of 8 (25%)", "0"),
     }
     assert missed(text) == [

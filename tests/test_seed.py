@@ -172,7 +172,8 @@ def test_an_id_records_the_paper_and_names_one_s2_lacks(
 
 def test_a_search_can_be_narrowed_to_years(folder: Folder, outside: Outside) -> None:
     outside.hits["q1"] = [SEEDED]
-    _ = folder.run("seed", "--query", "q1", "--year", "2019-", "--limit", 7)
+    _ = folder.run("init", "--years", "2019-")
+    _ = folder.run("seed", "--query", "q1", "--limit", 7)
     (address,) = outside.asked
     assert "&limit=7&" in address
     assert address.endswith("&year=2019-")
@@ -191,7 +192,7 @@ def test_a_stopped_run_goes_on_when_it_is_started_again(
     outside.papers["ARXIV:2606.13705"] = NEURON
     outside.goes_down_for("q2")
     queries = ("--query", "q1", "--query", "q2", "--query", "q3")
-    flags = ("--id", "2606.13705", *queries, "--year", "2019-")
+    flags = ("--id", "2606.13705", *queries)
     done = folder.run("seed", *flags, code=1)
     assert "stopped: " in done.err
     assert set(folder.papers()) == {"m1", "a1"}

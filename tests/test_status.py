@@ -92,7 +92,6 @@ def test_a_search_made_again_is_no_new_one(folder: Folder) -> None:
     # With a higher limit it looks at those that come after, and not with a lower one.
     assert "returned 60 of the 100" in search(folder, "one", *papers)
     _ = search(folder, "one", *papers, limit=50)
-    _ = folder.run("seed", "--query", "one", "--limit", 100, "--year", "1900-")
     _ = search(folder, "One,", *papers)
     steps = """\
     0 search(es) with 61 new paper(s): 1

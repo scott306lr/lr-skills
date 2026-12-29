@@ -26,6 +26,7 @@ from paper_survey.folder import (
     TO_TRACE,
     Answer,
     Survey,
+    Years,
 )
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
@@ -126,7 +127,7 @@ class ProgramOrder:
         _ = _run("init", self._dir)
         survey = Survey.open(Path(self._dir), _world())
         found = list(self._sent.values())
-        _ = survey.add_search("", found, limit=len(found))
+        _ = survey.add_search("", found, limit=len(found), years=Years())
         # Records that the program takes for one work are one paper to it.
         self._node: dict[str, str] = {pid: survey.find(ids[pid]).id for pid in ids}
         self._unread: dict[str, list[str]] = {}
@@ -223,6 +224,7 @@ class Held:
     grade: int | None  # None while nobody has judged it
     is_unread: bool = False  # a rule gave the grade, and nobody has read the title
     is_followed: bool = False  # its references were brought in
+    is_outside: bool = False  # the years of the survey leave it out, whatever its grade
 
 
 def read_papers(folder: Path) -> list[Held]:
@@ -236,6 +238,7 @@ def read_papers(folder: Path) -> list[Held]:
                 p.grade,
                 is_unread=p.is_set_aside_unread,
                 is_followed="backward" in p.traced,
+                is_outside=survey.is_outside(p),
             )
             for p in survey.papers.values()
         ]
@@ -247,7 +250,7 @@ def read_survey(folder: Path) -> Review:
     with _opened(folder) as survey:
         judged = {
             p.id
-            for p in survey.papers.values()
+            for p in survey.inside
             if p.grade is not None and not p.is_set_aside_unread
         }
         return Review(

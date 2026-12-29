@@ -57,8 +57,8 @@ page is detail.
 
 ## What happens in a survey
 
-1. **Frame.** You agree on the question, the scope, what makes a paper matter to you, and
-   the papers that must be in.
+1. **Frame.** You agree on the question, the scope, the years, what makes a paper matter
+   to you, and the papers that must be in.
 2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
    to 5 by title and abstract. From 3 up it is in the survey. What is tied to it by
    citations, or reads like it, comes first in the list, and after enough papers in a row

@@ -15,21 +15,26 @@ if TYPE_CHECKING:
 
 
 def _is_in(paper: Held | None, lowest: int) -> bool:
-    return paper is not None and (paper.grade or 0) >= lowest
+    if paper is None or paper.is_outside:
+        return False
+    return (paper.grade or 0) >= lowest
 
 
 # What can become of a paper that is not in the survey.
 _LOWER = f"read, and graded below {KEPT}"
 _UNREAD = "set aside unread"
 _WAITING = "found, and not judged yet"
+_OUTSIDE = "found, and outside the years of the survey"
 _NEVER = "never seen"
-_MISSED = (_LOWER, _UNREAD, _WAITING, _NEVER)
+_MISSED = (_LOWER, _UNREAD, _WAITING, _OUTSIDE, _NEVER)
 
 
 def _fate(paper: Held | None) -> str:
     """Which of these became of a paper, or "" when it is in the survey."""
     if paper is None:
         return _NEVER
+    if paper.is_outside:
+        return _OUTSIDE
     if paper.grade is None:
         return _WAITING
     if _is_in(paper, KEPT):
@@ -61,7 +66,11 @@ class _Index:
 
 def _furthest(records: Iterable[Held]) -> Held | None:
     """Of the records of one work, the one that says what became of it."""
-    return max(records, key=lambda p: (p.grade or 0, not p.is_unread), default=None)
+    return max(
+        records,
+        key=lambda p: (not p.is_outside, p.grade or 0, not p.is_unread),
+        default=None,
+    )
 
 
 def report(experts: Experts, papers: Sequence[Held]) -> str:
