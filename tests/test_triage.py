@@ -451,17 +451,15 @@ KEPT = {
     "hub_skipped": 9000,
     "extra": ["kept"],
 }
+# What a grade changes of one that was at the top of the list.
+GRADED = {"grade": 5, "graded_for": 0, "pass": 1, "drawn": 1, "drawn_for": 0}
 
 
 @pytest.mark.parametrize(
     ("command", "stdin", "changed"),
     [
-        (("triage",), "aaaa1111 5 -\n", {"grade": 5, "graded_for": 0, "pass": 1}),
-        (
-            ("triage",),
-            "aaaa1 5 A\n",
-            {"grade": 5, "graded_for": 0, "thread": "A", "pass": 1},
-        ),
+        (("triage",), "aaaa1111 5 -\n", GRADED),
+        (("triage",), "aaaa1 5 A\n", {**GRADED, "thread": "A"}),
         (
             ("set-aside", "--reviewed"),
             "",
@@ -691,8 +689,20 @@ def test_a_paper_that_belongs_starts_the_row_again(long: Folder) -> None:
     # One batch holds papers from before and after it, in whatever order they are told.
     _ = long.judge("c022 2", "c023 1", "c021 3", "c020 2")
     assert read_in_a_row(long) == 2
-    _ = grade(long, 5, to=4)  # on second thoughts
+    _ = grade(long, 23, to=4)  # on second thoughts
     assert read_in_a_row(long) == 0
+    _ = grade(long, 23)
+    assert read_in_a_row(long) == 2
+
+
+def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
+    _ = grade(long, *range(65))
+    # Judged out of turn, as from a list of titles with some word.
+    out = long.judge("c090 1", "c091 3", "c092 2").out
+    assert "the last 65 from the top held nothing for the survey, and 93 in a" in out
+    # It was found in the list itself when it is the next one.
+    out = grade(long, 65, to=3).out
+    assert "from the top" not in out
 
 
 def test_only_papers_from_the_top_count_as_read_in_a_row(long: Folder) -> None:
@@ -735,6 +745,42 @@ def test_new_papers_start_the_row_again(long: Folder) -> None:
     long.outside.hits["other crops"] = hits
     _ = long.run("seed", "--query", "other crops")
     assert read_in_a_row(long) == 0
+    # They say of the old ones what they said before, once the new one is judged.
+    _ = long.judge("n1 4")
+    assert read_in_a_row(long) == 20
+
+
+@pytest.mark.parametrize("merged", [("c004", "x1"), ("x1", "c004")])
+def test_a_merge_leaves_the_row_as_it_is(long: Folder, merged: tuple[str, str]) -> None:
+    long.enter(record("x1", "Another record"), grade=1)
+    _ = grade(long, *range(20))
+    _ = long.run("merge", *merged)
+    assert read_in_a_row(long) == 20
+
+
+@pytest.mark.parametrize("is_new_kept", [True, False])
+@pytest.mark.parametrize(("to", "row"), [(3, 9), (2, 20)])
+def test_a_merge_with_a_record_that_came_later_leaves_the_row_as_it_is(
+    long: Folder, to: int, row: int, *, is_new_kept: bool
+) -> None:
+    _ = grade(long, *range(10))
+    _ = grade(long, 10, to=to)
+    _ = grade(long, *range(11, 20))
+    long.outside.hits["q"] = [record("x1", "Another record")]
+    _ = long.run("seed", "--query", "q")
+    _ = long.run("merge", *["x1", "c010"][:: 1 if is_new_kept else -1])
+    assert read_in_a_row(long) == row
+
+
+@pytest.mark.parametrize("merged", [("c004", "c010"), ("c010", "c004")])
+def test_two_records_that_were_read_count_where_the_last_one_was(
+    long: Folder, merged: tuple[str, str]
+) -> None:
+    _ = grade(long, *range(4), *range(5, 10))
+    _ = grade(long, 4, to=3)
+    _ = grade(long, *range(10, 20))
+    _ = long.run("merge", *merged)
+    assert read_in_a_row(long) == 9
 
 
 @pytest.mark.parametrize(

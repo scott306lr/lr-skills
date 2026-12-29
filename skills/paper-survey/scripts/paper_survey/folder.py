@@ -239,8 +239,7 @@ class Entry:
 @dataclass(frozen=True)
 class Stretch:
     """The papers read one after another, from the top of the frontier, since the last
-    one that belongs in the survey. New papers start it again, and so does a change of
-    what the papers are judged against."""
+    one that belongs in the survey."""
 
     read: int
     enough: int  # that many in a row, and the rest may go unread
@@ -454,6 +453,10 @@ _Node = TypedDict(
         "references_left_out": "int | None",
         "hub_skipped": "int | None",
         "aliases": "list[str] | None",
+        # These are those of `_Draw`.
+        "drawn": "int | None",
+        "drawn_for": "int | None",
+        "after_drawn": "int | None",
     },
 )
 
@@ -478,6 +481,15 @@ class _Origin(TypedDict):
     after_round: int
     after_search: int
     added: str
+
+
+class _Draw(TypedDict, total=False):
+    """What a node says of being read from the top of the frontier. All three go
+    together: the draw says something of the papers that came on it no later."""
+
+    drawn: int  # its place, from 1, among the papers read so
+    drawn_for: int  # the place in `frames`, as in `graded_for`, of what for
+    after_drawn: int  # the last `drawn` when it came on the frontier, if there was one
 
 
 class _Traced(TypedDict, total=False):
@@ -565,8 +577,6 @@ class _Meta(TypedDict, total=False):
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
     auto_rules: list[_Rule]
-    read_in_a_row: int  # see Stretch
-    read_for: int  # the place in `frames`, as in `graded_for`
     fields: list[dict[str, str]]
     facets: dict[str, list[str]]
     facet_rules: dict[str, str]
@@ -723,6 +733,15 @@ def _put_list_note(r: _Record, note: _ListNote) -> None:
         r["references_left_out"] = left_out
 
 
+def _put_part(r: _Record, part: Collection[str], other: _Record) -> None:
+    """Let a node say in these fields what the other one does, and no more."""
+    if other is not r:
+        node = cast("dict[str, object]", cast("object", r))
+        for name in part:
+            _ = node.pop(name, None)
+        node |= {name: said for name, said in other.items() if name in part}
+
+
 def _of_one_work(notes: Iterable[_ListNote]) -> _ListNote:
     """What holds for a paper that was traced as several records. One list is enough to
     have looked at what it cites, and one that may turn up leaves it open."""
@@ -816,8 +835,6 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["scope"] = config.scope
     if config.years != was.years:
         meta["years"] = config.years.text
-        # Others may be on the frontier now.
-        _ = meta.pop("read_in_a_row", None)
     if config.target != was.target:
         meta["target"] = config.target
     if config.criteria != was.criteria:
@@ -951,6 +968,11 @@ class _Contents:
             frames[-1]["is_used"] = True
 
     @property
+    def last_drawn(self) -> int:
+        """The last place of a paper that was read from the top of the frontier."""
+        return max((r.get("drawn") or 0 for r in self.papers.values()), default=0)
+
+    @property
     def frame(self) -> int:
         """The place in `frames` of what papers are judged against now."""
         return max(0, len(self.meta.get("frames") or []) - 1)
@@ -1040,8 +1062,6 @@ class _Contents:
         owner, holder = self._known
         nodes: list[str] = []
         new = 0
-        years = Years.read(self.meta.get("years") or "")
-        belongs_now = False
         for p in found:
             fresh = _s2_part(p)
             pid = p["paperId"]
@@ -1054,7 +1074,6 @@ class _Contents:
                 row = {**fresh, **_UNTRIAGED, **origin}
                 self.papers[pid] = cast("_Record", cast("object", row))
             else:
-                was_from = self.is_from(years, node)
                 r = self.papers[node]
                 if node == pid:
                     r.update(fresh)
@@ -1062,13 +1081,10 @@ class _Contents:
                     self._add_years(node, fresh)
                     if pid not in owner:
                         r["aliases"] = [*(r.get("aliases") or []), pid]
-                belongs_now |= not was_from and self.is_from(years, node)
             owner[pid] = node
             for key in keys:
                 _ = holder.setdefault(key, node)
             nodes.append(node)
-        if new or belongs_now:
-            _ = self.meta.pop("read_in_a_row", None)
         return nodes, new
 
     def _standing(self, r: _Record) -> tuple[bool, bool, int, int]:
@@ -1119,15 +1135,14 @@ class _Contents:
         _put_list_note(k, _of_one_work(lists))
         # The work came in with its first record, and any may have been found since.
         first = min(records, key=_came_in)
-        if first is not k:
-            node = cast("dict[str, object]", cast("object", k))
-            for part in _Origin.__annotations__:
-                _ = node.pop(part, None)
-            node |= {
-                part: said
-                for part, said in first.items()
-                if part in _Origin.__annotations__
-            }
+        _put_part(k, _Origin.__annotations__, first)
+        # The last draw of it, so that the row since then is never too long. The place
+        # of the one before stays empty. If there is none, it was on the list as soon as
+        # one of its records was.
+        last_read = max(
+            records, key=lambda r: (r.get("drawn") or 0, -(r.get("after_drawn") or 0))
+        )
+        _put_part(k, _Draw.__annotations__, last_read)
         if last := max(r.get("last_search") or 0 for r in records):
             k["last_search"] = last
         k["aliases"] = [pid for pid in aliases if pid != keep]
@@ -1469,12 +1484,10 @@ class Survey:
         papers changed."""
         with self._change() as c:
             judged: set[str] = set()
-            is_graded = False
             for pid, t in judgements:
                 r = self._node(c, pid)
                 judged.add(r["paperId"])
                 if t.grade is not None:
-                    is_graded = True
                     c.grade(r["paperId"], t.grade)
                     r["pass"] = max(r.get("pass") or 0, 1)
                 if t.reading_pass is not None:
@@ -1482,44 +1495,44 @@ class Survey:
                 if t.thread is not None:
                     r["thread"] = t.thread
             now = {pid: _as_paper(c.papers[pid]) for pid in judged}
-            row = self._read_in_a_row(now)
-            if is_graded and (row or "read_in_a_row" in c.meta):
-                c.meta["read_in_a_row"], c.meta["read_for"] = row, c.frame
+            self._draw(c, {pid for pid, p in now.items() if p.grade is not None})
             return sum(paper != self._papers[pid] for pid, paper in now.items())
 
-    def _read_in_a_row(self, now: Mapping[str, Paper]) -> int:
-        """`Stretch.read` when papers have become what `now` says."""
-        found = any(
-            self.includes(p) and not self.includes(self._papers[pid])
-            for pid, p in now.items()
-        )
-        row = 0 if found else self.stretch.read
-        read = {
-            pid
-            for pid, p in now.items()
-            if p.grade is not None and self._papers[pid].grade is None
-        }
-        if not read:
-            return row
-        # Up to the first paper that was passed over: what lies below it says nothing of
-        # the rest, when the rest holds one that looked better. Those that are never set
-        # aside may be passed over.
+    def _draw(self, c: _Contents, graded: Collection[str]) -> None:
+        """Note which of these papers were read from the top of the frontier: those up
+        to the first that was passed over. What lies below it says nothing of the rest,
+        when the rest holds one that looked better. Those that are never set aside may
+        be passed over, and are no part of the list that this is about."""
         rest = {p.id for p in self._rest()}
+        if rest.isdisjoint(graded):
+            return
+        place = c.last_drawn
         for entry in self.by_promise(self.frontier):
-            if entry.paper.id in read:
-                row = 0 if self.includes(now[entry.paper.id]) else row + 1
-            elif entry.paper.id in rest:
-                break
-        return row
+            pid = entry.paper.id
+            if pid in rest:
+                if pid not in graded:
+                    break
+                place += 1
+                c.papers[pid]["drawn"], c.papers[pid]["drawn_for"] = place, c.frame
 
     @property
     def stretch(self) -> Stretch:
         """How far the reading has come towards leaving the rest of the frontier
-        unread."""
-        meta = self._contents.meta
-        is_for_this = self._contents.holds(meta.get("read_for") or 0)
-        read = (meta.get("read_in_a_row") or 0) if is_for_this else 0
-        left = len(self._rest())
+        unread. It goes by the papers read from the top of the same list for the same
+        question. So those that were read before one of the rest came in do not count,
+        and a paper that was judged out of turn is none of them, whatever its grade."""
+        c, rest = self._contents, self._rest()
+        since = max((c.papers[p.id].get("after_drawn") or 0 for p in rest), default=0)
+        drawn: list[tuple[int, Paper]] = []
+        for p in self.inside:
+            r = c.papers[p.id]
+            place = r.get("drawn") or 0
+            was_there = (r.get("after_drawn") or 0) <= since < place
+            if was_there and c.holds(r.get("drawn_for") or 0):
+                drawn.append((place, p))
+        drawn.sort(key=lambda draw: -draw[0])
+        belongs = (n for n, (_, p) in enumerate(drawn) if self.includes(p))
+        read, left = next(belongs, len(drawn)), len(rest)
         return Stretch(
             read, enough(len(self.graded(IN_SURVEY)), unread=read + left), left
         )
@@ -2039,14 +2052,19 @@ class Survey:
         with self._lock():
             self._move_staged()
             before = self._load()
+            rest = {p.id for p in self._rest()}
             try:
                 yield self._contents
+                self._show()
+                if last_drawn := self._contents.last_drawn:
+                    for p in self._rest():
+                        if p.id not in rest:
+                            self._contents.papers[p.id]["after_drawn"] = last_drawn
                 after = self._contents.text()
                 self._save({n: t for n, t in after.items() if t != before.get(n)})
             except BaseException:
                 _ = self._load()  # what is on disk is the truth, not what was tried
                 raise
-            self._show()
 
     def _save(self, files: Mapping[str, str]) -> None:
         if not files:

@@ -241,6 +241,12 @@ on the same runs, each review with the mean over its starts:
   least 50 in a row. Every review here has 80% or more, and 93% of them have 95%. Of the
   455 single runs one has less than 80%. The price is that 62.1% of the list is read, and
   91.5% or more in a tenth of the reviews.
+- They also look back past a paper that belongs, over the last papers in every length. With
+  at least 50 since the last one that belongs, that reads 63.0% in the mean and not 63.2,
+  and finds the same. So the program keeps to the papers since the last one.
+- What is found out of turn, as by a title, does not end the row. With 30% of the included
+  papers found so, each at a random time before its turn, the 84 reviews of at most 4000
+  papers read 64.1% in the mean, against 64.7 when each of them ends it. Both find 99.2%.
 - Their test for 95% reads 95.2% of the list, so it saves nothing here. The few papers
   that most reviews include cannot show that so little is missed.
 - 19 rules were tried on these reviews, in the order with naive Bayes, so the one chosen
