@@ -265,6 +265,12 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert two.data()["edges"] == []
 
 
+def test_a_note_keeps_its_place_when_its_paper_is_left_out(two: Map) -> None:
+    _ = two.folder.judge("k1 2")
+    _ = two.build(initial=two.k1, cards={"open": [{**CARD, "refs": [two.k1]}]})
+    assert set(two.works()) == {two.k1, two.k2}
+
+
 def test_only_links_between_two_works_are_drawn(two: Map) -> None:
     two.folder.enter(record("k3", "Without a note"), grade=4)
     two.folder.cite(("k3", "k1"), ("k2", "k3"), ("k1", "k1"), ("k2", "gone"))
