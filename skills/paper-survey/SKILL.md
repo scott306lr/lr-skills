@@ -111,9 +111,12 @@ grade the top of the list without gaps. Two flags do not wait for it: `--reviewe
 you read every title that is left and none matters, and `--early` when the human wants a
 small survey.
 
-When the scope widens, give the new thread title words
-(`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the papers left out
-to judge again, and prints the command that lists them, in the order of the frontier.
+When the question, scope, target or criteria change, the grades from before are in
+doubt. `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every
+paper on the list, with the same grade if it holds, and list again. Once a batch moves none
+in or out of the survey, `init DIR --grades-hold` says that the others hold. A wider scope
+does not steer that order, so look for what it lets in with `--title WORDS` as well. When
+only the wording changes, give `--grades-hold` along with it.
 
 Done when the frontier is empty.
 

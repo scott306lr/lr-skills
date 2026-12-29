@@ -40,9 +40,8 @@ def test_a_new_survey_has_every_file_and_no_papers(
 
 
 def test_init_says_what_the_survey_holds_and_how_to_go_on(folder: Folder) -> None:
-    keywords = ("--thread-keywords", "B=hybrid,deltanet")
     aims = ("--scope", "In: LLMs. Out: vision.", "--target", "Qwen")
-    done = folder.run("init", *aims, *keywords)
+    done = folder.run("init", *aims)
     assert (
         done.out
         == f"""survey: {folder.dir}
@@ -54,7 +53,7 @@ def test_init_says_what_the_survey_holds_and_how_to_go_on(folder: Folder) -> Non
   field Main result
   facet guarantee: lossless, lossy
   thread A: Alpha (first)
-  thread B: Beta [hybrid, deltanet]
+  thread B: Beta
 next: survey.py seed {folder.dir} --query ...  # finds papers
 """
     )
@@ -129,20 +128,6 @@ def test_init_again_leaves_the_papers_alone(folder: Folder) -> None:
     assert (list(folder.papers()), folder.edges()) == (["k1"], [("k1", "k1b")])
 
 
-def test_thread_keywords_need_their_thread_and_outlive_its_renaming(
-    folder: Folder,
-) -> None:
-    before = folder.files()
-    done = folder.run("init", "--thread-keywords", "Z=foo", "--target", "T", code=1)
-    assert "no thread 'Z'" in done.err
-    assert folder.files() == before
-    _ = folder.run("init", "--thread-keywords", "B=hybrid, deltanet")
-    _ = folder.run("init", "--thread", "B:Beta:renamed")
-    keywords = ["hybrid", "deltanet"]
-    thread = {"name": "Beta", "sub": "renamed", "keywords": keywords}
-    assert folder.meta()["threads"]["B"] == thread
-
-
 @pytest.mark.parametrize(
     ("flag", "spec", "form"),
     [
@@ -167,6 +152,6 @@ def test_what_init_cannot_read_changes_nothing(
 
 def test_a_refused_init_creates_nothing(tmp_path: Path, runner: Runner) -> None:
     new = Folder(tmp_path / "new", runner)
-    done = new.run("init", "--facet", "kind", "--thread-keywords", "Z=foo", code=1)
-    assert ("--facet 'kind'" in done.err, "no thread 'Z'" in done.err) == (True, True)
+    done = new.run("init", "--facet", "kind", "--thread", "Z Z", code=1)
+    assert ("--facet 'kind'" in done.err, "--thread 'Z Z'" in done.err) == (True, True)
     assert not new.dir.exists()

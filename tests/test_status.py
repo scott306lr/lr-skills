@@ -162,23 +162,6 @@ def test_status_describes_the_last_trace(folder: Folder) -> None:
     assert "not known: the rounds so far have no numbers" in folder.run("status").out
 
 
-def test_papers_left_out_that_match_a_thread_are_pointed_out(folder: Folder) -> None:
-    folder.enter(
-        record("d1", "SpecLA: speculative decoding for hybrid linear attention"),
-        record("d2", "Unrelated vision transformer pretraining study"),
-        grade=1,
-    )
-    folder.enter(record("k1", "A hybrid that was kept"), grade=4)
-    assert "match the keywords" not in folder.run("status").out
-    _ = folder.run("init", "--thread-keywords", "B=hybrid,deltanet")
-    out = folder.run("status").out
-    assert "1 paper(s) left out match the keywords of thread B" in out
-    (again,) = [argv for argv in commands_in(out) if "left-out" in argv]
-    assert folder.listed(*again[2:]) == ["d1"]
-    _ = folder.run("init", "--thread-keywords", "B=Hybrid,VISION")
-    assert "2 paper(s) left out match" in folder.run("status").out
-
-
 def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> None:
     folder.enter(KEEP, record("k2", "Keep two"), grade=4, round=1)
     folder.enter(record("k3", "Keep three"), grade=4, **{"pass": 2})

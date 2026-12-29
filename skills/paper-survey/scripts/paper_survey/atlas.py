@@ -313,7 +313,6 @@ def _page(
         "today": today,
         "threads": [
             {"id": tid, "name": t.name, "sub": t.sub}
-            | ({"keywords": list(t.keywords)} if t.keywords else {})
             for tid, t in [*config.threads.items(), (NO_THREAD, Thread("No thread"))]
             if tid in lanes
         ],

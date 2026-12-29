@@ -265,15 +265,6 @@ def status(survey: Survey, *, provenance: bool) -> int:
         )
     verdict, step = _verdict(survey)
     say(f"  search: {verdict}")
-    # Thread keywords mark what is on-thesis now; papers left out that match them were
-    # judged under an earlier, narrower scope and deserve a second look.
-    left_out = survey.left_out
-    for tid, thread in survey.config.threads.items():
-        hits = sum(p.title_has(thread.keywords) for p in left_out)
-        if hits:
-            say(f"  {hits} paper(s) left out match the keywords of thread {tid}")
-            words = ("--title", ",".join(thread.keywords))
-            say(next_step("lists them", "show", survey.dir, "left-out", *words))
     absent, dropped = _must_include(survey)
     if absent:
         say(

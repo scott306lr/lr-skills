@@ -114,7 +114,6 @@ class Paper:
 class Thread:
     name: str
     sub: str = ""
-    keywords: tuple[str, ...] = ()  # a title with one of these belongs here
 
 
 @dataclass(frozen=True)
@@ -391,7 +390,6 @@ class _Frame(TypedDict):
 class _Thread(TypedDict, total=False):
     name: str
     sub: str
-    keywords: list[str]
 
 
 class _Meta(TypedDict, total=False):
@@ -534,9 +532,7 @@ def _as_config(meta: _Meta) -> Config:
             for name, values in (meta.get("facets") or {}).items()
         },
         threads={
-            tid: Thread(
-                t.get("name") or tid, t.get("sub") or "", tuple(t.get("keywords") or ())
-            )
+            tid: Thread(t.get("name") or tid, t.get("sub") or "")
             for tid, t in (meta.get("threads") or {}).items()
         },
     )
@@ -592,10 +588,7 @@ def _put_config(meta: _Meta, config: Config) -> None:
 
 
 def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
-    row: _Thread = {**(old or {}), "name": t.name, "sub": t.sub}
-    if t.keywords or "keywords" in row:
-        row["keywords"] = list(t.keywords)
-    return row
+    return {**(old or {}), "name": t.name, "sub": t.sub}
 
 
 # -- which papers are one work -----------------------------------------------

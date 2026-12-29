@@ -61,7 +61,6 @@ class _Args(Protocol):
     facets: list[str]
     grades_hold: bool
     threads: list[str]
-    thread_keywords: list[str]
     # seed, trace
     queries: list[str]
     ids: list[str]
@@ -143,13 +142,6 @@ def _extended(config: Config, args: _Args) -> Config:
             name=was.name if rest is None else name or tid,
             sub=was.sub if sub is None else sub,
         )
-    for spec in args.thread_keywords:
-        tid, keywords = _split(spec, "=")
-        if tid in threads:
-            threads[tid] = replace(threads[tid], keywords=_words(keywords or ""))
-        else:
-            problem = f"--thread-keywords {spec!r}: no thread {tid!r}"
-            errors.append(f"{problem} (define it with --thread ID:NAME)")
     if errors:
         raise SurveyError("\n".join([*errors, "nothing written"]))
     return Config(
@@ -189,8 +181,7 @@ def _init(args: _Args, world: World) -> int:
         say(f"  facet {name}: {', '.join(facet.values)}{rule}")
     for tid, thread in config.threads.items():
         sub = f" ({thread.sub})" if thread.sub else ""
-        words = f" [{', '.join(thread.keywords)}]" if thread.keywords else ""
-        say(f"  thread {tid}: {thread.name}{sub}{words}")
+        say(f"  thread {tid}: {thread.name}{sub}")
     if not survey.papers:
         say(next_step("finds papers", "seed", args.dir, "--query", "..."))
     elif survey.to_regrade:
@@ -336,16 +327,6 @@ def parser() -> argparse.ArgumentParser:
         default=[],
         metavar="ID:NAME[:SUBTITLE]",
         help="a sub-topic, which gets a reader and a lane of the atlas (repeatable)",
-    )
-    _ = p.add_argument(
-        "--thread-keywords",
-        action="append",
-        default=[],
-        metavar="ID=WORD,WORD",
-        help=(
-            "title words of a thread; status then counts the papers left out that have "
-            "one"
-        ),
     )
     _ = p.add_argument(
         "--field",
