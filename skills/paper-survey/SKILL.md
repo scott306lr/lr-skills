@@ -120,6 +120,10 @@ END
 A list ends with an ID like `rest-9c0d`, which stands for all papers on it that have no
 line of their own: once you have read every title, a last line `rest-9c0d 1` grades them.
 
+Many papers have no abstract. Treat one whose title is on the question like one whose
+abstract does not show enough, and give more only when the title alone shows it. The
+coverage says how many grades rest on a title.
+
 A long tail may stay unread. After enough papers in a row, from the top of the list, that
 held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
 counts as never read. The count stops at the first paper that you pass over, so grade the

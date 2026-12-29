@@ -20,7 +20,7 @@ from paper_survey.folder import (
     Stretch,
     Survey,
 )
-from paper_survey.stopping import FOUND_PER_MISSED, SURPRISE
+from paper_survey.stopping import FOUND_PER_MISSED
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
@@ -40,6 +40,13 @@ def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str
         f"{n} of grade {grade}" if grade else f"{n} {none}"
         for grade, n in sorted(counts.items(), reverse=True)
     )
+
+
+def _by_title(survey: Survey) -> str:
+    """How many grades of the survey rest on a title, for want of anything else."""
+    papers = survey.graded(IN_SURVEY)
+    bare = sum(not p.about and p.reading_pass < DEEP_READ for p in papers)
+    return f"{bare} of the {len(papers)} papers in the survey, as S2 has no abstract"
 
 
 def _unread(survey: Survey) -> str:
@@ -78,19 +85,18 @@ def rests_on(stretch: Stretch) -> str:
             f"before the stop rule allowed it: it asks for {stretch.enough} in a row "
             f"that hold nothing for the survey, and there were {stretch.read or 'none'}"
         )
-    row = f"after {stretch.read} in a row that held nothing for the survey"
-    sure = f"{float(1 - SURPRISE):.0%}"
     return (
-        f"{row}; if more than 1 in {FOUND_PER_MISSED + 1} of all that belong were "
-        f"left, as many drawn blindly would show one in {sure} of cases"
+        f"after {stretch.read} in a row, from the top of the list, that held nothing "
+        "for the survey; so very likely fewer than 1 in "
+        f"{FOUND_PER_MISSED + 1} of the papers that belong are among them"
     )
 
 
 def _step(step: Step) -> str:
     """A step of the search, with what it brought for what it looked at."""
     match step.what:
-        case Searches(count, new):
-            what = f"{count} search(es) with {new} new paper(s)"
+        case Searches(count):
+            what = f"{count} search(es)"
         case Named(count):
             what = f"{count} paper(s) named by id or title"
         case Round() as r:
@@ -149,11 +155,7 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     if untraced:
         left = f"{untraced} paper(s) {_WORTH_TRACING} not traced both ways"
         return f"not saturated: {left}", trace
-    unasked = sum(
-        not p.is_hub and "backward" in p.traced and p.reference_list is None
-        for p in sources
-    )
-    if unasked := min(unasked, survey.unlisted):
+    if unasked := _unasked(survey):
         lists = f"S2 had no reference list for {unasked} traced paper(s)"
         ask = next_step("asks Crossref for them", "trace", folder)
         return f"not saturated: {lists}, and Crossref was not asked for them yet", ask
@@ -224,34 +226,44 @@ def _is_traced(p: Paper) -> bool:
     return len(p.traced) == len(DIRECTIONS)
 
 
+def _unasked(survey: Survey) -> int:
+    """For how many of the papers worth tracing S2 had no reference list when an older
+    version traced them, which did not ask Crossref."""
+    silent = sum(
+        not p.is_hub and "backward" in p.traced and p.reference_list is None
+        for p in survey.graded(TO_TRACE)
+    )
+    return min(silent, survey.unlisted)
+
+
 def _traced(survey: Survey) -> str:
     """How many of the papers worth tracing were traced, and how well that could be
-    done."""
+    done. All of it is about these, and none about one that was traced and has a lower
+    grade by now, or the numbers would not add up."""
     sources = survey.graded(TO_TRACE)
     traced = sum(map(_is_traced, sources))
     hubs = sum(p.is_hub and not _is_traced(p) for p in sources)
     passed_over = (
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
-    lists = [p.reference_list for p in survey.papers.values() if "backward" in p.traced]
-    lost = [p for p in survey.papers.values() if p.reference_list == "none"]
+    lost = [p for p in sources if p.reference_list == "none"]
     how = ""
-    beside = [p for p in survey.papers.values() if p.reference_list in BESIDE_S2]
+    beside = [p for p in sources if p.reference_list in BESIDE_S2]
     if beside:
         how += f"; of the reference lists that S2 lacks {who_had(beside)}"
         if left_out := sum(p.left_out for p in beside):
             how += f", but for {left_out} references that could not be looked up"
     if lost:
         how += (
-            f"; {len(lost)} of the {len(lists)} traced in all have no reference list, "
-            f"so nobody looked at what they cite{titles_in_brackets(lost)}"
+            f"; {len(lost)} have no reference list, so nobody looked at what they cite"
+            f"{titles_in_brackets(lost)}"
         )
-    if unlisted := survey.unlisted:
+    if unasked := _unasked(survey):
         how += (
-            f"; S2 has no reference list for {unlisted} of the {len(lists)} traced in "
-            "all, and Crossref was not asked for them yet"
+            f"; S2 has no reference list for {unasked}, and Crossref was not asked for "
+            "them yet"
         )
-    if unanswered := lists.count("unanswered"):
+    if unanswered := sum(p.reference_list == "unanswered" for p in sources):
         how += (
             f"; S2 has no reference list for {unanswered}, and "
             f"{' or '.join(BESIDE_S2)} did not answer"
@@ -285,6 +297,7 @@ def _provenance(survey: Survey) -> str:
         f"- **Tracing:** {_traced(survey)}.",
         f"- **Saturation:** {_verdict(survey)[0]}.",
         f"- **Grades:** {by_grade(p.grade for p in survey.inside)}.",
+        f"- **Graded by title alone:** {_by_title(survey)}.",
         f"- **Never read, even by title:** {_unread(survey)}.",
         f"- **Reading depth, from grade {IN_SURVEY} up:** {depth}.",
     ]
@@ -307,7 +320,8 @@ def _provenance(survey: Survey) -> str:
                 why = f"with ≤{rule.max_conn} ties to the survey"
                 if rule.unless_title:
                     why += f" and titles not matching `{rule.unless_title}`"
-            note = f"- **Set aside unread ({rule.date}):** {rule.count} papers, {why}."
+            left = f"{rule.count} papers at the time"
+            note = f"- **Set aside unread ({rule.date}):** {left}, {why}."
             lines.append(note)
     reviewed = [rule.count for rule in survey.set_asides if rule.reviewed]
     if reviewed:
@@ -347,6 +361,7 @@ def status(survey: Survey, *, provenance: bool) -> int:
     say(f"  grades: {by_grade(p.grade for p in survey.inside)}")
     if survey.outside:
         say(f"  from outside the years {survey.config.years.text}: {_outside(survey)}")
+    say(f"  graded by title alone: {_by_title(survey)}")
     say(f"  never read, even by title: {_unread(survey)}")
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
     if passes:

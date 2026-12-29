@@ -198,14 +198,13 @@ def _block(survey: Survey, entry: Entry, rank: int) -> str:
         link = f"https://arxiv.org/abs/{p.arxiv}"
     influential = "?" if p.influential_cites is None else p.influential_cites
     words = f", words {entry.by_words}" if entry.by_words else ""
-    about = " ".join((p.abstract or p.tldr).split()) or "(no abstract)"
     return (
         f"### {rank}. {_mark(survey, p)}{p.title}\n"
         f"- {authors}, {p.year or '?'} · {p.venue or 'preprint'} · {p.cites} cites "
         f"({influential} influential) · conn {tie.conn} "
         f"({tie.citing} cite it), weight {tie.weight:.2f}{words}\n"
         f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
-        f"- {about}\n"
+        f"- {p.about or '(no abstract)'}\n"
     )
 
 

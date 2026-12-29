@@ -324,7 +324,7 @@ def test_an_old_survey_is_not_done_until_crossref_was_asked(
     old: Folder, outside: Outside
 ) -> None:
     status = old.run("status", "--provenance").out
-    unasked = "S2 has no reference list for 3 of the 4 traced in all, and Crossref was"
+    unasked = "S2 has no reference list for 3, and Crossref was"
     assert status.count(f"{unasked} not asked for them yet") == 2
     out = old.run("status").out
     assert "not saturated: S2 had no reference list for 3 traced paper(s), and" in out
@@ -342,9 +342,9 @@ def test_an_old_survey_is_not_done_until_crossref_was_asked(
     out = old.run("status").out
     assert "round 2, backward only, from 1 paper(s): 0\n" in out
     assert "not saturated: none is left to trace" in out
-    assert "; 1 of the 4 traced in all have no reference list" in out
-    # Only of a paper whose citations are not followed any more nobody asked.
-    assert "no reference list for 1 of the 4 traced in all, and Crossref was" in out
+    assert "; 1 have no reference list" in out
+    # Nobody asked for that of k4, whose citations are not followed any more.
+    assert "Crossref was not asked" not in out
     before = len(outside.asked)
     assert "nothing new: 3 paper(s) traced before" in old.run("trace").out
     assert len(outside.asked) == before
@@ -389,7 +389,7 @@ def test_a_list_is_kept_when_records_of_a_work_are_folded(
     outside.deposited["10.1109/abc.1"] = [{"DOI": "10.1145/7"}, {"year": "1999"}]
     withheld.enter(record("k2", "The same without a list"), grade=5)
     _ = withheld.run("trace")
-    assert "1 of the 2 traced in all have no" in withheld.run("status").out
+    assert "1 have no" in withheld.run("status").out
     _ = withheld.run("merge", "k2", "k1")
     out = withheld.run("status").out
     assert "Crossref had 1 and arXiv had 0, but for 1 references that could" in out

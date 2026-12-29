@@ -147,13 +147,13 @@ def test_a_search_made_again_is_no_new_one(folder: Folder) -> None:
     _ = search(folder, "one", *papers[:9], limit=5)
     _ = search(folder, "One,", *papers[:9])
     steps = """\
-    0 search(es) with 20 new paper(s): 20
+    0 search(es): 20
     round 1, from 5 paper(s): 0
     """
-    assert f"{steps}2 search(es) with 0 new paper(s): 0\n" in folder.run("status").out
+    assert f"{steps}2 search(es): 0\n" in folder.run("status").out
     # It is told all the same when it brings a paper, and only where it was made.
     _ = search(folder, "One", record("n1", "Came out since"), *papers[:9])
-    assert f"{steps}3 search(es) with 1 new paper(s): 0\n" in folder.run("status").out
+    assert f"{steps}3 search(es): 0\n" in folder.run("status").out
 
 
 def test_a_widely_cited_paper_that_a_search_finds_does_not_hold_it_up(
@@ -219,11 +219,11 @@ def test_every_step_is_told_with_what_it_brought(folder: Folder) -> None:
     assert (
         """
   steps, each with its new papers of grade 4 and up:
-    1 search(es) with 2 new paper(s): 1
+    1 search(es): 1
     round 1, from 3 paper(s): 2
     1 paper(s) named by id or title: 1
     round 2, from 2 paper(s): 0
-    3 search(es) with 2 new paper(s): 1
+    3 search(es): 1
 """
         in folder.run("status").out
     )
@@ -234,7 +234,7 @@ def test_searches_from_before_they_were_on_record_are_no_new_ones(
 ) -> None:
     folder.set_meta(seed_queries=["one", "two"])
     papers = known(folder)
-    assert "    2 search(es) with 20 new paper(s): 20\n" in status_after(folder, 5)
+    assert "    2 search(es): 20\n" in status_after(folder, 5)
     assert "4 and up 1 new search(es) found" in search(folder, "three", *papers)
 
 
@@ -283,9 +283,9 @@ def test_an_old_search_that_brings_more_is_told_where_it_was_made(
     assert "found 0 of the 20" in out
     assert (
         """
-    1 search(es) with 20 new paper(s): 20
+    1 search(es): 20
     round 1, from 1 paper(s): 0
-    1 search(es) with 30 new paper(s): 0
+    1 search(es): 0
 """
         in folder.run("status").out
     )
@@ -295,7 +295,7 @@ def test_an_old_search_made_again_proves_nothing(folder: Folder) -> None:
     folder.set_meta(seed_queries=["one"])
     papers = known(folder)
     assert "found 0 of the 20" in search(folder, "one", *papers)
-    assert "    1 search(es) with 20 new paper(s): 20\n" in folder.run("status").out
+    assert "    1 search(es): 20\n" in folder.run("status").out
 
 
 @pytest.mark.parametrize("merged", [("k1", "k3"), ("k3", "k1")])
@@ -317,9 +317,7 @@ def test_a_merge_changes_nothing_of_what_the_search_showed(
     assert "SATURATED" in out
     assert "found 10 of the 21" in out
     # The search came before the round, so it gets the paper.
-    assert (
-        "1 search(es) with 21 new paper(s): 21\n    round 1, from 1 paper(s): 0" in out
-    )
+    assert "1 search(es): 21\n    round 1, from 1 paper(s): 0" in out
 
 
 def test_a_round_goes_the_ways_of_all_its_runs(folder: Folder) -> None:
@@ -442,6 +440,9 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
     traced = "1 of 2 papers of grade 4 and up traced both ways"
     assert f"  tracing: {traced}\n" in folder.run("status").out
     folder.enter(record("k3", "A hub"), grade=4, hub_skipped=9000)
+    # One that was traced and has a lower grade by now is not told of.
+    folder.enter(record("d1", "Near it"), grade=2, reference_list="none", **TRACED)
+    assert "reference list" not in folder.run("status").out
     # A hub that was named after all is traced like any other.
     folder.enter(record("k4", "Named"), grade=4, hub_skipped=9000, **TRACED)
     traced = f"2 of 4{traced[6:]} (1 passed over, as very many papers cite"
@@ -451,7 +452,8 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
 
 def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> None:
     # These rounds only counted them.
-    folder.enter(KEEP, *(record(f"m{n}", f"More {n}") for n in range(9)), **TRACED)
+    traced = [KEEP, *(record(f"m{n}", f"More {n}") for n in range(9))]
+    folder.enter(*traced, grade=4, **TRACED)
     folder.enter(record("k2", "Never traced"), grade=4)
     rounds = [
         {"round": 1, "sources": 8, "no_refs": 5, "arxiv_recovered": 2},
@@ -459,8 +461,8 @@ def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> N
     ]
     folder.set_meta(traces=rounds)
     said = (
-        "0 of 1 papers of grade 4 and up traced both ways; S2 has no "
-        "reference list for 7 of the 10 traced in all, and Crossref was not asked for "
+        "10 of 11 papers of grade 4 and up traced both ways; S2 has no "
+        "reference list for 7, and Crossref was not asked for "
         "them yet"
     )
     out = folder.run("status", "--provenance").out
@@ -486,12 +488,12 @@ def test_status_names_the_papers_without_a_reference_list_when_they_are_few(
 ) -> None:
     folder.enter(KEEP, grade=4)
     _ = folder.run("trace")
-    cite = "1 of the 1 traced in all have no reference list, so nobody looked at what"
+    cite = "1 have no reference list, so nobody looked at what"
     out = folder.run("status", "--provenance").out
     assert out.count(f"{cite} they cite ({KEEP['title']})") == 2
     folder.enter(*(record(f"m{n}", f"More {n}") for n in range(8)), grade=4)
     _ = folder.run("trace")
-    said = "9 of the 9 traced in all have no reference list, so nobody looked at what"
+    said = "9 have no reference list, so nobody looked at what"
     assert f"{said} they cite\n" in folder.run("status").out
 
 
@@ -500,6 +502,13 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
     folder.enter(record("k3", "Keep three"), grade=4, **{"pass": 2})
     folder.enter(record("k4", "Of no known round"), grade=4, round=None)
     folder.enter(record("d1", "Out"), grade=1, aliases=["d2", "d3"])
+    # A machine's summary is as good as an abstract, and so is a reading in depth.
+    bare = {"abstract": None, "tldr": None}
+    folder.enter({**record("k5", "Just a title"), **bare}, grade=3)
+    folder.enter(
+        {**record("k6", "In short"), **bare, "tldr": {"text": "It is."}}, grade=3
+    )
+    folder.enter({**record("k7", "Read"), **bare}, grade=3, **{"pass": 2})
     folder.enter(record("n1", "Unread"))
     folder.cite(("k1", "k2"), ("k2", "k3"))
     by_rule = {"date": "2026-01-02", "max_conn": 1, "count": 7, "reviewed": False}
@@ -512,22 +521,23 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
     out = folder.run("status", "--provenance").out
     footer = """
 
-- **Survey:** 6 papers, 2 citation edges.
+- **Survey:** 9 papers, 2 citation edges.
 - **Steps, each with its new papers of grade 4 and up:**
-  - 1 search(es) with 4 new paper(s): 2
+  - 1 search(es): 2
   - round 1, from 3 paper(s): 2
   - round 2, from 0 paper(s): 0
 - **Tracing:** 0 of 4 papers of grade 4 and up traced both ways.
 - **Saturation:** not known yet: 1 paper(s) wait to be judged.
-- **Grades:** 4 of grade 4, 1 of grade 1, 1 without a grade.
-- **Never read, even by title:** 0 of 6 papers, set aside by a rule.
-- **Reading depth, from grade 3 up:** pass 1: 3, pass 2: 1.
-- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the survey.
-- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the survey and titles \
-not matching `moe`.
+- **Grades:** 4 of grade 4, 3 of grade 3, 1 of grade 1, 1 without a grade.
+- **Graded by title alone:** 1 of the 7 papers in the survey, as S2 has no abstract.
+- **Never read, even by title:** 0 of 9 papers, set aside by a rule.
+- **Reading depth, from grade 3 up:** pass 1: 5, pass 2: 2.
+- **Set aside unread (2026-01-02):** 7 papers at the time, with ≤1 ties to the survey.
+- **Set aside unread (2026-01-02):** 7 papers at the time, with ≤1 ties to the \
+survey and titles not matching `moe`.
 - **Set aside by title:** 10 papers in 2 batch(es), after a read of their titles.
 - **Duplicates folded:** 2 S2 record(s) merged into existing nodes as aliases.
 """
     assert out.rstrip().endswith(footer.rstrip())
     assert "**Survey:**" not in folder.run("status").out
-    assert "in the survey, from grade 3 up: 3 at pass 1, 1 at pass 2\n" in out
+    assert "in the survey, from grade 3 up: 5 at pass 1, 2 at pass 2\n" in out

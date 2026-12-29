@@ -121,6 +121,11 @@ class Paper:
         title. Such a grade says what became of the paper, not what it is about."""
         return self.grade is not None and self.reading_pass == 0
 
+    @property
+    def about(self) -> str:
+        """Its abstract, or else a machine's summary of it."""
+        return " ".join((self.abstract or self.tldr).split())
+
     def title_has(self, words: Iterable[str]) -> bool:
         """Whether any of these is part of the title, in upper or lower case."""
         title = self.title.lower()
@@ -309,7 +314,6 @@ class Searches:
     """The searches made between two rounds, or before the first."""
 
     count: int
-    new: int  # papers they brought into the survey, of any grade
 
 
 @dataclass(frozen=True)
@@ -920,7 +924,7 @@ _FUSION = 60
 
 
 def _text(p: Paper) -> str:
-    return f"{p.title} {p.abstract or p.tldr}"
+    return f"{p.title} {p.about}"
 
 
 def _places(scores: Mapping[str, float]) -> dict[str, int]:
@@ -1802,7 +1806,7 @@ class Survey:
         searches = meta.get("searches") or []
         made = Counter(s["after_round"] for s in searches)
         made[0] += len(self._contents.unrecorded())
-        new, brought = Counter[tuple[type, int]](), Counter[tuple[type, int]]()
+        came, brought = Counter[tuple[type, int]](), Counter[tuple[type, int]]()
         worth_tracing = {p.id for p in self.graded(TO_TRACE)}
         for p in self._papers.values():
             if p.round:
@@ -1810,16 +1814,15 @@ class Survey:
             else:
                 kind = Named if p.found_via.startswith(_BY_NAME) else Searches
                 step = kind, self._contents.papers[p.id].get("after_round") or 0
-            new[step] += 1
+            came[step] += 1
             brought[step] += p.id in worth_tracing
         steps: list[Step] = []
         for place in range(len(rounds) + 1):
             if place:
                 steps.append(Step(rounds[place - 1], brought[Round, place]))
-            if made[place] or new[Searches, place]:
-                what = Searches(made[place], new[Searches, place])
-                steps.append(Step(what, brought[Searches, place]))
-            if named := new[Named, place]:
+            if made[place] or came[Searches, place]:
+                steps.append(Step(Searches(made[place]), brought[Searches, place]))
+            if named := came[Named, place]:
                 steps.append(Step(Named(named), brought[Named, place]))
         return steps
 

@@ -543,7 +543,7 @@ def test_two_sources_that_become_one_have_one_reference_list_missing(
     outside.recovers()
     _ = folder.run("trace", "--direction", "backward", "--from", "k1")
     status = folder.run("status").out
-    assert "1 of the 1 traced in all have no reference list" in status
+    assert "1 have no reference list" in status
 
 
 def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
@@ -631,7 +631,7 @@ def test_a_source_that_arxiv_has_nothing_for_in_the_end_is_lost(
     outside.pages["2607.16673"] = "<html>no bibliography</html>"
     assert "No round recorded" in folder.run("trace", *command[2:]).out
     status = folder.run("status").out
-    assert "2 of the 2 traced in all have no reference list" in status
+    assert "2 have no reference list" in status
     assert f"cite ({SPECLA['title']}; One that is not on arXiv)\n" in status
 
 
@@ -644,7 +644,7 @@ def test_a_paper_counts_once_among_those_without_a_reference_list(
     said = "have no reference list, so nobody looked at what they cite"
     _ = folder.run("merge", "k1", "k2")
     status = folder.run("status").out
-    assert f"1 of the 1 traced in all {said} ({SPECLA['title']})\n" in status
+    assert f"1 {said} ({SPECLA['title']})\n" in status
 
 
 def test_a_reference_list_that_turns_up_is_no_longer_missing(
@@ -677,7 +677,7 @@ def test_one_reference_list_is_enough_for_two_records_of_a_work(
     folder.enter(SPECLA, KEEP2, grade=4)
     outside.references["k2"] = [REFERENCE2]
     _ = folder.run("trace")
-    assert "1 of the 2 traced in all have no" in folder.run("status").out
+    assert "1 have no" in folder.run("status").out
     _ = folder.run("merge", "k1", "k2")
     assert "have no reference list" not in folder.run("status").out
 
@@ -736,7 +736,7 @@ def test_a_resumed_round_in_which_nobody_answered_tells_so_until_someone_does(
     outside.pages["2607.16673"] = "<html>no bibliography</html>"
     _ = folder.run("trace", "--direction", "backward", "--from", "k1")
     status = folder.run("status").out
-    assert "1 of the 1 traced in all have no reference list" in status
+    assert "1 have no reference list" in status
 
 
 def test_a_source_s2_no_longer_has_does_not_block_the_others(

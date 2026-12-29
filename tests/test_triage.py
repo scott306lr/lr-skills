@@ -662,16 +662,16 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
     assert long.files() == before
 
     assert commands_in(grade(long, 95).out) == [["set-aside", str(long.dir)]]
-    why = "after 96 in a row that held nothing for the survey; if more than 1 in 5 of "
-    why += "all that belong were left, as many drawn blindly would show one in 95% of "
+    why = "after 96 in a row, from the top of the list, that held nothing for the "
+    why += "survey; so very likely fewer than 1 in 5 of the papers that belong are "
     done = long.run("set-aside")
     assert "set aside 4 paper(s)\nnobody read them, even by title. " in done.out
-    assert f"They were left {why}cases\nsearch: not saturated" in done.out
+    assert f"They were left {why}among them\nsearch: not saturated" in done.out
     out = long.run("status", "--provenance").out
     assert "never read, even by title: 4 of 101 papers, set aside by a rule\n" in out
     assert "- **Never read, even by title:** 4 of 101 papers, set aside by a" in out
     assert re.search(
-        r"Set aside unread \(\d{4}-\d\d-\d\d\):\*\* 4 papers, after 96", out
+        r"Set aside unread \(\d{4}-\d\d-\d\d\):\*\* 4 papers at the time, after 96", out
     )
     assert "|1 p0|" in long.run("show", "left-out", "--top", 101).out
     assert long.listed("frontier") == []
@@ -838,7 +838,7 @@ def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
         "before the stop rule allowed it: it asks for 96 in a row that hold nothing for"
     )
     why += " the survey, and there were 20"
-    assert f"80 papers, {why}.\n" in long.run("status", "--provenance").out
+    assert f"80 papers at the time, {why}.\n" in long.run("status", "--provenance").out
     done = long.run("set-aside", "--early", "--reviewed", code=2)
     assert "not allowed with" in done.err
 
@@ -896,8 +896,10 @@ def test_a_rule_from_before_stays_on_record(frontier: Folder) -> None:
     first, second = frontier.meta()["auto_rules"]
     assert (first, second["count"]) == (few_ties, 3)
     out = frontier.run("status", "--provenance").out
-    assert "- **Set aside unread (2026-01-02):** 7 papers, with ≤1 ties to the " in out
-    assert "survey and titles not matching `a|b`.\n" in out
+    assert (
+        "- **Set aside unread (2026-01-02):** 7 papers at the time, with ≤1 ties" in out
+    )
+    assert " to the survey and titles not matching `a|b`.\n" in out
 
 
 def test_a_hint_can_be_typed_as_it_is(tmp_path: Path, runner: Runner) -> None:
