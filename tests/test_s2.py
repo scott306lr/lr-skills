@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import email.message
-import email.utils
 import io
 import re
 from dataclasses import replace
@@ -11,7 +10,7 @@ from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 
 import pytest
-from paper_survey.s2 import ADDRESS, S2, Links, S2Error, paper_ref, retry_wait
+from paper_survey.s2 import ADDRESS, S2, Links, S2Error, paper_ref
 
 from tests.support import KEY, Outside, record, refusal
 
@@ -63,21 +62,6 @@ def test_a_title_brings_the_paper_that_has_it(
     outside.titles[title] = there
     found = S2(outside.world(), tmp_path).match(title)
     assert found == (there if is_it else None)
-
-
-def test_a_retry_waits_as_long_as_the_server_asks_else_backs_off() -> None:
-    now = 1_800_000_000.0
-    soon = email.utils.formatdate(now + 30, usegmt=True)
-    assert retry_wait(0, "7", now) == 7
-    assert retry_wait(0, soon, now) == 30
-    assert retry_wait(0, "600", now) == 60
-    assert [retry_wait(n, None, now) for n in range(7)] == [2, 4, 8, 16, 32, 60, 60]
-    assert retry_wait(2, "soon", now) == 8
-
-
-@pytest.mark.parametrize("odd", ["-5", "0", "nan", "Wed, 21 Oct 2015 07:28:00 GMT"])
-def test_a_retry_waits_two_seconds_at_least(odd: str) -> None:
-    assert retry_wait(0, odd, 1_800_000_000.0) == 2
 
 
 # -- the turns every process takes ---------------------------------------------------

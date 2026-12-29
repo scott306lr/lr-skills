@@ -20,9 +20,7 @@ further "during periods of heavy use" (semanticscholar.org/product/api, read
 2026-12-29). That page and its tutorial ask for batch requests, and say nothing of
 backoff. The last release notes, of 2024-11, required it to be exponential:
 https://github.com/allenai/s2-folks/blob/d68255265f2bd65c1ba0f33e6f1da845cf9b6996/API_RELEASE_NOTES.md
-Every request, from every process on this machine, takes its turn at one
-gate file, and a 429 or a server error (5xx) holds the gate shut for the
-backoff, so concurrent runs share the one budget and back off together.
+`Service` paces the requests of every process on this machine.
 
 Waiting does not prevent a 429. On 2026-12-29 S2 gave one to 10 of 17 requests that
 were 2 to 10 s apart, of every kind and without a Retry-After. So what counts is to
@@ -32,17 +30,15 @@ send few: ask for many papers in one request wherever S2 can answer so.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
-import math
 import re
 import urllib.parse
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from urllib.error import HTTPError
 
+from paper_survey.service import Service, UnansweredError
 from paper_survey.titles import same_title
 from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
@@ -68,10 +64,7 @@ TURN_SECONDS = 1.1
 # Eight attempts back off for up to ~3 minutes in all: S2 was seen to 429 a keyed
 # client for longer than the half minute six attempts covered.
 MAX_TRIES = 8
-LONGEST_BACKOFF = 60
 MALFORMED, FORBIDDEN, NOT_FOUND = 400, 403, 404
-BUSY = (429, 503)
-SERVER_ERROR = 500  # and all above it
 
 
 # The links of many papers in one request. S2 refuses one whose answer would take more
@@ -209,7 +202,7 @@ def key_problem(key: str, source: str) -> str | None:
     return f"key from {source} has length {len(key)}; S2 keys are 20-64 characters"
 
 
-# -- identifiers and waits -------------------------------------------------
+# -- identifiers and requests ---------------------------------------------
 _ARXIV_REF = re.compile(
     (
         r"(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/|arxiv:)?"
@@ -235,31 +228,6 @@ def paper_ref(ident: str) -> str:
     if m:
         return f"DOI:{m.group(1)}"
     return ident
-
-
-def _seconds_asked(retry_after: str | None, now: float) -> float:
-    """What a Retry-After header asks for, in either of its forms (seconds or an
-    HTTP-date). NaN when it is absent or unreadable."""
-    if not retry_after:
-        return math.nan
-    try:
-        return float(retry_after)
-    except ValueError:
-        pass
-    try:
-        return parsedate_to_datetime(retry_after).timestamp() - now
-    except (TypeError, ValueError):
-        return math.nan
-
-
-def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
-    """Seconds to wait before retry `attempt` (0-based): what the server's
-    Retry-After asks, else exponential backoff; either way between 2 and 60, so
-    one request stays inside the retry budget."""
-    asked = _seconds_asked(retry_after, now)
-    if math.isnan(asked):
-        asked = 2 * 2.0**attempt
-    return min(max(asked, 2), LONGEST_BACKOFF)
 
 
 @dataclass(frozen=True)
@@ -383,41 +351,13 @@ class S2:
     def __init__(
         self, world: World, cache_dir: Path | None = None, tries: int = MAX_TRIES
     ) -> None:
-        """Without a `cache_dir` nothing is kept. `tries` is how often a request is
-        sent before it counts as unanswered; the wait doubles each time."""
+        """Without a `cache_dir` nothing is kept. `tries` is as in `Service`."""
         self._tries: int = tries
-        self._world: World = world
+        self._service: Service = Service(world, "s2", TURN_SECONDS, tries)
         self._cache_dir: Path | None = cache_dir
         self._key: str
         self._key_source: str
         self._key, self._key_source = load_api_key(world)
-
-    def _at_gate(self, hold: float = 0.0) -> None:
-        """Take this request's turn at the shared gate: wait until the time in
-        the gate file, then move it one turn on. With `hold`, wait for nothing and
-        push the time at least `hold` seconds out instead (a 429's backoff),
-        which every waiting process then sits through."""
-        gate = self._world.home / ".cache" / "s2" / "next_request"
-        gate.parent.mkdir(parents=True, exist_ok=True)
-        with gate.open("a+", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)  # held while waiting: one turn at a time
-            _ = f.seek(0)
-            try:
-                next_ok = float(f.read() or 0)
-            except ValueError:
-                next_ok = 0.0
-            now = self._world.now()
-            if hold:
-                next_ok = max(next_ok, now + hold)
-            else:
-                # a time far ahead is a stale or foreign value, not a wait to honour
-                wait = min(next_ok - now, LONGEST_BACKOFF + TURN_SECONDS)
-                if wait > 0:
-                    self._world.wait(wait)
-                next_ok = self._world.now() + TURN_SECONDS
-            _ = f.seek(0)
-            _ = f.truncate()
-            _ = f.write(repr(next_ok))
 
     def _refusal(self, e: HTTPError, address: str) -> S2Error:
         """The error for an answer that no retry will change."""
@@ -468,36 +408,19 @@ class S2:
             headers["Content-Type"] = "application/json"
         if self._key:
             headers["x-api-key"] = self._key
-        trouble, advice = "", ""
-        for attempt in range(self._tries):
-            self._at_gate()
-            now = self._world.now()
-            try:
-                text = self._world.fetch(request.address, data, headers)
-                return cast("object", json.loads(text.decode()))
-            except HTTPError as e:
-                if e.code not in BUSY and e.code < SERVER_ERROR:
-                    raise self._refusal(e, request.address) from e
-                what = "rate-limited" if e.code in BUSY else "server error"
-                trouble = f"[{e.code}] {what}"
+        try:
+            return self._service.ask(request.address, data, headers)
+        except HTTPError as e:
+            raise self._refusal(e, request.address) from e
+        except UnansweredError as e:
+            advice = "See whether this machine is online, then run this again."
+            if e.is_busy:
                 advice = self._busy_advice()
-                backoff = retry_wait(attempt, e.headers.get("Retry-After"), now)
-            except NO_ANSWER as e:
-                trouble = f"network error {e!r}"
-                advice = "See whether this machine is online, then run this again."
-                backoff = retry_wait(attempt, None, now)
-            # hold the gate even after the last attempt: whoever asks next, this
-            # process or another, starts no sooner
-            self._at_gate(hold=backoff)
-            warn(
-                f"  {trouble}, next request in {backoff:g}s",
-                f"({attempt + 1}/{self._tries})",
+            msg = (
+                f"Semantic Scholar did not answer in {self._tries} tries, the last one "
+                f"{e}. {advice}"
             )
-        msg = (
-            f"Semantic Scholar did not answer in {self._tries} tries, the last one "
-            f"{trouble}. {advice}"
-        )
-        raise S2Error(msg)
+            raise S2Error(msg) from e
 
     def search(self, query: str, limit: int, year: str | None = None) -> list[S2Paper]:
         """Relevance search. `year` accepts S2 ranges like '2019-' or '2018-2022'."""
