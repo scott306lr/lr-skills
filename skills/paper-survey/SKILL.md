@@ -8,11 +8,11 @@ disable-model-invocation: true
 
 **You find; the human steers and reads.** The human settles the frame with you (step 1),
 steers at two check-ins (step 3), and corrects the result at the end. You grade every
-paper yourself and run all the rest without a stop. Ask in between only when the direction
+paper yourself and run the rest without a stop. Ask in between only when the direction
 truly branches, once and with all the options.
 
-**Never wait where nobody is.** In a headless run, or when a question is refused or comes
-back without an answer, go on with what you recommend, and say so in the summary.
+**Never wait where nobody is.** When a question gets no answer, as in a headless run, go
+on with what you recommend, and say so in the summary.
 
 ## The program
 
@@ -29,24 +29,22 @@ the files in it; you write only `SUMMARY.md`, `atlas.json` and the text of `note
 
 **First run `check`.** It says whether the Semantic Scholar (S2) key works. If it does
 not, stop and tell the human what it said: the README it names has the commands to run in
-their own terminal, under "Set up your Semantic Scholar key". Never ask for the key in the
-chat, where it would stay on record. If it says that S2 is busy, the key is fine: run it
-again in some minutes.
+their own terminal. Never ask for the key in the chat, which is kept. If it says that S2
+is busy, the key is fine: run it again in some minutes.
 
 When S2 is busy the program waits and asks again, so searches and traces may take minutes:
 run a long one in the background. When it says `stopped`, S2 did not answer or refused the
-key: tell the human which, and once `check` passes run the `next:` command, which goes on
-from there.
+key: tell the human which, and once `check` passes run the `next:` command.
 
 ## 1. Agree on the frame
 
-Look in the working directory for surveys and notes already written: the papers they
-cite are must-includes, and what they cover narrows the question. Then settle with the
-human, recommending an answer to each: the question in a line or two, the threads, what is
-in and out of scope, from which years, the must-include papers, what the result is for,
-and what makes one paper on the topic matter more to them than another. Scope found late
-costs a second survey, so do this however briefly they asked. To compare two things takes
-a survey of each: say so, and ask whether one would do.
+Look in the working directory for surveys and notes already written: the papers they cite
+are must-includes, and what they cover narrows the question. Then settle with the human,
+recommending an answer to each: the question in a line or two, the threads, what is in and
+out of scope, from which years, the must-include papers, what the result is for, and what
+makes one paper on the topic matter more to them than another. Scope found late costs a
+second survey, so do this however briefly they asked. To compare two things takes a survey
+of each: say so, and ask whether one would do.
 
 **Threads** are the sub-topics that a good answer has to cover. Name those you expect
 before you search, as a survey holds little on what nobody searched for. Each gets its own
@@ -64,13 +62,13 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
   --facet "control=fixed,adaptive:whether the draft length changes at run time"
 ```
 
-Judge papers against the scope, the target, which is the system or experiment the survey
-serves, and the criteria. Word these in the terms of the topic, as the lists go by their
-words too. The program leaves out papers from outside the years, but for those that `seed
---id` names. Every note answers the fields in words, and a facet with one of its values.
+Judge papers against the scope, the criteria and the target, the system or experiment that
+the survey serves. Word these in the terms of the topic, as the lists go by their words
+too. The program leaves out papers from outside the years, but for those that `seed --id`
+names. Every note answers the fields in words, and a facet with one of its values.
 
-Done when the human has confirmed the question, threads, scope, years, criteria and
-must-includes as you stated them back, and `init` holds all but the last.
+Done when the human has confirmed all of it as you stated it back, and `init` holds all
+but the must-includes.
 
 ## 2. Seed
 
@@ -143,19 +141,17 @@ Done when no grade is in doubt either, and a check-in that is due is over.
 
 Stop when the first searches are graded, before you trace, and again when the first traced
 round is graded, unless the human asked for no stops. The `next:` line does not know of
-this and names the step after it. `show DIR survey --min-grade 4` has the papers, `status
-DIR` how many each thread has, and `show DIR left-out --min-grade 2 --top 15` the closest
-calls. Say on one screen:
+this. `show DIR survey --min-grade 4` has the papers, `status DIR` how many each thread
+has, and `show DIR left-out --min-grade 2 --top 15` the closest calls. Say on one screen:
 
 - the question and the criteria, as you read them now;
-- the most important papers, by thread, with a clause each on why it matters;
-- how many papers each thread has, and for a thin one the searches you would add or why
-  there is little to find;
+- the most important papers, by thread, and in a clause why;
+- how many papers each thread has, and why a thin one is thin;
 - the closest calls that you left out, and why;
-- what the web adds, in a line or two;
-- two or three other searches you would add, and what you would widen. Propose to narrow
-  only where the scope or a wish for a small survey asks for it, with how many papers so
-  far that drops, and one example.
+- what the web adds, in a line;
+- two or three searches you would add, and what you would widen. Propose to narrow only
+  where the scope or a wish for a small survey asks for it, with how many papers that
+  drops.
 
 End with one question that "yes" can answer: whether to go on as you recommend. When the
 human changes something, run `init` first, as a grade counts for the question of its time,
@@ -177,8 +173,8 @@ that others would have shown, if many were missing.
 - **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
   topic but does not answer the question. Give none more than a 3, so that `trace` leaves
   them alone; `show DIR frontier --title WORDS` lists them.
-- **Stop after 6 rounds.** Not saturated by then means the question is too broad:
-  narrow it with the human.
+- **Stop after 6 rounds.** Not saturated by then means the question is too broad: narrow
+  it with the human.
 - **You may stop sooner** when the human wants a small survey, when the steps in `status`
   bring few new papers, or when fewer than 5 have grade 4 and up, too few to tell by.
   Empty the frontier first, if need be with `set-aside DIR --early`, and say beside the
@@ -192,20 +188,18 @@ grade by the ties to the rest of the survey. `--by` changes the order within a g
 Choose the top, and add what a ranking cannot judge: a central paper of every thread, and
 the strongest **counter-papers**, since a set of supporters only confirms itself.
 
-`note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
-of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
-disagree. Start all readers at once, one subagent per thread, each with the output of
-`brief DIR THREAD` word for word. `--focus` adds what matters most; a question in it needs
-a `--field` of `init DIR` as well, for the answer to have a place in the notes. Readers
-also name what the survey may lack: bring it in with `seed DIR --title TITLE`, grade what
-is new, and judge again what was found before and left out. After a new 4 or 5 go on from
-the `next:` line of `status DIR` before you write.
+`note DIR ID ID` makes a note for each. Start one subagent per thread, all at once, each
+with the output of `brief DIR THREAD` word for word: one who reads the 6 to 10 papers of a
+thread sees where they disagree. `--focus` adds what matters most; a question in it needs
+a `--field` of `init DIR` too. Readers also name what the survey may lack: bring it in
+with `seed DIR --title TITLE`, grade what is new, and judge again what was left out. After
+a new 4 or 5 go on from the `next:` line of `status DIR` before you write.
 
-When the core is read and there is a `web-sources.md`, give out `brief DIR --web` again:
-it has what the papers claim held against today's docs.
+With a `web-sources.md`, give out `brief DIR --web` again then: it has what the papers
+claim held against today's docs.
 
-Done when `check-notes DIR` passes; it also records what was read. If a reading changes
-the question, go back to step 3.
+Done when `check-notes DIR` passes, which records what was read. If a reading changes the
+question, go back to step 3.
 
 ## 6. Write SUMMARY.md
 
@@ -240,17 +234,14 @@ never read even by title. Offer next steps only as possibilities.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey, on a
-timeline and in a ranked list, and of what the web says.
-
-The command says which of the other views are missing and how to fill them. What only you
-can write goes into `atlas.json`, from the findings in the summary and citing note keys
-(`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example. Map
-a facet to the shape of a marker and one to its ring. Done when it says `standard views:
-all present`. Give the human the path, and the author records it says to check.
+`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey and of
+what the web says, and names the views that are missing and how to fill them. What only
+you can write goes into `atlas.json`, from the findings in the summary and citing note
+keys (`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example.
+Map a facet to the shape of a marker and one to its ring. Done when it says `standard
+views: all present`. Give the human the path, and the author records it says to check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
-Whatever is published from a survey credits Semantic Scholar, as its licence requires:
-the page does so by itself. The page holds the abstracts, which keep licences of their
-own.
+Whatever is published from a survey must credit Semantic Scholar, as the page does. The
+abstracts in it keep licences of their own.
