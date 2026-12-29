@@ -20,6 +20,11 @@ For such a source, backward tracing falls back to the bibliography of its
 arXiv HTML page (cached in DIR/.cache): arXiv ids found there resolve through
 /paper/batch, the other entries through a title match that must be >= 0.9
 similar. The summary counts the sources that had no references either way.
+
+A source that arXiv did not answer for is marked as traced too, so that the survey
+can converge on a machine that arXiv never answers; the summary ends with the
+command that asks again. It is no evidence of saturation, though: a run that got
+no other answer records no round.
 """
 
 from __future__ import annotations
@@ -27,19 +32,21 @@ from __future__ import annotations
 import argparse
 import html
 import re
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict, cast
-from urllib.error import URLError
+from urllib.error import HTTPError
 
 import store
-from s2 import S2, S2Error, S2Paper
-from world import World, say, warn
+from s2 import NOT_FOUND, S2, S2Error, S2Paper
+from world import NO_ANSWER, World, save_text, say, warn
 
 _BIBITEM = re.compile(
     r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
 )
+_END_OF_PAGE = "</html>"
 _BIBBLOCK = re.compile(r'<span class="ltx_bibblock[^"]*">')
 _ARXIV_ID = re.compile(
     r"(?:arxiv[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", re.IGNORECASE
@@ -66,22 +73,25 @@ class Reference:
     arxiv: str
 
 
-def fetch_arxiv_html(world: World, arxiv_id: str, cache: Path) -> str:
+def fetch_arxiv_html(world: World, arxiv_id: str, cache: Path) -> str | None:
     """The arXiv HTML rendering of a paper, cached on disk; "" when arXiv has
-    none (no LaTeX source, or conversion failed) or the fetch fails."""
+    none (no LaTeX source, or conversion failed), None when it did not answer."""
     cached = cache / f"arxiv-html-{arxiv_id.replace('/', '_')}.html"
     if cached.is_file():
-        return cached.read_text(encoding="utf-8")
+        page = cached.read_text(encoding="utf-8", errors="replace")
+        if _END_OF_PAGE in page:  # else half a page, left by a run that was killed
+            return page
     world.wait(_ARXIV_PAUSE)
     agent = {"User-Agent": "paper-survey trace.py (stdlib urllib)"}
     try:
         answer = world.fetch(f"arxiv.org/html/{arxiv_id}", None, agent)
-    except (URLError, TimeoutError):
-        return ""
+    except HTTPError as e:
+        return "" if e.code == NOT_FOUND else None
+    except NO_ANSWER:
+        return None
     page = answer.decode("utf-8", errors="replace")
     if _BIBITEM.search(page):  # a page without a bibliography may gain one later
-        cache.mkdir(parents=True, exist_ok=True)
-        _ = cached.write_text(page, encoding="utf-8")
+        save_text(cached, page)
     return page
 
 
@@ -139,6 +149,7 @@ class _Found(TypedDict, total=False):
     new: int
     no_refs: bool
     recovered: bool
+    unanswered: bool  # by arXiv, so nobody knows what there was to find
 
 
 class _Partial(TypedDict):
@@ -160,6 +171,25 @@ class _Args(Protocol):
     limit: int
     force: bool
     max_cite: int
+
+
+def _source(key: str) -> str:
+    return key.rpartition(":")[0]
+
+
+def say_unanswered(d: Path, nodes: Papers, finished: dict[str, _Found]) -> None:
+    """Name the sources arXiv did not answer for, and how to ask again. After the
+    round nothing in the survey remembers them."""
+    sources = [_source(key) for key, f in finished.items() if f.get("unanswered")]
+    if not sources:
+        return
+    titles = "; ".join((nodes.get(src, {}).get("title") or src)[:50] for src in sources)
+    again = ["trace.py", str(d), "--direction", "backward", "--force", "--from"]
+    say(
+        f"arXiv did not answer for {len(sources)} source(s) without S2 references:",
+        f"{titles}. To ask again, once no round is unfinished:",
+        f"`{shlex.join([*again, *sources])}`",
+    )
 
 
 def main(argv: list[str], world: World) -> int:
@@ -245,7 +275,8 @@ def main(argv: list[str], world: World) -> int:
         return line
 
     def sources_traced() -> int:
-        return len({key.rpartition(":")[0] for key in finished})
+        """How many sources got an answer, whatever it was."""
+        return len({_source(k) for k, f in finished.items() if not f.get("unanswered")})
 
     client = S2(world, store.cache_dir(d))
     ways = [w for w in _TRACED if args.direction in (w, "both")]
@@ -289,9 +320,10 @@ def main(argv: list[str], world: World) -> int:
                 if refs:
                     _ = take(src, "backward", refs, "ref_of")
                 else:
+                    page: str | None = ""
                     if arxiv:
                         page = fetch_arxiv_html(world, arxiv, store.cache_dir(d))
-                        refs = arxiv_references(client, page)
+                        refs = arxiv_references(client, page or "")
                     if refs:
                         warn(
                             f"      no S2 references; {len(refs)}",
@@ -299,6 +331,7 @@ def main(argv: list[str], world: World) -> int:
                         )
                     line = take(src, "backward", refs, "arxiv_ref_of")
                     line["no_refs"], line["recovered"] = True, bool(refs)
+                    line["unanswered"] = page is None
             if "forward" in todo:
                 citers = list(client.citations(src, limit=args.limit))
                 _ = take(src, "forward", citers, "cited_by")
@@ -321,43 +354,45 @@ def main(argv: list[str], world: World) -> int:
             "traced so far. Re-run to resume; the round is recorded when a run gets",
             "through.",
         )
+        say_unanswered(d, nodes, finished)
         return 1
-    if not finished:
-        # Nothing was expanded, so this run is no discovery round: recording it
+    discovered = sum(f.get("found", 0) for f in finished.values())
+    new = sum(f.get("new", 0) for f in finished.values())
+    no_refs = sum(f.get("no_refs", False) for f in finished.values())
+    lost = [
+        _source(key)
+        for key, f in finished.items()
+        if f.get("no_refs") and not f.get("recovered")
+    ]
+    saturation = round(1 - new / discovered, 3) if discovered else 1.0
+    _ = history.pop("trace_partial", None)  # finished now
+    if sources_traced():
+        history.setdefault("traces", []).append(
+            {
+                "round": round_number,
+                "direction": args.direction,
+                "sources": sources_traced(),
+                "skipped": skipped,
+                "hub_skipped": hub_skipped,
+                "discovered": discovered,
+                "new": new,
+                "edges_added": edges_added,
+                "saturation": saturation,
+                "no_refs": no_refs,
+                "arxiv_recovered": no_refs - len(lost),
+            }
+        )
+    store.save_meta(d, meta)
+    if not sources_traced():
+        # Nothing was looked at, so this run is no discovery round: recording it
         # would let `stats` count an empty round toward saturation it never tested.
         say(
             f"nothing traced: {skipped} source(s) already traced, {hub_skipped}",
             f"hub-skipped (>{args.max_cite}c). No round recorded. Add new keeps,",
             "or --force / --max-cite 0 to re-expand.",
         )
+        say_unanswered(d, nodes, finished)
         return 0
-
-    discovered = sum(f.get("found", 0) for f in finished.values())
-    new = sum(f.get("new", 0) for f in finished.values())
-    no_refs = sum(f.get("no_refs", False) for f in finished.values())
-    lost = [
-        key.rpartition(":")[0]
-        for key, f in finished.items()
-        if f.get("no_refs") and not f.get("recovered")
-    ]
-    saturation = round(1 - new / discovered, 3) if discovered else 1.0
-    _ = history.pop("trace_partial", None)
-    history.setdefault("traces", []).append(
-        {
-            "round": round_number,
-            "direction": args.direction,
-            "sources": sources_traced(),
-            "skipped": skipped,
-            "hub_skipped": hub_skipped,
-            "discovered": discovered,
-            "new": new,
-            "edges_added": edges_added,
-            "saturation": saturation,
-            "no_refs": no_refs,
-            "arxiv_recovered": no_refs - len(lost),
-        }
-    )
-    store.save_meta(d, meta)
 
     hub_note = ""
     if hub_skipped:
@@ -377,6 +412,7 @@ def main(argv: list[str], world: World) -> int:
             + (f": {names}" if lost else "")
             + (" …" if len(lost) > _TITLES_SHOWN else ""),
         )
+    say_unanswered(d, nodes, finished)
     # The rule of store.frontier, which worksheet.py --frontier lists. It has no types
     # yet, so basedpyright refuses a call to it from here.
     untriaged = sum(not r.get("pass") for r in raw.values())

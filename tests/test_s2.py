@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import email.message
 import email.utils
+import io
 import json
+from dataclasses import replace
+from http.client import IncompleteRead
 from typing import TYPE_CHECKING
+from urllib.error import HTTPError, URLError
 
 import pytest
-from s2 import S2, S2Error, paper_ref, retry_wait
+from s2 import ADDRESS, S2, S2Error, paper_ref, retry_wait
 
 from tests.support import KEY, Outside, record, refusal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from tests.support import Runner
@@ -60,15 +66,25 @@ def test_clients_share_one_request_a_second(outside: Outside) -> None:
     assert outside.waits == [pytest.approx(1.1)]
 
 
-@pytest.mark.parametrize("code", [429, 503])
-def test_a_refusal_for_haste_holds_back_every_client(
-    outside: Outside, code: int
+@pytest.mark.parametrize(
+    ("code", "what"),
+    [
+        (429, "rate-limited"),
+        (503, "rate-limited"),
+        (500, "server error"),
+        (502, "server error"),
+    ],
+)
+def test_a_refusal_that_will_pass_holds_back_every_client(
+    outside: Outside, capsys: pytest.CaptureFixture[str], code: int, what: str
 ) -> None:
     outside.fails("x", lambda: refusal(code, retry_after="7"))
     with pytest.raises(S2Error) as stop:
         _ = S2(outside.world()).search("x", limit=1)
     assert stop.value.code is None
     assert outside.waits == [pytest.approx(7)] * 7  # between eight tries
+    # The README tells a reader of these words what to do.
+    assert f"[{code}] {what}, next request in 7s (1/8)" in capsys.readouterr().err
     _ = S2(outside.world()).search("y", limit=1)
     assert outside.waits[7:] == [pytest.approx(7)]
 
@@ -120,6 +136,26 @@ def test_a_refusal_says_why(outside: Outside) -> None:
     assert stop.value.code == 400
     with pytest.raises(S2Error, match=r"rejected the API key from \$S2_API_KEY"):
         _ = client.paper("p2")
+
+
+def test_what_s2_does_not_know_is_nothing_and_no_failure(
+    outside: Outside, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = S2(outside.world())
+    outside.fails("p1", lambda: refusal(404))
+    assert list(client.references("p1")) == list(client.citations("p1")) == []
+    outside.fails(f"{ADDRESS}/paper/batch", lambda: refusal(400))
+    assert client.batch(["ARXIV:2601.00001"]) == []
+    err = capsys.readouterr().err
+    assert "S2 has no such paper: HTTP 404" in err
+    assert "S2 took none of 1 id(s): HTTP 400" in err
+
+
+@pytest.mark.parametrize("code", [400, 403])
+def test_any_other_refusal_of_a_paper_is_a_failure(outside: Outside, code: int) -> None:
+    outside.fails("p1", lambda: refusal(code))
+    with pytest.raises(S2Error):
+        _ = list(S2(outside.world()).references("p1"))
 
 
 # -- the key -------------------------------------------------------------------------
@@ -209,3 +245,58 @@ def test_probes_print_what_s2_says(outside: Outside, runner: Runner) -> None:
     assert "&limit=3&" in outside.asked[-1]
     assert outside.asked[-1].endswith("&year=2019-")
     assert json.loads(runner.run("s2", "paper", "p1").out) == outside.papers["p1"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda: URLError("reset"),
+        TimeoutError,
+        ConnectionResetError,
+        lambda: IncompleteRead(b""),
+    ],
+)
+def test_a_broken_connection_is_tried_again(
+    outside: Outside, error: Callable[[], Exception]
+) -> None:
+    outside.hits["x"] = [record("p1", "A paper")]
+    outside.fails("x", error, times=2)
+    assert len(S2(outside.world()).search("x", limit=1)) == 1
+
+
+@pytest.mark.parametrize("garbled", [b"<html>busy", b"", b'"\xff"'])
+def test_a_garbled_answer_is_asked_for_again_and_never_kept(
+    outside: Outside, tmp_path: Path, garbled: bytes
+) -> None:
+    answers = iter([garbled, b'{"data": [{"paperId": "p1"}]}'])
+
+    def fetch(_address: str, _data: bytes | None, _headers: Mapping[str, str]) -> bytes:
+        return next(answers)
+
+    world = replace(outside.world(), fetch=fetch)
+    first = S2(world, tmp_path / "cache").search("x", limit=1)
+    again = S2(world, tmp_path / "cache").search("x", limit=1)
+    assert first == again == [{"paperId": "p1"}]
+
+
+@pytest.mark.parametrize("half", [b"", b'{"data": [{"pap', b'{"data": "\xc3'])
+def test_half_an_answer_left_by_an_older_run_is_asked_for_again(
+    outside: Outside, tmp_path: Path, half: bytes
+) -> None:
+    outside.hits["x"] = [record("p1", "A paper")]
+    first = S2(outside.world(), tmp_path).search("x", limit=1)
+    (kept,) = tmp_path.glob("*.json")
+    whole = kept.read_bytes()
+    _ = kept.write_bytes(half)
+    assert S2(outside.world(), tmp_path).search("x", limit=1) == first
+    assert kept.read_bytes() == whole
+
+
+def test_a_refusal_whose_text_is_cut_off_is_still_a_refusal(
+    outside: Outside,
+) -> None:
+    unreadable = io.BufferedWriter(io.BytesIO())  # read() raises an OSError
+    error = HTTPError("", 400, "", email.message.Message(), unreadable)
+    outside.fails("p1", lambda: error)
+    with pytest.raises(S2Error, match="HTTP 400 for https://"):
+        _ = S2(outside.world()).paper("p1")

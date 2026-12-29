@@ -16,8 +16,8 @@ cache fails with what is wrong with it. No message ever holds the key.
 Rate: S2 gives a key 1 request per second across all endpoints and requires
 exponential backoff on 429 (semanticscholar.org/product/api, read 2026-11).
 Every request, from every process on this machine, takes its turn at one
-gate file, and a 429 holds the gate shut for the backoff, so concurrent
-scripts share the one budget and back off together.
+gate file, and a 429 or a server error (5xx) holds the gate shut for the
+backoff, so concurrent scripts share the one budget and back off together.
 
 Usable as a library (import s2) or a CLI for ad-hoc probing:
   python3 s2.py search "speculative decoding" --limit 5
@@ -28,6 +28,7 @@ Usable as a library (import s2) or a CLI for ad-hoc probing:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -37,9 +38,9 @@ import sys
 import urllib.parse
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Protocol, TypedDict, cast
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
-from world import World, say, warn
+from world import NO_ANSWER, World, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -64,8 +65,9 @@ TURN_SECONDS = 1.1
 # client for longer than the half minute six attempts covered.
 MAX_TRIES = 8
 LONGEST_BACKOFF = 60
+MALFORMED, FORBIDDEN, NOT_FOUND = 400, 403, 404
 BUSY = (429, 503)
-FORBIDDEN, NOT_FOUND = 403, 404
+SERVER_ERROR = 500  # and all above it
 
 
 # The records S2 sends, named as it names them. A field nobody asked for is
@@ -210,6 +212,15 @@ def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
     return min(max(asked, 2), LONGEST_BACKOFF)
 
 
+def _cached_answer(path: Path) -> object | None:
+    """The answer kept there, or None when there is none or only half of one, as a
+    run that was killed could once leave behind."""
+    try:
+        return cast("object", json.loads(path.read_text(encoding="utf-8")))
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
 # -- the client ------------------------------------------------------------
 class S2:
     def __init__(self, world: World, cache_dir: Path | None = None) -> None:
@@ -254,8 +265,9 @@ class S2:
                 "re-issue or re-paste it"
             )
         else:
-            detail = e.read().decode(errors="replace")[:200]
-            msg = f"HTTP {e.code} for https://{address}: {detail}"
+            msg = f"HTTP {e.code} for https://{address}"
+            with contextlib.suppress(*NO_ANSWER):  # its text may be cut off
+                msg += f": {e.read().decode(errors='replace')[:200]}"
         return S2Error(msg, code=e.code)
 
     def _request(
@@ -269,8 +281,9 @@ class S2:
             request = f"{'POST' if body else 'GET'} https://{address} {sent}"
             name = hashlib.sha1(request.encode(), usedforsecurity=False).hexdigest()
             cached = self._cache_dir / f"{name}.json"
-            if cached.is_file():
-                return cast("object", json.loads(cached.read_text(encoding="utf-8")))
+            answer = _cached_answer(cached)
+            if answer is not None:
+                return answer
 
         problem = key_problem(self._key, self._key_source)
         if problem:
@@ -289,17 +302,17 @@ class S2:
                 text = self._world.fetch(address, data, headers).decode()
                 answer = cast("object", json.loads(text))
             except HTTPError as e:
-                if e.code not in BUSY:
+                if e.code not in BUSY and e.code < SERVER_ERROR:
                     raise self._refusal(e, address) from e
-                trouble = f"[{e.code}] rate-limited"
+                what = "rate-limited" if e.code in BUSY else "server error"
+                trouble = f"[{e.code}] {what}"
                 backoff = retry_wait(attempt, e.headers.get("Retry-After"), now)
-            except URLError as e:
-                trouble = f"network error {e.reason!r}"
+            except NO_ANSWER as e:
+                trouble = f"network error {e!r}"
                 backoff = retry_wait(attempt, None, now)
             else:
                 if cached:
-                    cached.parent.mkdir(parents=True, exist_ok=True)
-                    _ = cached.write_text(text, encoding="utf-8")
+                    save_text(cached, text)
                 return answer
             # hold the gate even after the last attempt: whoever asks next, this
             # process or another, starts no sooner
@@ -351,7 +364,15 @@ class S2:
         """POST ids `size` at a time, yielding a record per id S2 knows."""
         for i in range(0, len(ids), size):
             body = {"ids": ids[i : i + size]}
-            answer = self._request(path, {"fields": fields}, body)
+            try:
+                answer = self._request(path, {"fields": fields}, body)
+            except S2Error as e:
+                if e.code != MALFORMED:
+                    raise
+                # Of what we send only the ids vary, so S2 can make nothing of them,
+                # and will not the next time.
+                warn(f"  S2 took none of {len(body['ids'])} id(s): {e}")
+                continue
             yield from filter(None, cast("list[object]", answer or []))
 
     def batch(self, ids: Sequence[str], fields: str = PAPER_FIELDS) -> list[S2Paper]:
@@ -368,18 +389,22 @@ class S2:
         )
 
     def match(self, title: str) -> S2Paper | None:
-        """S2's single best title match, or None (S2 answers 404 for no match).
-        Callers should still compare titles: the match is S2's guess."""
+        """S2's single best title match, or None (S2 answers 404 for no match, and
+        400 for a title it cannot search). Callers should still compare titles: the
+        match is S2's guess."""
         params = {"query": title, "fields": PAPER_FIELDS}
         try:
             page = cast("_SearchPage", self._request("/paper/search/match", params))
-        except S2Error:
-            return None
+        except S2Error as e:
+            if e.code in (MALFORMED, NOT_FOUND):
+                return None
+            raise
         data = page.get("data") or []
         return data[0] if data and data[0].get("paperId") else None
 
     def _linked(self, path: str, inner: str, limit: int) -> Iterator[S2Paper]:
-        """Page through /references or /citations, yielding the inner papers."""
+        """Page through /references or /citations, yielding the inner papers: none
+        when S2 no longer has the paper."""
         got = 0
         while got < limit:
             params: dict[str, str | int] = {
@@ -387,7 +412,13 @@ class S2:
                 "limit": min(limit - got, 1000),
                 "offset": got,
             }
-            page = cast("_LinkPage", self._request(path, params))
+            try:
+                page = cast("_LinkPage", self._request(path, params))
+            except S2Error as e:
+                if e.code != NOT_FOUND:
+                    raise
+                warn(f"  S2 has no such paper: {e}")
+                return
             data = page.get("data") or []
             for row in data:
                 p = row.get(inner)
@@ -410,10 +441,7 @@ def cached_papers(cache_dir: Path) -> Iterator[S2Paper]:
     """Every paper record in the answers cached there, whatever request brought it.
     The same paper may come up more than once, with different fields."""
     for path in sorted(cache_dir.glob("*.json")):
-        try:
-            answer = cast("object", json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            continue
+        answer = _cached_answer(path)
         rows = [answer]
         if isinstance(answer, list):
             rows = cast("list[object]", answer)

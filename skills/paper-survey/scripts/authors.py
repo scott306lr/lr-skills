@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 import atlas
 import store
 from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_papers
-from world import World, say, warn
+from world import World, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -469,8 +469,7 @@ def main(argv: list[str], world: World) -> int:
     if not data:
         warn("no mapped works: notes need a `thread:` from meta.json threads")
         return 1
-    text = json.dumps(data, indent=1, ensure_ascii=False)
-    _ = authors_path(d).write_text(text, encoding="utf-8")
+    save_text(authors_path(d), json.dumps(data, indent=1, ensure_ascii=False))
     people = data["people"].values()
     flagged = sum(bool(p["merge"]) for p in people)
     anonymous = sum(not authors for authors in data["team"].values())

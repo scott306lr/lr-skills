@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.response import addinfourl
 
 import pytest
-from world import World
+from world import World, save_text
 
 from tests.support import SCRIPTS
 
@@ -120,3 +120,12 @@ def test_a_wait_takes_its_time() -> None:
     start = time.monotonic()
     World().wait(0.05)
     assert time.monotonic() - start >= 0.05
+
+
+def test_a_write_that_fails_leaves_the_file_as_it_was(tmp_path: Path) -> None:
+    path = tmp_path / "new folder" / "file.txt"
+    save_text(path, "whole")
+    with pytest.raises(UnicodeEncodeError):
+        save_text(path, "half \ud800")
+    assert path.read_text(encoding="utf-8") == "whole"
+    assert [each.name for each in path.parent.iterdir()] == ["file.txt"]

@@ -1,5 +1,5 @@
 """Everything the scripts share with the outside: the network, the clock, the
-machine's settings and standard output.
+machine's settings, standard output, and writes that survive a crash.
 
 A script takes its World as an argument, so a test hands it one of its own and
 has nothing else to fake.
@@ -85,3 +85,14 @@ def say(*parts: str) -> None:
 def warn(*parts: str) -> None:
     """Print a line of progress or trouble, on stderr."""
     _ = sys.stderr.write(" ".join(parts) + "\n")
+
+
+def save_text(path: Path, text: str) -> None:
+    """Write a whole file. If the run dies, the old content is still there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    unfinished = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        _ = unfinished.write_text(text, encoding="utf-8")
+        _ = unfinished.replace(path)
+    finally:
+        unfinished.unlink(missing_ok=True)

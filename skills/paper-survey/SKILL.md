@@ -90,8 +90,9 @@ skips hubs above `--max-cite`: generic canon (ReAct/CoT) whose citer pool is
 off-topic noise; hubs still count as IDF-discounted `--graph` features.
 Backward references surface the foundations a tight cluster of keeps shares;
 forward citations surface who built on them. A fresh preprint without S2
-references is traced from its arXiv HTML bibliography; name the sources the
-summary still lists as reference-less in the footer. Done when the trace
+references is traced from its arXiv HTML bibliography; when the summary says
+that arXiv did not answer, run the command it prints later, and name the sources
+it still lists as reference-less in the footer. Done when the trace
 summary is in: its new candidates are the next step 2.
 
 **4. Loop until saturation.** Repeat 2 and 3. `store.py stats DIR` reports

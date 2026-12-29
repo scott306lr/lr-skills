@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import shlex
+from http.client import IncompleteRead
 from typing import TYPE_CHECKING
+from urllib.error import URLError
 
 import pytest
 
-from tests.support import Folder, Outside, record
+from tests.support import Folder, Outside, record, refusal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from tests.support import Runner
@@ -152,10 +156,11 @@ ENTRIES = (
     block("Someone.") + block(f"{WORKSHOP}."),
     block("Fedus, W.") + block("Switch."),
 )
-BIBLIOGRAPHY = "\n".join(
+ITEMS = "\n".join(
     f'<li id="bib.bib{i}" class="ltx_bibitem ltx_bib_misc">\n{entry}</li>'
     for i, entry in enumerate(ENTRIES, 1)
 )
+BIBLIOGRAPHY = f"<html>\n{ITEMS}\n</html>"
 
 
 def test_a_source_without_references_falls_back_to_its_arxiv_bibliography(
@@ -355,3 +360,122 @@ def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
     rows = folder.meta()["traces"]
     rounds = [(row["round"], row["sources"], row["new"]) for row in rows]
     assert rounds == [(1, 1, 1)]
+
+
+@pytest.mark.parametrize("error", [lambda: URLError("down"), lambda: refusal(504)])
+def test_a_title_s2_never_answered_for_does_not_count_as_absent(
+    folder: Folder, outside: Outside, error: Callable[[], Exception]
+) -> None:
+    folder.enter(SPECLA, decision="keep")
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    outside.fails(MEDUSA, error)
+    _ = folder.run("trace", "--direction", "backward", code=1)
+    outside.recovers()
+    _ = folder.run("trace", "--direction", "backward")
+    assert folder.edges() == [("k1", "me")]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [lambda: URLError("down"), lambda: refusal(503), lambda: IncompleteRead(b"")],
+)
+def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
+    folder: Folder, outside: Outside, error: Callable[[], Exception]
+) -> None:
+    folder.enter(SPECLA, decision="keep")
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    outside.fails(PAGE, error)
+    done = folder.run("trace")
+    assert "arXiv did not answer for 1 source(s)" in done.out
+    assert "SpecLA" in done.out
+    # A round without a new keep ends the search, whether or not arXiv is up.
+    assert "converging, stalled: 1/2" in folder.store("stats").out
+
+    script, survey, *flags = shlex.split(done.out.partition("`")[2].partition("`")[0])
+    assert (script, survey) == ("trace.py", str(folder.dir))
+    again = folder.run("trace", *flags)
+    assert "No round recorded" in again.out
+    assert f"`{shlex.join([script, survey, *flags])}`" in again.out
+    # Nobody looked, so it is no second round without a new keep.
+    assert "converging, stalled: 1/2" in folder.store("stats").out
+
+    outside.recovers()
+    done = folder.run("trace", *flags)
+    assert "arXiv did not answer" not in done.out
+    assert folder.edges() == [("k1", "me")]
+
+
+def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, KEEP2, decision="keep")
+    outside.fails(PAGE, lambda: URLError("down"))
+    outside.goes_down_for("k2")
+    done = folder.run("trace", "--direction", "backward", code=1)
+    assert "round 1 is unfinished: 0 source(s) traced so far" in done.out
+    assert "arXiv did not answer for 1 source(s)" in done.out
+
+    outside.recovers()
+    done = folder.run("trace", "--direction", "backward")
+    assert "arXiv did not answer for 1 source(s)" in done.out
+    assert "SpecLA" in done.out
+    assert "--force --from k1`" in done.out
+    (row,) = folder.meta()["traces"]
+    assert (row["sources"], row["no_refs"], row["arxiv_recovered"]) == (1, 2, 0)
+
+
+def test_a_resumed_round_in_which_nobody_answered_is_closed_and_not_counted(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, KEEP2, decision="keep")
+    outside.fails(PAGE, lambda: URLError("down"))
+    outside.goes_down_for("k2")
+    _ = folder.run("trace", "--direction", "backward", code=1)
+    _ = folder.store("set", "k2", "--decision", "discard")
+    done = folder.run("trace", "--direction", "backward")
+    assert "No round recorded" in done.out
+    assert "arXiv did not answer for 1 source(s)" in done.out
+    assert folder.meta()["traces"] == []
+    outside.recovers()  # and k1 can be asked for at once
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    _ = folder.run("trace", "--direction", "backward", "--force", "--from", "k1")
+    assert folder.edges() == [("k1", "me")]
+
+
+def test_a_source_s2_no_longer_has_does_not_block_the_others(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP1, KEEP2, decision="keep")
+    outside.fails("k1", lambda: refusal(404))
+    outside.references["k2"] = [REFERENCE2]
+    done = folder.run("trace")
+    assert "S2 has no such paper" in done.err
+    assert folder.edges() == [("k2", "r2")]
+    assert len(folder.meta()["traces"]) == 1
+
+
+def test_a_page_without_arxiv_html_is_no_failure(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, decision="keep")
+    done = folder.run("trace")
+    assert PAGE in outside.asked
+    assert "still without backward edges: SpecLA" in done.out
+    assert "arXiv did not answer" not in done.out
+
+
+def test_half_a_page_left_by_an_older_run_is_fetched_again(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(SPECLA, decision="keep")
+    outside.pages["2607.16673"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    half = BIBLIOGRAPHY[: BIBLIOGRAPHY.index("</li>") + 5]
+    page = folder.dir / ".cache" / "arxiv-html-2607.16673.html"
+    _ = page.write_text(half, encoding="utf-8")
+    _ = folder.run("trace")
+    assert folder.edges() == [("k1", "me")]
+    assert page.read_text(encoding="utf-8") == BIBLIOGRAPHY
