@@ -9,6 +9,11 @@ A chat answer names the papers a model remembers. This builds the citation graph
 from [Semantic Scholar](https://www.semanticscholar.org/), keeps every decision on
 disk, and tells you what it did not read.
 
+![The map of a small survey: a timeline for each of two sub-topics with the citation links of one paper, that paper's details, and the open questions the survey found](docs/atlas.png)
+
+*The map of a small survey, which followed citations for two rounds and read six papers
+in depth.*
+
 ## Quickstart
 
 You need Claude Code, Python 3.10 or newer, and macOS or Linux.
