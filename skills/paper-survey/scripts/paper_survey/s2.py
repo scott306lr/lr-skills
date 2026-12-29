@@ -29,6 +29,7 @@ import json
 import math
 import re
 import urllib.parse
+from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
@@ -208,6 +209,25 @@ def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
     return min(max(asked, 2), LONGEST_BACKOFF)
 
 
+@dataclass(frozen=True)
+class _Request:
+    path: str
+    params: Mapping[str, str | int]
+    body: object = None  # to POST; without one it is a GET
+
+    @property
+    def address(self) -> str:
+        return f"{ADDRESS}{self.path}?{urllib.parse.urlencode(self.params)}"
+
+    @property
+    def file_name(self) -> str:
+        """Where its answer is kept in the cache."""
+        sent = json.dumps(self.body, sort_keys=True) if self.body else ""
+        request = f"{'POST' if self.body else 'GET'} https://{self.address} {sent}"
+        name = hashlib.sha1(request.encode(), usedforsecurity=False).hexdigest()
+        return f"{name}.json"
+
+
 def _cached_answer(path: Path) -> object | None:
     """The answer kept there, or None when there is none or only half of one, as a
     run that was killed could once leave behind."""
@@ -268,26 +288,31 @@ class S2:
             msg += f": {e.read().decode(errors='replace')[:200]}"
         return S2Error(msg, code=e.code)
 
-    def _request(
-        self, path: str, params: Mapping[str, str | int], body: object = None
-    ) -> object:
-        """S2's answer, from the cache when it has given one before."""
-        address = f"{ADDRESS}{path}?{urllib.parse.urlencode(params)}"
-        cached = None
-        if self._cache_dir:
-            sent = json.dumps(body, sort_keys=True) if body else ""
-            request = f"{'POST' if body else 'GET'} https://{address} {sent}"
-            name = hashlib.sha1(request.encode(), usedforsecurity=False).hexdigest()
-            cached = self._cache_dir / f"{name}.json"
-            answer = _cached_answer(cached)
-            if answer is not None:
-                return answer
+    def _kept(self, request: _Request) -> object | None:
+        """The answer in the cache, or None when there is none."""
+        if not self._cache_dir:
+            return None
+        return _cached_answer(self._cache_dir / request.file_name)
 
+    def _keep(self, request: _Request, answer: object) -> None:
+        if self._cache_dir:
+            save_text(self._cache_dir / request.file_name, json.dumps(answer))
+
+    def _answer(self, request: _Request) -> object:
+        """S2's answer, from the cache when it has given one before."""
+        answer = self._kept(request)
+        if answer is None:
+            answer = self._ask(request)
+            self._keep(request, answer)
+        return answer
+
+    def _ask(self, request: _Request) -> object:
+        """S2's answer of now."""
         problem = key_problem(self._key, self._key_source)
         if problem:
             msg = f"{problem}.{KEY_HELP}"
             raise S2Error(msg)
-        data = json.dumps(body).encode() if body else None
+        data = json.dumps(request.body).encode() if request.body else None
         headers = {"Accept": "application/json"}
         if data:
             headers["Content-Type"] = "application/json"
@@ -297,21 +322,17 @@ class S2:
             self._at_gate()
             now = self._world.now()
             try:
-                text = self._world.fetch(address, data, headers).decode()
-                answer = cast("object", json.loads(text))
+                text = self._world.fetch(request.address, data, headers)
+                return cast("object", json.loads(text.decode()))
             except HTTPError as e:
                 if e.code not in BUSY and e.code < SERVER_ERROR:
-                    raise self._refusal(e, address) from e
+                    raise self._refusal(e, request.address) from e
                 what = "rate-limited" if e.code in BUSY else "server error"
                 trouble = f"[{e.code}] {what}"
                 backoff = retry_wait(attempt, e.headers.get("Retry-After"), now)
             except NO_ANSWER as e:
                 trouble = f"network error {e!r}"
                 backoff = retry_wait(attempt, None, now)
-            else:
-                if cached:
-                    save_text(cached, text)
-                return answer
             # hold the gate even after the last attempt: whoever asks next, this
             # process or another, starts no sooner
             self._at_gate(hold=backoff)
@@ -319,7 +340,7 @@ class S2:
                 f"  {trouble}, next request in {backoff:g}s",
                 f"({attempt + 1}/{self._tries})",
             )
-        msg = f"exhausted {self._tries} retries for https://{address}"
+        msg = f"exhausted {self._tries} retries for https://{request.address}"
         raise S2Error(msg)
 
     def search(self, query: str, limit: int, year: str | None = None) -> list[S2Paper]:
@@ -334,7 +355,7 @@ class S2:
             }
             if year:
                 params["year"] = year
-            page = cast("_SearchPage", self._request("/paper/search", params))
+            page = cast("_SearchPage", self._answer(_Request("/paper/search", params)))
             data = page.get("data") or []
             out.extend(data)
             if not page.get("next") or not data:
@@ -343,7 +364,7 @@ class S2:
 
     def paper(self, pid: str) -> S2Paper:
         path = f"/paper/{urllib.parse.quote(pid, safe=':/')}"
-        answer = self._request(path, {"fields": PAPER_FIELDS})
+        answer = self._answer(_Request(path, {"fields": PAPER_FIELDS}))
         return cast("S2Paper", answer)
 
     def lookup(self, ident: str) -> S2Paper | None:
@@ -363,7 +384,7 @@ class S2:
         for i in range(0, len(ids), size):
             body = {"ids": ids[i : i + size]}
             try:
-                answer = self._request(path, {"fields": fields}, body)
+                answer = self._answer(_Request(path, {"fields": fields}, body))
             except S2Error as e:
                 if e.code != MALFORMED:
                     raise
@@ -390,9 +411,11 @@ class S2:
         """S2's single best title match, or None (S2 answers 404 for no match, and
         400 for a title it cannot search). Callers should still compare titles: the
         match is S2's guess."""
-        params = {"query": title, "fields": PAPER_FIELDS}
+        request = _Request(
+            "/paper/search/match", {"query": title, "fields": PAPER_FIELDS}
+        )
         try:
-            page = cast("_SearchPage", self._request("/paper/search/match", params))
+            page = cast("_SearchPage", self._answer(request))
         except S2Error as e:
             if e.code in (MALFORMED, NOT_FOUND):
                 return None
@@ -411,7 +434,7 @@ class S2:
                 "offset": got,
             }
             try:
-                page = cast("_LinkPage", self._request(path, params))
+                page = cast("_LinkPage", self._answer(_Request(path, params)))
             except S2Error as e:
                 if e.code != NOT_FOUND:
                     raise
