@@ -253,3 +253,37 @@ def test_the_name_of_a_year_is_not_under_that_of_today(script: Script) -> None:
     last = plot["ticks"][-1]
     assert last["x"] < plot["today"]
     assert last["text"] == ""
+
+
+# -- the network of groups -------------------------------------------------------------
+def test_nodes_gather_by_thread_and_along_links(script: Script) -> None:
+    nodes = [
+        {"id": name, "thread": thread, "r": 10, "label": ""}
+        for name, thread in ("aA", "bA", "cB", "dC")
+    ]
+    links, threads = [{"a": "a", "b": "c", "w": 1}], [{"id": t} for t in "ABC"]
+    call = """(nodes, ...rest) => {
+        spread(nodes, ...rest);
+        return nodes.map((n) => [Math.round(n.x), Math.round(n.y)]);
+    }"""
+    places = [[499, 160], [450, 104], [656, 342], [195, 398]]
+    assert script(call, nodes, links, threads, 900, 600) == places
+
+
+BELOW, ABOVE = [90, 110, 110, 130], [90, 70, 110, 90]
+
+
+@pytest.mark.parametrize(
+    ("taken", "place"),
+    [
+        ([], 122),
+        ([BELOW], 85),
+        ([BELOW, ABOVE], None),
+    ],
+)
+def test_a_label_goes_where_there_is_room(
+    script: Script, taken: list[list[int]], place: int | None
+) -> None:
+    node = {"x": 100, "y": 100, "r": 10, "label": "Abc"}
+    call = "(n, taken) => { placeLabels([n], taken); return n.lab; }"
+    assert script(call, node, taken) == place
