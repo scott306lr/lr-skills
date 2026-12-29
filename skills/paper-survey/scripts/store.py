@@ -322,7 +322,6 @@ def stats(args: _Args, world: World) -> int:
         say(
             f"  last trace: {last.direction} from {last.sources} src",
             f"→ {last.found} found, {last.new} new raw papers",
-            f"(raw-paper saturation {last.saturation} — secondary signal)",
         )
     # Thread keywords mark what is on-thesis now; discards that match them were
     # judged under an earlier, narrower scope and deserve a second look.
@@ -456,10 +455,9 @@ def merge(args: _Args, world: World) -> int:
     keep = survey.find(args.keep)
     drops = [survey.find(token).id for token in args.drop]
     drops = [pid for pid in dict.fromkeys(drops) if pid != keep.id]
-    changed = survey.merge(keep.id, drops)
+    survey.merge(keep.id, drops)
     say(
-        f"merged {len(drops)} node(s) into {keep.id[:10]} ({keep.title});",
-        f"{changed} edge record(s) rewritten.",
+        f"merged {len(drops)} node(s) into {keep.id[:10]} ({keep.title}).",
         "Merge or delete the dropped papers' notes by hand.",
     )
     return 0
@@ -490,7 +488,7 @@ def dupes(args: _Args, world: World) -> int:
     for group in groups:
         keep, *drops = group.papers
         if args.merge:
-            _ = survey.merge(keep.id, [p.id for p in drops])
+            survey.merge(keep.id, [p.id for p in drops])
             keep = survey.find(keep.id)  # an earlier group may have folded it
             say(f"merged {group.reason}: kept {keep.id[:10]} ({keep.title})")
         else:

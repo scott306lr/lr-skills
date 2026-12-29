@@ -44,7 +44,6 @@ def test_a_round_brings_in_what_the_keeps_cite_and_who_cites_them(
             "discovered": 3,
             "new": 2,
             "edges_added": 3,
-            "saturation": 0.333,
             "no_refs": 0,
             "arxiv_recovered": 0,
         }
@@ -342,7 +341,6 @@ def test_a_forced_resume_counts_each_source_once(
     _ = interrupted.run("trace", *flags)
     (row,) = interrupted.meta()["traces"]
     assert (row["sources"], row["discovered"], row["new"]) == (2, 2, 2)
-    assert row["saturation"] == pytest.approx(0.0)
 
 
 def test_a_resume_in_more_directions_keeps_the_round_straight(

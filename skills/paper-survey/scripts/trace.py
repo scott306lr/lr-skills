@@ -7,10 +7,6 @@
   python3 trace.py DIR --direction forward --from ID1 ID2
   python3 trace.py DIR --direction backward --limit 200
 
-Prints a SATURATION metric: of the papers this trace surfaced, the fraction
-already in the graph. High saturation (new traces keep pointing back to papers
-you've already seen) is the signal to stop expanding: you've found the core.
-
 New candidates land as pass 0 (untriaged) for the next Pass-1 sweep. Edges are
 recorded both ways so worksheet.py can rank candidates by how many keep-pile
 papers connect to them (co-citation).
@@ -329,10 +325,6 @@ def main(argv: list[str], world: World) -> int:
             + (" …" if len(lost) > _TITLES_SHOWN else ""),
         )
     say_unanswered(args.dir, closed.unanswered)
-    say(
-        f"raw-paper saturation = {closed.saturation} (secondary — inflated by",
-        "off-topic tails). The real stop signal is NEW KEEPS this round:",
-    )
     say(
         f"next: triage → then `store.py stats {args.dir}` shows new-keeps-by-round.",
         "STOP when a traced round adds 0 new keeps (Wohlin).",

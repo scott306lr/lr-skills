@@ -273,7 +273,6 @@ class Trace(TypedDict):
     discovered: int
     new: int
     edges_added: int
-    saturation: float
     no_refs: int
     arxiv_recovered: int
 

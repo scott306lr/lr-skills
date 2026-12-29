@@ -158,7 +158,6 @@ class Round:
     sources: int
     found: int
     new: int
-    saturation: float
 
 
 @dataclass(frozen=True)
@@ -181,11 +180,6 @@ class OpenRound:
     # Else tracing a source again only read the answers kept in the folder, which hold
     # nothing new however much there is to find.
     is_evidence: bool
-
-    @property
-    def saturation(self) -> float:
-        """The share of the papers found that the survey already held."""
-        return round(1 - self.new / self.found, 3) if self.found else 1.0
 
 
 @dataclass(frozen=True)
@@ -272,7 +266,6 @@ class _Trace(TypedDict, total=False):
     discovered: int
     new: int
     edges_added: int
-    saturation: float
     no_refs: int
     arxiv_recovered: int
 
@@ -927,7 +920,6 @@ class Survey:
                         "discovered": done.found,
                         "new": done.new,
                         "edges_added": done.new_citations,
-                        "saturation": done.saturation,
                         "no_refs": len(done.without_references),
                         "arxiv_recovered": len(done.without_references)
                         - len(done.lost),
@@ -945,7 +937,6 @@ class Survey:
                 sources=t.get("sources") or 0,
                 found=t.get("discovered") or 0,
                 new=t.get("new") or 0,
-                saturation=t.get("saturation") or 0.0,
             )
             for t in self._contents.meta.get("traces") or []
         ]
@@ -1008,17 +999,15 @@ class Survey:
             for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0])
         ]
 
-    def merge(self, keep: str, drops: Iterable[str]) -> int:
+    def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it
-        takes over the strongest triage and every citation. Returns how many
-        citations changed. Notes of the dropped papers are left alone."""
+        takes over the strongest triage and every citation. Notes of the dropped
+        papers are left alone."""
         with self._change() as c:
             into = self._node(c, keep)["paperId"]
             gone = dict.fromkeys(self._node(c, pid)["paperId"] for pid in drops)
             _ = gone.pop(into, None)
-            before = set(c.citations)
             c.fold(into, gone)
-            return len(before ^ set(c.citations))
 
     # -- loading and saving
     #

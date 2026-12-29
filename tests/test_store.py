@@ -671,10 +671,9 @@ def test_convergence_with_no_keep_left_to_trace_is_stalled(
 
 def test_stats_describe_the_last_trace(folder: Folder) -> None:
     last = {"round": 1, "direction": "both", "sources": 3, "discovered": 40, "new": 10}
-    folder.set_meta(traces=[{"round": 0}, {**last, "saturation": 0.75}])
+    folder.set_meta(traces=[{"round": 0}, last])
     out = folder.store("stats").out
     assert "last trace: both from 3 src → 40 found, 10 new raw papers" in out
-    assert "(raw-paper saturation 0.75" in out
     folder.set_meta(traces=[{"sources": 3}])  # from before rounds had numbers
     assert "convergence signal unavailable" in folder.store("stats").out
 
