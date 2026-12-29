@@ -1,17 +1,10 @@
 """Find the research groups behind the mapped works: co-author communities.
 
-  python3 authors.py DIR                 # writes authors.json (atlas.py reads it)
-  python3 authors.py DIR --offline       # cache only: no S2 calls, no affiliations
-  python3 authors.py DIR --print         # also list the groups
-  python3 authors.py DIR --evidence mapped   # co-authorship from mapped works only
-
 Works: the notes on a thread lane, the same set the atlas maps and shows.
-Evidence: the papers whose co-authorship forms the groups; by default every
-paper in the store (a lab with one mapped work is still a lab if the store
-holds its other papers), or only the mapped works. Author ids come from the
-cached raw S2 responses (the store keeps names only); mapped works missing
-from the cache are fetched with /paper/batch, and core authors get
-affiliations, h-index and paper count from /author/batch.
+Evidence: the papers whose co-authorship forms the groups, which is every paper of
+the survey, so a lab with one mapped work is still a lab if the survey holds its other
+papers. S2 is asked for the author ids of mapped works, where its cached answers lack
+them, and for the affiliations, h-index and paper count of core authors.
 
 Groups: label propagation over the co-author graph of the *core* authors
 (authors of a mapped work with >= 2 evidence papers). Each evidence paper
@@ -31,23 +24,19 @@ people under one id (merge) or one person under two ids (split):
 
 from __future__ import annotations
 
-import argparse
 import itertools
-import json
 import re
-import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
-from folder import Decision, Survey, SurveyError
 from notes import mapped_notes
-from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_papers
-from world import World, save_text, say, warn
+from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+
+    from folder import Decision, Survey
 
 MAX_ROUNDS = 50
 # An author of this many evidence papers helps form groups.
@@ -56,9 +45,10 @@ CORE_PAPERS = 2
 # papers) is more likely several people than one very prolific one.
 MERGE_RATIO, MERGE_MIN_PAPERS = 12, 300
 _TIE = 1e-12
+_UNRESOLVED = "name:"  # how the id of an author starts whom S2 has no id for
 
 
-# -- what authors.json holds ---------------------------------------------------
+# -- what the page shows ---------------------------------------------------------
 class OtherPaper(TypedDict):
     title: str
     year: int | None
@@ -86,32 +76,27 @@ class Group(TypedDict):
     other: OtherPapers
 
 
-class Person(TypedDict):
+class Person(TypedDict, total=False):
+    """An author on the map. What is not known is left out, and so is all but the first
+    three of someone with one paper, who helps form no group."""
+
     name: str
     works: list[str]
+    group: int
     papers: int
-    group: int | None
     core: bool
     affiliations: list[str]
-    hIndex: int | None
-    paperCount: int | None
+    hIndex: int
+    paperCount: int
     url: str
-    merge: str | None
-    split: str | None
-
-
-class Evidence(TypedDict):
-    scope: str
-    papers: int
+    merge: str
+    split: str
 
 
 class Groups(TypedDict):
-    built: str
     groups: list[Group]
     people: dict[str, Person]
     team: dict[str, list[str]]  # note key -> its authors
-    ungrouped: list[str]
-    evidence: Evidence
 
 
 # -- finding groups --------------------------------------------------------------
@@ -187,7 +172,7 @@ def build(
     thread_of: Mapping[str, str],
     unmapped: Mapping[str, OtherPaper],
 ) -> tuple[list[Group], dict[str, Person]]:
-    """Groups and people for the mapped works. `profiles` may lack anyone (offline);
+    """Groups and people for the mapped works. `profiles` may lack anyone;
     `thread_of` is by note key; `unmapped` are the evidence papers off the map."""
     papers_of: dict[str, list[str]] = defaultdict(list)
     for pid, people in who.evidence.items():
@@ -291,51 +276,54 @@ def build(
         split = ", ".join(
             b + (f" (group {group_of[b]})" if b in group_of else "") for b in twins[a]
         )
-        page = (
-            ""
-            if a.startswith("name:")
-            else f"https://www.semanticscholar.org/author/{a}"
-        )
-        out[a] = {
+        shown: dict[str, object] = {
             "name": name,
             "works": works_of[a],
-            "papers": len(papers_of[a]),
             "group": group_of.get(a),
-            "core": a in label,
-            "affiliations": affiliations(a),
-            "hIndex": profile.get("hIndex") if profile else None,
-            "paperCount": profile.get("paperCount") if profile else None,
-            "url": (profile.get("url") if profile else None) or page,
-            "merge": "; ".join(flags) or None,
-            "split": f"same name as S2 id {split}: one person split, or two people"
-            if split
-            else None,
         }
+        if a in label:
+            page = f"https://www.semanticscholar.org/author/{a}"
+            shown |= {
+                "papers": len(papers_of[a]),
+                "core": True,
+                "affiliations": affiliations(a),
+                "hIndex": profile.get("hIndex") if profile else None,
+                "paperCount": profile.get("paperCount") if profile else None,
+                "url": (profile.get("url") if profile else None)
+                or ("" if a.startswith(_UNRESOLVED) else page),
+                "merge": "; ".join(flags),
+                "split": f"same name as S2 id {split}: one person split, or two people"
+                if split
+                else "",
+            }
+        known = {k: v for k, v in shown.items() if v not in (None, [], "")}
+        out[a] = cast("Person", cast("object", known))
     return groups, out
 
 
 # -- reading the evidence --------------------------------------------------------
 def _person_id(a: S2Author) -> str:
     """S2 authorId, or a name key for authors S2 left unresolved."""
-    return a.get("authorId") or "name:" + "".join(_letters(a.get("name") or ""))
+    return a.get("authorId") or _UNRESOLVED + "".join(_letters(a.get("name") or ""))
 
 
-def _bylines(survey: Survey, records: Iterable[S2Paper]) -> dict[str, list[S2Author]]:
-    """The authors, with their S2 ids, of the survey's papers among `records`."""
-    out: dict[str, list[S2Author]] = {}
+def _add_bylines(
+    bylines: dict[str, list[S2Author]], survey: Survey, records: Iterable[S2Paper]
+) -> None:
+    """Note the authors, with their S2 ids, of the survey's papers among `records`."""
     for record in records:
         paper, authors = survey.get(record["paperId"]), record.get("authors")
         if paper and authors:
-            _ = out.setdefault(paper.id, authors)
-    return out
+            _ = bylines.setdefault(paper.id, authors)
 
 
-def find_groups(
-    survey: Survey, client: S2 | None, scope: str, today: str
-) -> Groups | None:
-    """The groups behind the mapped works, or None when no work is mapped. Without
-    a client, only what the cache holds is used. `scope`: "store" or "mapped", the
-    papers that are evidence."""
+_Answer = TypeVar("_Answer")
+
+
+def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
+    """The groups behind the mapped works, and what kept S2 from answering for them, ""
+    when nothing did. They are then what the answers in the cache say, so works may lack
+    their authors, and authors their affiliations."""
     key_of: dict[str, str] = {}
     thread_of: dict[str, str] = {}
     for note in mapped_notes(survey):
@@ -343,27 +331,47 @@ def find_groups(
         if paper:
             key_of[paper.id] = note.key
             thread_of[note.key] = note.thread
-    if not key_of:
-        return None
-    bylines = _bylines(survey, cached_papers(survey.files.cache))
-    missing = [pid for pid in key_of if pid not in bylines]
-    if client and missing:
-        bylines |= _bylines(survey, client.batch(missing, fields="paperId,authors"))
+
+    trouble: list[str] = []
+
+    def ask(
+        fetch: Callable[[list[str]], list[_Answer]], ids: list[str]
+    ) -> list[_Answer]:
+        if trouble or not ids:  # one refusal is enough
+            return []
+        try:
+            return fetch(ids)
+        except S2Error as e:
+            trouble.append(str(e))
+            return []
+
+    bylines: dict[str, list[S2Author]] = {}
+    profiles: dict[str, S2Profile] = {}
+    for record in cached_records(survey.files.cache):
+        if "paperId" in record:
+            _add_bylines(bylines, survey, [record])
+        elif author := record["authorId"]:
+            _ = profiles.setdefault(author, record)
+    unread = [pid for pid in key_of if pid not in bylines]
+    authors = ask(lambda ids: client.batch(ids, fields="paperId,authors"), unread)
+    _add_bylines(bylines, survey, authors)
 
     names: dict[str, str] = {}
     evidence: dict[str, list[str]] = {}
-    for pid, authors in bylines.items():
-        if scope == "store" or pid in key_of:
-            for a in authors:
-                _ = names.setdefault(_person_id(a), a.get("name") or _person_id(a))
-            evidence[pid] = list(dict.fromkeys(map(_person_id, authors)))
+    for pid, byline in bylines.items():
+        for a in byline:
+            _ = names.setdefault(_person_id(a), a.get("name") or _person_id(a))
+        evidence[pid] = list(dict.fromkeys(map(_person_id, byline)))
     team = {key: evidence.get(pid, []) for pid, key in key_of.items()}
     who = CoAuthors(team, evidence, names)
-    known = [a for a in who.core() if not a.startswith("name:")]
-    profiles = client.author_batch(known) if client and known else []
+    core = [a for a in who.core() if not a.startswith(_UNRESOLVED)]
+    # Ask for them all, known or not: this answer then counts at every build, whatever
+    # older ones the cache holds, and as long as the core stays the same it is in there.
+    for profile in ask(client.author_batch, core):
+        profiles[profile["authorId"] or ""] = profile
     groups, people = build(
         who,
-        {a: profile for profile in profiles if (a := profile.get("authorId"))},
+        profiles,
         thread_of,
         {
             pid: {
@@ -376,96 +384,14 @@ def find_groups(
             if pid in evidence and pid not in key_of
         },
     )
-    grouped = {k for g in groups for k in g["works"]}
-    return {
-        "built": today,
-        "groups": groups,
-        "people": people,
-        "team": team,
-        "ungrouped": sorted(set(team) - grouped),
-        "evidence": {"scope": scope, "papers": len(evidence)},
-    }
+    return {"groups": groups, "people": people, "team": team}, "".join(trouble)
 
 
-def _list_groups(data: Groups) -> None:
-    people = data["people"]
-    for g in data["groups"]:
-        first = [people[a] for a in g["members"][:6]]
-        names = ", ".join(p["name"] + ("⚠" if p["merge"] else "") for p in first)
-        say(
-            f"  [{g['id']:>2}] {len(g['works']):>2} works",
-            f"+{g['other']['count']:>3} other  {g['thread']}  {g['label']}: {names}"
-            + (" …" if len(g["members"]) > len(first) else ""),
-        )
-    for p in people.values():
-        if p["merge"]:
-            say(f"  ⚠ {p['name']}: {p['merge']}")
-    for p in people.values():
-        if p["split"] and p["core"]:
-            say(f"  ⇄ {p['name']}: {p['split']}")
-
-
-class _Args(Protocol):
-    dir: str
-    offline: bool
-    print: bool
-    evidence: str
-
-
-def main(argv: list[str], world: World) -> int:
-    ap = argparse.ArgumentParser(
-        description="co-author research groups of the mapped works"
-    )
-    _ = ap.add_argument("dir")
-    _ = ap.add_argument(
-        "--offline",
-        action="store_true",
-        help="use the S2 cache only (no affiliations; uncached works get no authors)",
-    )
-    _ = ap.add_argument(
-        "--print", action="store_true", help="list the groups after writing"
-    )
-    _ = ap.add_argument(
-        "--evidence",
-        choices=["store", "mapped"],
-        default="store",
-        help=(
-            "papers whose co-authorship forms groups: the whole store (default) "
-            "or the mapped works only"
-        ),
-    )
-    args = cast("_Args", cast("object", ap.parse_args(argv)))
-    try:
-        survey = Survey.open(Path(args.dir), world)
-    except SurveyError as e:
-        warn(str(e))
-        return 1
-    client = None if args.offline else S2(world, survey.files.cache)
-    try:
-        data = find_groups(survey, client, args.evidence, world.today())
-    except S2Error as e:
-        warn(f"stopped: {e}")
-        return 1
-    if not data:
-        warn("no mapped works: notes need a `thread:` from meta.json threads")
-        return 1
-    save_text(survey.files.groups, json.dumps(data, indent=1, ensure_ascii=False))
-    people = data["people"].values()
-    flagged = sum(bool(p["merge"]) for p in people)
-    anonymous = sum(not authors for authors in data["team"].values())
-    say(
-        f"wrote {survey.files.groups}: {len(data['team'])} works,",
-        f"{len(people)} authors, {len(data['groups'])} groups from",
-        f"{data['evidence']['papers']} evidence papers,",
-        f"{len(data['ungrouped'])} works with no repeat author,",
-        f"{flagged} suspected merge(s)"
-        + (f"; {anonymous} work(s) without author data" if anonymous else "")
-        + ("; no affiliations (offline)" if args.offline else ""),
-    )
-    if args.print:
-        _list_groups(data)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))
+def doubtful(people: Mapping[str, Person]) -> list[str]:
+    """A line for each person whom S2 may have merged with another, or split in two."""
+    return [
+        f"{mark} {person.get('name')}: {why}"
+        for mark, flag in (("⚠", "merge"), ("⇄", "split"))
+        for person in people.values()
+        if (why := person.get(flag))
+    ]

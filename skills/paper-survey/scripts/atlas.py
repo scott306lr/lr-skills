@@ -3,14 +3,12 @@ citation links between the mapped works, a per-paper detail panel, and tabs
 for progression / insights / open questions / possibilities / methods / a
 free-form table / research groups.
 
-  python3 atlas.py DIR                       # atlas.json → atlas.html
-  python3 atlas.py DIR --out page.html --initial <notekey>
-  python3 atlas.py DIR --import-summary      # SUMMARY.md lists → empty card sections
+  python3 atlas.py DIR                       # DIR/atlas.html
   python3 atlas.py --diff OLD.html NEW.html  # what changed between two built pages
 
-The standard atlas has every view in STANDARD_VIEWS; the build lists the ones
-missing so a survey's deliverable is complete. Research groups come from
-DIR/authors.json (`authors.py DIR`).
+A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
+It finds the research groups (see authors.py), and turns the numbered lists of
+SUMMARY.md into cards, by itself.
 
 The page is assembled from assets/atlas/: page.html (markup), *.css, and the
 JS modules in MODULES order, sharing one scope. To add a view, write a module
@@ -21,7 +19,9 @@ of the survey (set them with `store.py init --thread ID:NAME:SUB`, and per
 paper with `store.py set-many` or the note itself). Detail fields come
 from the note's `## Survey fields` and `## Interrogation` bullets.
 
-atlas.json is optional; so is every key in it. AtlasConfig below lists them.
+What a person writes is in atlas.json, and only they write there. It is optional; so
+is every key in it. AtlasConfig below lists them. A section of cards in it is used in
+place of the list in the summary.
 
 Every KEY in it is a note key (the filename without '@' and '.md'). Unknown keys,
 threads or facet values fail the build with a list, so a renamed note cannot
@@ -36,19 +36,18 @@ import html
 import json
 import re
 import sys
-import time
 from collections.abc import Sized
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, cast
 
+from authors import Groups, doubtful, find_groups
 from folder import DEEP_READ, Config, Paper, Survey, SurveyError
 from notes import Note, mapped_notes, survey_fields
+from s2 import S2
 from world import World, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
-
-    from authors import Group, Groups
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "atlas"
 STYLES = ["base.css", "groups.css"]
@@ -60,27 +59,39 @@ MODULES = [
     "groups.js",
     "boot.js",
 ]
-# (cards section, tab title, how to fill it). "groups" comes from authors.py, and
-# is no card.
+# Nobody should wait minutes for a map because S2 is down.
+S2_TRIES = 2
+# (cards section, tab title, how to fill it). "groups" is no card.
 STANDARD_VIEWS = [
     (
         "progression",
         "How the state of the art moved",
-        "write cards.progression per thread",
+        "write cards.progression in atlas.json, per thread",
     ),
-    ("insights", "Insights", "write cards.insights from SUMMARY.md findings"),
-    ("open", "Open questions", "--import-summary, or write cards.open"),
     (
-        "possibilities",
-        "Possibilities",
-        "--import-summary, or write cards.possibilities",
+        "insights",
+        "Insights",
+        "write cards.insights in atlas.json, from the findings in SUMMARY.md",
     ),
-    ("methods", "Methods & benchmarks", "write cards.methods"),
-    ("table", "Your ideas vs. evidence (any table)", "write cards.table"),
-    ("groups", "Research groups", "run `authors.py DIR`"),
+    ("open", "Open questions", "number them under that heading in SUMMARY.md"),
+    ("possibilities", "Possibilities", "number them under that heading in SUMMARY.md"),
+    ("methods", "Methods & benchmarks", "write cards.methods in atlas.json"),
+    (
+        "table",
+        "Your ideas vs. evidence (any table)",
+        "write cards.table in atlas.json",
+    ),
+    (
+        "groups",
+        "Research groups",
+        "none found; they form around an author of two papers of the survey",
+    ),
 ]
-# Headings of the summary whose numbered lists --import-summary turns into cards.
-SUMMARY_SECTIONS = {"open": r"open questions", "possibilities": r"possibilit"}
+# The summary's headings whose numbered lists become cards.
+SUMMARY_SECTIONS: dict[Literal["open", "possibilities"], str] = {
+    "open": r"open questions",
+    "possibilities": r"possibilit",
+}
 SHAPES = {"circle", "diamond", "half", "square", "dot"}
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
 MID_YEAR = 6  # the month a work is drawn at when only its year is known
@@ -306,57 +317,11 @@ def _style_errors(cfg: AtlasConfig, config: Config) -> list[str]:
 
 
 # -- building the page's data --------------------------------------------------------
-# What the page shows of a person who helps form a group. One-paper co-authors only
-# need a name and a group.
-_PERSON = (
-    "name",
-    "works",
-    "papers",
-    "group",
-    "core",
-    "affiliations",
-    "hIndex",
-    "paperCount",
-    "url",
-    "merge",
-    "split",
-)
-_COAUTHOR = ("name", "works", "group")
-
-
-class _MapGroups(TypedDict):
-    team: dict[str, list[str]]
-    people: dict[str, dict[str, object]]
-    groups: list[Group]
-
-
-def _groups(survey: Survey, keys: Collection[str]) -> _MapGroups | None:
-    """The research groups trimmed to the works on this map, or None before
-    authors.py has run."""
-    if not survey.files.groups.is_file():
-        return None
-    text = survey.files.groups.read_text(encoding="utf-8")
-    found = cast("Groups", json.loads(text))
-    team = {key: people for key, people in found["team"].items() if key in keys}
-    on_map = {person for people in team.values() for person in people}
-    people = {
-        person: {
-            k: v
-            for k in (_PERSON if record.get("core") else _COAUTHOR)
-            if (v := record.get(k)) not in (None, [], "")
-        }
-        for person, record in found["people"].items()
-        if person in on_map
-    }
-    for group in found["groups"]:
-        group["works"] = [key for key in group["works"] if key in keys]
-    return {"team": team, "people": people, "groups": found["groups"]}
-
-
 def build(
-    survey: Survey, cfg: AtlasConfig, initial: str | None
+    survey: Survey, cfg: AtlasConfig, groups: Groups, today: float
 ) -> tuple[dict[str, object], list[str], list[str]]:
-    """The page's data, the errors that forbid it, and warnings."""
+    """The page's data, the errors that forbid it, and warnings. `today` is in years,
+    as 2026.5."""
     config = survey.config
     if not config.threads:
         hint = "add them with `store.py init DIR --thread ID:NAME[:SUBTITLE]`"
@@ -381,7 +346,7 @@ def build(
             errors.append(f"@{note.key}: no year ({fix})")
 
     cards = cfg.get("cards") or {}
-    first = initial or cfg.get("initial")
+    first = cfg.get("initial")
     errors += _card_errors(cards, works, config) + _style_errors(cfg, config)
     if first and first not in works:
         errors.append(f"initial: unknown note key {first!r}")
@@ -400,16 +365,16 @@ def build(
     if errors:
         return {}, errors, warnings
 
-    groups = _groups(survey, works)
+    cards, unused = _with_summary(cards, survey, works)
+    warnings += unused
     for key, work in works.items():
-        work["people"] = groups["team"].get(key, []) if groups else []
+        work["people"] = groups["team"].get(key, [])
 
     def with_values(style: FacetStyle) -> FacetStyle:
         values = config.facets[style.get("facet", "")].values
         return {**style, "values": list(values)}
 
     shape, ring = cfg.get("shape"), cfg.get("ring")
-    now = time.localtime()
     data: dict[str, object] = {
         "id": re.sub(r"[^a-z0-9]+", "-", survey.dir.resolve().name.lower()).strip("-"),
         "title": cfg.get("title") or "Survey atlas",
@@ -417,7 +382,7 @@ def build(
         "lede": cfg.get("lede") or "",
         "footer": cfg.get("footer") or "",
         "initial": first or next(iter(works), None),
-        "today": now.tm_year + (now.tm_mon - 0.5) / 12,
+        "today": today,
         "threads": [
             {"id": tid, "name": t.name, "sub": t.sub}
             | ({"keywords": list(t.keywords)} if t.keywords else {})
@@ -436,8 +401,8 @@ def build(
             for citing, cited in survey.citations
             if key_of.get(citing) in works and key_of.get(cited) in works
         ),
-        "groups": groups["groups"] if groups else None,
-        "people": groups["people"] if groups else None,
+        "groups": groups["groups"],
+        "people": groups["people"],
     }
     return data, errors, warnings
 
@@ -483,48 +448,57 @@ def _numbered(text: str) -> list[str]:
     return items
 
 
-def summary_lists(text: str) -> dict[str, list[Card]]:
-    """The numbered lists under the SUMMARY_SECTIONS headings, as cards."""
-    out: dict[str, list[Card]] = {}
+def summary_lists(
+    text: str,
+) -> dict[Literal["open", "possibilities"], list[Card]]:
+    """The numbered lists under the SUMMARY_SECTIONS headings, as cards. A heading
+    without one gives nothing."""
+    out: dict[Literal["open", "possibilities"], list[Card]] = {}
     for part in re.split(r"^## +", text, flags=re.MULTILINE)[1:]:
         heading, _, body = part.partition("\n")
+        cards = [_as_card(item) for item in _numbered(body)]
         for section, pattern in SUMMARY_SECTIONS.items():
-            if section not in out and re.search(pattern, heading, re.IGNORECASE):
-                out[section] = [_as_card(item) for item in _numbered(body)]
+            if cards and re.search(pattern, heading, re.IGNORECASE):
+                _ = out.setdefault(section, cards)
                 break
     return out
 
 
-def import_summary(survey: Survey, cfg_path: Path, *, force: bool) -> int:
+def _with_summary(
+    cards: Cards, survey: Survey, keys: Collection[str]
+) -> tuple[Cards, list[str]]:
+    """The cards with the lists of the summary in the sections nobody has written, and
+    what of the summary is not on the page."""
     if not survey.files.summary.is_file():
-        warn(f"no {survey.files.summary}")
-        return 1
-    cfg = _read_config(cfg_path)
-    cards = cast("dict[str, list[Card]]", cast("object", cfg.setdefault("cards", {})))
-    summary = survey.files.summary.read_text(encoding="utf-8")
-    for section, items in summary_lists(summary).items():
-        written = cards.get(section) or []
-        if written and not force:
-            say(
-                f"  kept cards.{section} ({len(written)} written already;",
-                "--force replaces it)",
-            )
+        return cards, []
+    unused: list[str] = []
+    full: Cards = {**cards}
+    lists = summary_lists(survey.files.summary.read_text(encoding="utf-8"))
+    for section, items in lists.items():
+        written: list[Card] = cards.get(section) or []
+        if written:
+            # Not the refs: the list has them only as @key, and people add others.
+            texts = [
+                [(c.get("title"), c.get("body")) for c in s] for s in (written, items)
+            ]
+            if texts[0] != texts[1]:
+                clash = (
+                    f"cards.{section} in atlas.json is shown, not the list in "
+                    "SUMMARY.md, which differs; delete it there to show the list"
+                )
+                unused.append(clash)
             continue
-        old = {card.get("title"): card.get("refs") or [] for card in written}
-        for card in items:  # a re-import keeps refs added by hand
-            card["refs"] = card.get("refs") or old.get(card.get("title")) or []
-        cards[section] = items
-        bare = (
-            " (some without refs: add note keys;"
-            " `notes.py find DIR TEXT` looks them up)"
-        )
-        say(
-            f"  cards.{section}: {len(items)} item(s) from SUMMARY.md"
-            + ("" if all(card.get("refs") for card in items) else bare)
-        )
-    save_text(cfg_path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
-    say(f"wrote {cfg_path}; rebuild with `atlas.py {survey.dir}`")
-    return 0
+        for card in items:
+            refs = card.get("refs") or []
+            where = f"under {card.get('title')!r}"
+            unused += [
+                f"SUMMARY.md cites @{key} {where}, and the map has no such work"
+                for key in refs
+                if key not in keys
+            ]
+            card["refs"] = [key for key in refs if key in keys]
+        full[section] = items
+    return full, unused
 
 
 # -- the page --------------------------------------------------------------------
@@ -601,16 +575,54 @@ def render(data: Mapping[str, object]) -> str:
 def _read_config(path: Path) -> AtlasConfig:
     if not path.is_file():
         return {}
-    return cast("AtlasConfig", json.loads(path.read_text(encoding="utf-8")))
+    try:
+        return cast("AtlasConfig", json.loads(path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError as e:
+        msg = f"{path} is no valid JSON: {e}"
+        raise SurveyError(msg) from e
+
+
+def atlas(survey: Survey, world: World) -> int:
+    """Build the page of a survey."""
+    cfg = _read_config(survey.files.atlas_config)
+    groups, trouble = find_groups(survey, S2(world, survey.files.cache, S2_TRIES))
+    year, month = map(int, world.today().split("-")[:2])
+    today = year + (month - 0.5) / 12
+    data, errors, warnings = build(survey, cfg, groups, today)
+    if trouble:
+        missed = f"the research groups lack what S2 did not answer ({trouble})"
+        warnings.append(f"{missed}; build again later for the rest")
+    for warning in warnings:
+        warn(f"warning: {warning}")
+    if errors:
+        warn("\n".join(f"error: {e}" for e in errors))
+        warn(f"atlas not written ({len(errors)} error(s))")
+        return 1
+    page = render(data)
+    save_text(survey.files.atlas_page, page)
+    size = {
+        name: len(cast("list[object]", data[name]))
+        for name in ("papers", "threads", "edges", "groups")
+    }
+    say(
+        f"wrote {survey.files.atlas_page}: {size['papers']} works in",
+        f"{size['threads']} lanes, {size['edges']} citation links,",
+        f"{size['groups']} research groups, {len(page.encode()) // 1024} KB",
+    )
+    to_check = doubtful(groups["people"])
+    if to_check:
+        say("author ids to check, as S2 may have merged (⚠) or split (⇄) people:")
+        say("\n".join(f"  {line}" for line in to_check))
+    gaps = missing_views(data)
+    if gaps:
+        say("\n".join(["standard views missing:", *(f"  - {gap}" for gap in gaps)]))
+    else:
+        say("standard views: all present")
+    return 0
 
 
 class _Args(Protocol):
     dir: str
-    import_summary: bool
-    force: bool
-    config: str | None
-    out: str | None
-    initial: str | None
 
 
 def main(argv: list[str], world: World) -> int:
@@ -626,56 +638,12 @@ def main(argv: list[str], world: World) -> int:
         epilog="atlas.py --diff OLD.html NEW.html compares two built pages",
     )
     _ = ap.add_argument("dir")
-    _ = ap.add_argument(
-        "--import-summary",
-        action="store_true",
-        help=(
-            "fill empty cards.open / cards.possibilities in atlas.json from "
-            "SUMMARY.md's numbered lists, then stop"
-        ),
-    )
-    _ = ap.add_argument(
-        "--force",
-        action="store_true",
-        help="--import-summary: replace those sections even when written",
-    )
-    _ = ap.add_argument("--config", help="atlas config JSON (default DIR/atlas.json)")
-    _ = ap.add_argument("--out", help="output HTML (default DIR/atlas.html)")
-    _ = ap.add_argument("--initial", help="note key selected when the page opens")
     args = cast("_Args", cast("object", ap.parse_args(argv)))
     try:
-        survey = Survey.open(Path(args.dir), world)
+        return atlas(Survey.open(Path(args.dir), world), world)
     except SurveyError as e:
         warn(str(e))
         return 1
-    cfg_path = Path(args.config) if args.config else survey.files.atlas_config
-    if args.import_summary:
-        return import_summary(survey, cfg_path, force=args.force)
-    data, errors, warnings = build(survey, _read_config(cfg_path), args.initial)
-    for warning in warnings:
-        warn(f"warning: {warning}")
-    if errors:
-        warn("\n".join(f"error: {e}" for e in errors))
-        warn(f"atlas not written ({len(errors)} error(s))")
-        return 1
-    out = Path(args.out) if args.out else survey.files.atlas_page
-    page = render(data)
-    save_text(out, page)
-    size = {
-        name: len(cast("list[object]", data[name] or []))
-        for name in ("papers", "threads", "edges", "groups")
-    }
-    say(
-        f"wrote {out}: {size['papers']} works in {size['threads']} lanes,",
-        f"{size['edges']} citation links, {size['groups']} research groups,",
-        f"{len(page.encode()) // 1024} KB",
-    )
-    gaps = missing_views(data)
-    if gaps:
-        say("\n".join(["standard views missing:", *(f"  - {gap}" for gap in gaps)]))
-    else:
-        say("standard views: all present")
-    return 0
 
 
 if __name__ == "__main__":

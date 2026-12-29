@@ -169,7 +169,6 @@ def test_a_citation_under_a_folded_id_is_one_of_the_paper(old: Folder) -> None:
         ("notes", "find"),
         ("atlas",),
         ("trace",),
-        ("authors",),
         ("repos", "--from-notes"),
     ],
 )

@@ -177,7 +177,7 @@ class Result(NamedTuple):
 
 _Ended = tuple[int, Result]  # the exit code, and what was printed
 # The scripts that reach the network take the world to reach it through.
-NETWORKED = ("authors", "repos", "s2", "seed", "trace")
+NETWORKED = ("atlas", "repos", "s2", "seed", "trace")
 
 
 def _expect(code: int, command: str, ended: _Ended) -> Result:
@@ -297,6 +297,78 @@ class Meta(TypedDict):
     auto_rules: list[dict[str, object]]
 
 
+class Work(TypedDict):
+    key: str
+    thread: str
+    title: str
+    authors: str
+    venue: str
+    year: int
+    month: int
+    approx: bool
+    people: list[str]
+    short: str
+    role: str
+    background: bool
+    fields: dict[str, str]
+    facets: dict[str, str]
+
+
+class Group(TypedDict):
+    id: int
+    label: str
+    members: list[str]
+    extended: list[str]
+    works: list[str]
+    threads: dict[str, int]
+    thread: str
+    affiliations: list[str]
+    other: dict[str, object]
+
+
+class Person(TypedDict):
+    """Of which the page leaves out what nobody knows."""
+
+    name: str
+    works: list[str]
+    papers: int
+    group: int
+    core: bool
+    affiliations: list[str]
+    hIndex: int
+    paperCount: int
+    url: str
+    merge: str
+    split: str
+
+
+class Page(TypedDict):
+    """What a built atlas holds, of what the tests look at."""
+
+    id: str
+    today: float
+    papers: list[Work]
+    edges: list[list[str]]
+    threads: list[dict[str, str]]
+    title: str
+    eyebrow: str
+    lede: str
+    footer: str
+    initial: str
+    detail: list[str]
+    shape: dict[str, object]
+    ring: dict[str, object]
+    filters: list[dict[str, list[str]]]
+    badge: dict[str, object]
+    cards: dict[str, list[dict[str, object]]]
+    groups: list[Group]
+    people: dict[str, Person]
+
+
+def data_block(page: str) -> str:
+    return page.split("const DATA = ", 1)[1].split(";\n</script>", 1)[0]
+
+
 class Folder:
     """A survey folder. `run` runs a script on it; the rest reads and writes the
     files directly, because the folders people already have hold them just so."""
@@ -369,6 +441,11 @@ class Folder:
     def set_meta(self, **changes: object) -> None:
         text = json.dumps({**self.meta(), **changes}, ensure_ascii=False)
         _ = (self.dir / "meta.json").write_text(text, encoding="utf-8")
+
+    def page(self) -> Page:
+        """What the atlas shows."""
+        data = data_block((self.dir / "atlas.html").read_text(encoding="utf-8"))
+        return cast("Page", json.loads(data.replace("<\\/", "</")))
 
     def files(self) -> dict[str, str]:
         """The text of every file a script may change."""

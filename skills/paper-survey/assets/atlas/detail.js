@@ -1,5 +1,5 @@
 // ---------- detail ----------
-// The work's authors with their research-group chips (groups.js), when authors.json was built.
+// The work's authors with their research-group chips (groups.js).
 function authorsRow(p){
   if (!p.people || !p.people.length) return "";
   const people = DATA.people || {}, gids = [];

@@ -1,5 +1,5 @@
 // ---------- research groups ----------
-// Co-author communities from authors.json (authors.py). Two modes share one
+// Co-author communities (authors.py). Two modes share one
 // force layout: groups (pie of thread mix, ring = their other survey papers)
 // and people (authors on the map with two or more survey papers). Edges are
 // works co-authored across groups and citations between their works.

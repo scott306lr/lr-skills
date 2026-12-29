@@ -70,7 +70,7 @@ def test_a_refusal_is_an_error_with_its_code_and_reason(site: Site) -> None:
 @pytest.mark.parametrize(
     ("script", "argv", "problem"),
     [
-        ("authors", ["nowhere"], "nowhere is not initialised"),
+        ("atlas", ["nowhere"], "nowhere is not initialised"),
         ("repos", [], "no repos given"),
         ("s2", ["check"], "FAIL: key from $S2_API_KEY has length 5"),
         ("seed", ["nowhere", "--query", "q"], "nowhere is not initialised"),

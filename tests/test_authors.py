@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import json
-import re
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING
+from urllib.error import URLError
 
 import pytest
 from authors import label_propagation
@@ -10,7 +9,7 @@ from authors import label_propagation
 from tests.support import Folder, record
 
 if TYPE_CHECKING:
-    from tests.support import Outside
+    from tests.support import Outside, Page
 
 NAMES = {
     "a": "Ada Lovelace",
@@ -25,35 +24,7 @@ NAMES = {
 # Who wrote the four papers with a note, and the five without.
 MAPPED = {"p1": "a b x1", "p2": "a b", "p3": "c d", "p4": "c e"}
 OTHERS = {"o1": "c d", "o2": "a z", "o3": "e y", "o4": "e y", "o5": "c e"}
-# The file that holds what S2 said about the authors a, b, c, d and e, who have two
-# papers each.
-PROFILES = "c43fbb574a8fad4b438c3c33f6bf388fb0b192d7.json"
 THREADS = {"p1": "A", "p2": "A", "p3": "B", "p4": "B"}
-
-
-class Group(TypedDict):
-    id: int
-    members: list[str]
-    extended: list[str]
-    works: list[str]
-    thread: str
-    affiliations: list[str]
-    other: dict[str, object]
-
-
-class Person(TypedDict):
-    group: int
-    core: bool
-    affiliations: list[str]
-    merge: str | None
-    split: str | None
-
-
-class Groups(TypedDict):
-    built: str
-    groups: list[Group]
-    people: dict[str, Person]
-    ungrouped: list[str]
 
 
 def test_label_propagation_splits_weak_ties_the_same_way_every_time() -> None:
@@ -88,15 +59,16 @@ def field(folder: Folder) -> Folder:
     return folder
 
 
-def groups(folder: Folder) -> Groups:
-    text = (folder.dir / "authors.json").read_text(encoding="utf-8")
-    return cast("Groups", json.loads(text))
+def atlas(folder: Folder) -> Page:
+    _ = folder.run("atlas")
+    return folder.page()
 
 
 def key(folder: Folder, pid: str) -> str:
     return folder.note(pid).stem.removeprefix("@")
 
 
+# -- groups ------------------------------------------------------------------------
 def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     everything = {p: paper(p, who) for p, who in (MAPPED | OTHERS).items()}
     p1, p2, p3, *rest = everything.values()
@@ -105,17 +77,14 @@ def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     field.cache("citations.json", {"data": [{"citingPaper": p3}]})
     field.cache("batch.json", [*rest, None])
     _ = (field.dir / ".cache" / "half.json").write_bytes(b'{"data": "\xc3')
-    done = field.run("authors", "--offline")
-    assert "4 works" in done.out
-
-    data = groups(field)
+    data = atlas(field)
     (group,) = [g for g in data["groups"] if set(g["members"]) == {"a", "b"}]
     assert group["works"] == sorted([key(field, "p1"), key(field, "p2")])
     assert (group["thread"], group["other"]["count"]) == ("A", 1)
     assert group["extended"] == ["x1"]  # a one-paper author joins their co-authors
     assert data["people"]["x1"]["group"] == group["id"]
     assert data["people"]["c"]["core"]
-    assert data["ungrouped"] == []
+    assert set(data["people"]["x1"]) == {"name", "works", "group"}  # wrote one paper
 
 
 def test_a_name_that_may_hide_two_people_is_flagged(field: Folder) -> None:
@@ -127,54 +96,71 @@ def test_a_name_that_may_hide_two_people_is_flagged(field: Folder) -> None:
         "hIndex": 10,
         "affiliations": ["Analytical Engines"],
     }
-    field.cache(PROFILES, [ada, None])
-    done = field.run("authors", "--print")
-    assert "Analytical Engines" in done.out
-    people = groups(field)["people"]
-    assert "900 papers at h-index 10" in (people["a"]["merge"] or "")
-    assert "named 'Augusta King'" in (people["a"]["merge"] or "")
+    field.cache("profiles.json", [ada, None])
+    out = field.run("atlas").out
+    people = field.page()["people"]
+    assert "900 papers at h-index 10" in people["a"]["merge"]
+    assert "named 'Augusta King'" in people["a"]["merge"]
     # e wrote p4 and o5 with c, and o3 and o4 with y, who share no one but e
-    assert "split into 2 co-author sets" in (people["e"]["merge"] or "")
-    assert "same name as S2 id c" in (people["e"]["split"] or "")
-    assert people["b"]["merge"] is None
+    assert "split into 2 co-author sets" in people["e"]["merge"]
+    assert "same name as S2 id c" in people["e"]["split"]
+    assert "merge" not in people["b"]
+    # The human is told who to check.
+    assert "\n  ⚠ Grace  Hopper: 4 survey papers split into 2 co-author" in out
+    assert "\n  ⇄ Grace  Hopper: same name as S2 id c (group 0)" in out
 
 
 def test_s2_is_asked_for_the_authors_the_cache_does_not_have(
     field: Folder, outside: Outside
 ) -> None:
     field.cache("others.json", [paper(p, who) for p, who in OTHERS.items()])
+    # An older answer, for one author. It is the first that a build comes across.
+    field.cache("0.json", [{"authorId": "b", "affiliations": ["Bletchley"]}])
     outside.papers = {p: paper(p, who) for p, who in MAPPED.items()}
-    outside.authors["a"] = {"authorId": "a", "affiliations": ["Analytical Engines"]}
-    _ = field.run("authors")
+    outside.authors = {
+        "a": {"authorId": "a", "affiliations": ["Analytical Engines"]},
+        "b": {"authorId": "b", "affiliations": ["Manchester"]},
+    }
+    page = atlas(field)
+    people = page["people"]
     assert len(outside.asked) == 2  # the papers on the map, then the authors
-    assert groups(field)["people"]["a"]["affiliations"] == ["Analytical Engines"]
-    assert groups(field)["built"] == "2027-01-15"
+    assert people["a"]["affiliations"] == ["Analytical Engines"]
+    assert people["b"]["affiliations"] == ["Manchester"]
+    assert atlas(field) == page
+    assert len(outside.asked) == 2
 
 
-def test_a_refusal_of_s2_leaves_the_groups_as_they_were(
+@pytest.mark.parametrize("known", [True, False])
+def test_without_an_answer_of_s2_the_groups_are_what_the_cache_says(
+    field: Folder, outside: Outside, *, known: bool
+) -> None:
+    if known:
+        field.cache("all.json", [paper(p, w) for p, w in (MAPPED | OTHERS).items()])
+        field.cache("some.json", [{"authorId": "a", "affiliations": ["Bletchley"]}])
+    for path in ("paper/batch", "author/batch"):
+        address = f"api.semanticscholar.org/graph/v1/{path}"
+        outside.fails(address, lambda: URLError("down"))
+    done = field.run("atlas")
+    assert "warning: the research groups lack what S2 did not answer (" in done.err
+    assert "build again later" in done.err
+    assert sum(outside.waits) < 10  # nobody waits minutes for a map
+    assert len(outside.asked) == 2  # and once S2 is silent it is left alone
+    page = field.page()
+    assert len(page["papers"]) == 4
+    assert len(page["groups"]) == (2 if known else 0)
+    if known:
+        assert page["people"]["a"]["affiliations"] == ["Bletchley"]
+
+
+def test_a_key_that_cannot_be_right_does_not_stop_the_map(
     field: Folder, outside: Outside
 ) -> None:
-    _ = field.run("authors", "--offline")
-    before = field.files()
     outside.env["S2_API_KEY"] = "short"
-    done = field.run("authors", code=1)
-    assert "stopped: key from $S2_API_KEY" in done.err
-    assert field.files() == before
+    assert "key from $S2_API_KEY has length 5" in field.run("atlas").err
+    assert outside.asked == []
 
 
-def test_only_the_mapped_papers_can_be_the_evidence(field: Folder) -> None:
-    field.cache("all.json", [paper(p, w) for p, w in (MAPPED | OTHERS).items()])
-    _ = field.run("authors", "--offline", "--evidence", "mapped")
-    # e has one paper on the map, so is no core author; d never was
-    assert not groups(field)["people"]["e"]["core"]
-
-
-def test_without_a_note_on_a_thread_there_are_no_groups(folder: Folder) -> None:
-    done = folder.run("authors", "--offline", code=1)
-    assert "no mapped works" in done.err
-
-
-def test_the_file_holds_all_that_atlas_shows(folder: Folder) -> None:
+def test_a_group_and_its_people_are_described(folder: Folder) -> None:
     unresolved = [{"authorId": None, "name": name} for name in ("Zoë  Q", "Zoë Q")]
     ada, alan, solo = ({"authorId": i, "name": NAMES[i]} for i in ("a", "b", "x1"))
     on_map = {
@@ -195,103 +181,56 @@ def test_the_file_holds_all_that_atlas_shows(folder: Folder) -> None:
         "affiliations": ["", "MIT"],
         "url": "https://ada",
     }
-    folder.cache("6c1f0243dc322ec0ecb7eb5eae1fd82c67a1336c.json", [ada_now])
-    done = folder.run("authors")
+    folder.cache("profiles.json", [ada_now])
+    page = atlas(folder)
     one, two, three = (key(folder, pid) for pid in on_map)
-    site = "https://www.semanticscholar.org/author/"
-    unknown: dict[str, object] = {
-        "affiliations": [],
-        "hIndex": None,
-        "paperCount": None,
-    }
-    unflagged = {"merge": None, "split": None}
     shown = {"title": "O2paper about something else entirely", "year": 2025}
     other = {"title": "O1paper about something else entirely", "year": None}
-    written = groups(folder)
-    assert re.fullmatch(r"\d{4}-\d\d-\d\d", written["built"])
-    assert written == {
-        "built": written["built"],
-        "groups": [
-            {
-                "id": 0,
-                "label": "Ada Lovelace · MIT",
-                "members": ["a", "b"],
-                "extended": ["name:zoq"],
-                "works": [one, two],
-                "threads": {"A": 2},
-                "thread": "A",
-                "affiliations": ["MIT"],
-                "other": {
-                    "count": 2,
-                    "decisions": {"untriaged": 2},
-                    "top": [
-                        {**shown, "decision": None, "cites": 10},
-                        {**other, "decision": None, "cites": 1},
-                    ],
-                },
-            }
-        ],
-        "people": {
-            "a": {
-                "name": "Ada Lovelace",
-                "works": [one, two],
-                "papers": 4,
-                "group": 0,
-                "core": True,
-                "affiliations": ["MIT"],
-                "hIndex": 30,
-                "paperCount": 90,
-                "url": "https://ada",
-                **unflagged,
+    assert page["groups"] == [
+        {
+            "id": 0,
+            "label": "Ada Lovelace · MIT",
+            "members": ["a", "b"],
+            "extended": ["name:zoq"],
+            "works": [one, two],
+            "threads": {"A": 2},
+            "thread": "A",
+            "affiliations": ["MIT"],
+            "other": {
+                "count": 2,
+                "decisions": {"untriaged": 2},
+                "top": [
+                    {**shown, "decision": None, "cites": 10},
+                    {**other, "decision": None, "cites": 1},
+                ],
             },
-            "b": {
-                "name": "Alan Turing",
-                "works": [two],
-                "papers": 2,
-                "group": 0,
-                "core": True,
-                **unknown,
-                "url": f"{site}b",
-                **unflagged,
-            },
-            "name:zoq": {
-                "name": "Zoë  Q",
-                "works": [one],
-                "papers": 1,
-                "group": 0,
-                "core": False,
-                **unknown,
-                "url": "",
-                **unflagged,
-            },
-            "x1": {
-                "name": "Solo Author",
-                "works": [three],
-                "papers": 1,
-                "group": None,
-                "core": False,
-                **unknown,
-                "url": f"{site}x1",
-                **unflagged,
-            },
+        }
+    ]
+    assert page["people"] == {
+        "a": {
+            "name": "Ada Lovelace",
+            "works": [one, two],
+            "papers": 4,
+            "group": 0,
+            "core": True,
+            "affiliations": ["MIT"],
+            "hIndex": 30,
+            "paperCount": 90,
+            "url": "https://ada",
         },
-        "team": {one: ["a", "name:zoq"], two: ["b", "a"], three: ["x1"]},
-        "ungrouped": [three],
-        "evidence": {"scope": "store", "papers": 5},
+        "b": {
+            "name": "Alan Turing",
+            "works": [two],
+            "papers": 2,
+            "group": 0,
+            "core": True,
+            "url": "https://www.semanticscholar.org/author/b",
+        },
+        "name:zoq": {"name": "Zoë  Q", "works": [one], "group": 0},
+        "x1": {"name": "Solo Author", "works": [three]},
     }
-    assert (
-        "3 works, 4 authors, 1 groups from 5 evidence papers, 1 works with" in done.out
-    )
-
-
-def test_the_groups_can_be_printed(field: Folder) -> None:
-    field.cache("all.json", [paper(p, w) for p, w in (MAPPED | OTHERS).items()])
-    out = field.run("authors", "--offline", "--print").out
-    assert "; no affiliations (offline)" in out
-    hopper = "Grace Hopper: Grace Hopper⚠, Grace  Hopper⚠, Edsger Dijkstra"
-    assert f"  [ 0]  2 works +  4 other  B  {hopper}\n" in out
-    assert "  ⚠ Grace Hopper: 4 survey papers split into 2 co-author sets of 2/2" in out
-    assert "  ⇄ Grace Hopper: same name as S2 id e (group 0)" in out
+    team = {work["key"]: work["people"] for work in page["papers"]}
+    assert team == {one: ["a", "name:zoq"], two: ["b", "a"], three: ["x1"]}
 
 
 @pytest.mark.parametrize(
@@ -302,6 +241,6 @@ def test_a_profile_of_many_papers_for_its_h_index_is_flagged(
     field: Folder, papers: int, h_index: int | None, *, flagged: bool
 ) -> None:
     field.cache("all.json", [paper(p, w) for p, w in (MAPPED | OTHERS).items()])
-    field.cache(PROFILES, [{"authorId": "a", "paperCount": papers, "hIndex": h_index}])
-    _ = field.run("authors")
-    assert bool(groups(field)["people"]["a"]["merge"]) == flagged
+    profile = {"authorId": "a", "paperCount": papers, "hIndex": h_index}
+    field.cache("profiles.json", [profile])
+    assert ("merge" in atlas(field)["people"]["a"]) == flagged

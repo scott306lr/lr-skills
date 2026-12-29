@@ -33,7 +33,7 @@ One folder per survey (the human names it, e.g. `./survey-spec-decoding/`):
 - `.cache/`: raw S2 responses; a refetch hits the cache and keeps triage.
 - `notes/@<citekey>.md`: per-paper deep-read notes.
 - `SUMMARY.md`: the deliverable. Built later: `web-sources.md`, `atlas.json`
-  (the atlas cards), `authors.json` (research groups), `atlas.html`.
+  (the atlas cards), `atlas.html`.
 
 ## Scripts
 
@@ -98,15 +98,14 @@ summary is in: its new candidates are the next step 2.
 **4. Loop until saturation.** Repeat 2 and 3. `store.py stats DIR` reports
 SATURATED once `--k` consecutive traced rounds (default 2) add zero new keeps;
 a run that neither traced a source for the first time nor brought in a new
-citation is not a round, and nothing is
-known while papers wait to be judged. When it reports *stalled* (an empty round
-left no untraced keeps), test it with a new phrasing (`seed.py`) or state the
-streak reached in the footer instead of claiming saturation. Corroborate before trusting it: the
-top `--graph` hubs are already keeps, and the last round's new keeps are
-on-thesis (a drifting round calls for re-centering, see Guardrails). Cap at
-5–6 rounds; hitting the cap unsaturated means the question is too broad, so
-narrow it with the human. `--max-cite` and `--k` are tunable defaults, not
-validated constants.
+citation is not a round, and nothing is known while papers wait to be judged.
+When it reports *stalled* (an empty round left no untraced keeps), test it with
+a new phrasing (`seed.py`) or state the streak reached in the footer instead of
+claiming saturation. Corroborate before trusting it: the top `--graph` hubs are
+already keeps, and the last round's new keeps are on-thesis (a drifting round
+calls for re-centering, see Guardrails). Cap at 5–6 rounds; hitting the cap
+unsaturated means the question is too broad, so narrow it with the human.
+`--max-cite` and `--k` are tunable defaults, not validated constants.
 
 **5. Deep-read the core.** `worksheet.py DIR --core [--budget N]` shortlists
 keeps below pass 2 by centrality × relevance. Extend it by hand with the two
@@ -149,7 +148,7 @@ the reading list; the point is to tell the human what to read. Its sections:
   what stayed at Pass 1, so coverage is honest.
 
 Write Open questions and Possibilities as numbered lists (`1. **Title.**
-body`, citing `@notekey`), the form the atlas imports. Done when every section
+body`, citing `@notekey`), the form the atlas shows. Done when every section
 is written and every number the Reading list cites is one you checked against
 its source, or is marked as one reader's; then present the checkpoint for
 correction: the keep-pile, the decisions, the reading list. The checkpoint is
@@ -161,15 +160,13 @@ them to the human.
 links between the mapped works, each note's fields in a detail panel, and
 seven standard tabs, filled as follows:
 
+- **Open questions** and **Possibilities** come from SUMMARY.md's numbered lists,
+  and **Research groups** from the co-authors. The build names the author ids S2 may
+  have merged (⚠) or split (⇄): pass them on to the human as hints to check.
 - **How the state of the art moved**, **Insights**, **Methods &
   benchmarks**, and a **table** (e.g. the human's ideas vs. the evidence):
   write them into `DIR/atlas.json` from SUMMARY.md's findings, citing note
   keys; `notes.py find DIR TEXT` looks a key up by method name or title.
-- **Open questions** and **Possibilities**: `atlas.py DIR --import-summary`
-  fills them from SUMMARY.md's numbered lists; add refs to items without any.
-- **Research groups**: `authors.py DIR` finds the co-author communities
-  behind the mapped works and flags author ids S2 may have merged (⚠) or
-  split (⇄). Name the flagged ids to the human as hints to check.
 
 Map one facet to marker shape and one to a ring; others become `filters`, and
 one can add a `badge` after each label. Done when the build reports `standard

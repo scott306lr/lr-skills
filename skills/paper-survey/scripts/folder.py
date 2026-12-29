@@ -5,7 +5,7 @@
   meta.json      question, target, seed queries, trace history, survey config
   .cache/        raw answers of S2 and arXiv (never refetched), and the lock
   notes/         per-paper @citekey.md notes
-  SUMMARY.md, atlas.json, atlas.html, authors.json   written later
+  SUMMARY.md, atlas.json, atlas.html   written later
 
 Open one with `Survey.open(dir, world)` and read it through plain values (`Paper`,
 `Config`, `Round`). Those are frozen: the only way to change a survey is to call one
@@ -205,7 +205,6 @@ class Files:
     summary: Path
     atlas_config: Path
     atlas_page: Path
-    groups: Path  # the research groups behind the mapped works
 
 
 # -- the files ---------------------------------------------------------------
@@ -601,7 +600,6 @@ class Survey:
             summary=folder / "SUMMARY.md",
             atlas_config=folder / "atlas.json",
             atlas_page=folder / "atlas.html",
-            groups=folder / "authors.json",
         )
         self._staged: Path = folder / ".commit"
         self._world: World = world

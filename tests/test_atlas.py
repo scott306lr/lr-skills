@@ -3,66 +3,15 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import time
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from tests.support import SCRIPTS, Folder, record
+from tests.support import SCRIPTS, Folder, data_block, record
 
 if TYPE_CHECKING:
-    from tests.support import Result, Runner
-
-
-class Work(TypedDict):
-    key: str
-    thread: str
-    title: str
-    authors: str
-    venue: str
-    year: int
-    month: int
-    approx: bool
-    people: list[str]
-    short: str
-    role: str
-    background: bool
-    fields: dict[str, str]
-    facets: dict[str, str]
-
-
-class Data(TypedDict):
-    """What a built page holds, of what the tests look at."""
-
-    id: str
-    today: float
-    papers: list[Work]
-    edges: list[list[str]]
-    threads: list[dict[str, str]]
-    title: str
-    eyebrow: str
-    lede: str
-    footer: str
-    initial: str
-    detail: list[str]
-    shape: dict[str, object]
-    ring: dict[str, object]
-    filters: list[dict[str, list[str]]]
-    badge: dict[str, object]
-    cards: dict[str, list[dict[str, object]]]
-    groups: list[dict[str, object]]
-    people: dict[str, dict[str, object]]
-
-
-def data_block(page: str) -> str:
-    return page.split("const DATA = ", 1)[1].split(";\n</script>", 1)[0]
-
-
-def data_of(folder: Folder, name: str = "atlas.html") -> Data:
-    """What the page of a folder shows."""
-    data = data_block((folder.dir / name).read_text(encoding="utf-8"))
-    return cast("Data", json.loads(data.replace("<\\/", "</")))
+    from tests.support import Page, Result, Runner, Work
 
 
 class Map:
@@ -85,23 +34,23 @@ class Map:
         )
         _ = folder.notes("set", stdin=lines)
 
-    def build(self, *flags: object, code: int = 0, **config: object) -> Result:
+    def build(self, code: int = 0, **config: object) -> Result:
         """Run atlas.py with this atlas.json."""
         text = json.dumps(config, ensure_ascii=False)
         _ = (self.folder.dir / "atlas.json").write_text(text, encoding="utf-8")
-        return self.folder.run("atlas", *flags, code=code)
+        return self.folder.run("atlas", code=code)
 
     def page(self) -> str:
         return (self.folder.dir / "atlas.html").read_text(encoding="utf-8")
 
-    def data(self) -> Data:
-        return data_of(self.folder)
+    def data(self) -> Page:
+        return self.folder.page()
 
     def works(self) -> dict[str, Work]:
         return {work["key"]: work for work in self.data()["papers"]}
 
-    def find_groups(self) -> None:
-        """Run authors.py on papers that share Ada."""
+    def know_authors(self) -> None:
+        """Let S2 have said who wrote the two papers: Ada both, each with another."""
         ada = {"authorId": "1", "name": "Ada Lovelace"}
         alan = {"authorId": "2", "name": "Alan Turing"}
         grace = {"authorId": "3", "name": "Grace Hopper"}
@@ -109,10 +58,7 @@ class Map:
             {"paperId": "k1", "authors": [ada, alan]},
             {"paperId": "k2", "authors": [ada, grace]},
         ]
-        path = self.folder.dir / ".cache" / "x.json"
-        _ = path.write_text(json.dumps({"data": rows}))
-        done = self.folder.run("authors", "--offline")
-        assert "2 works, 3 authors, 1 groups" in done.out
+        self.folder.cache("authors.json", {"data": rows})
 
 
 @pytest.fixture
@@ -137,11 +83,10 @@ def test_works_are_placed_by_thread_and_month(two: Map) -> None:
 
 
 def test_a_page_knows_its_survey_and_the_day(two: Map) -> None:
-    before = time.gmtime().tm_year
     _ = two.build()
     data = two.data()
     assert data["id"] == "survey"  # what a browser keeps the reader's place under
-    assert before - 1 < data["today"] < before + 2
+    assert data["today"] == pytest.approx(2027 + 0.5 / 12)
 
 
 def test_the_answers_in_a_note_are_on_the_page(two: Map) -> None:
@@ -205,7 +150,7 @@ def test_an_answer_is_shown_whole(
 
 def built(folder: Folder) -> list[Work]:
     _ = folder.run("atlas")
-    return data_of(folder)["papers"]
+    return folder.page()["papers"]
 
 
 def labels(folder: Folder) -> set[str]:
@@ -222,7 +167,7 @@ def test_a_page_has_the_name_of_its_folder_however_that_is_given(
     _ = here.run("notes")
     _ = here.notes("set", here.note("k1").stem, "thread=A")
     _ = here.run("atlas")
-    assert data_of(here)["id"] == "my-survey"
+    assert here.page()["id"] == "my-survey"
 
 
 def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> None:
@@ -385,14 +330,13 @@ def test_a_page_needs_no_config(two: Map) -> None:
     assert data["detail"] == asked
 
 
-def test_the_files_and_the_first_work_can_be_named(two: Map, tmp_path: Path) -> None:
-    config, page = tmp_path / "other.json", tmp_path / "other.html"
-    _ = config.write_text(json.dumps({"title": "Other", "initial": two.k1}))
-    flags = ("--config", config, "--out", page, "--initial", two.k2)
-    _ = two.build(*flags, title="Not this")
-    data = data_of(two.folder, "../other.html")
-    assert (data["title"], data["initial"]) == ("Other", two.k2)
-    assert not (two.folder.dir / "atlas.html").exists()
+def test_a_config_that_is_no_json_is_not_overwritten_or_passed_over(two: Map) -> None:
+    config = two.folder.dir / "atlas.json"
+    _ = config.write_text('{"title": "Mine",}', encoding="utf-8")
+    done = two.folder.run("atlas", code=1)
+    assert "atlas.json is no valid JSON: " in done.err
+    assert "line 1 column" in done.err
+    assert config.read_text(encoding="utf-8") == '{"title": "Mine",}'
 
 
 def test_cards_become_tabs(two: Map) -> None:
@@ -400,59 +344,6 @@ def test_cards_become_tabs(two: Map) -> None:
     _ = two.build(cards={"possibilities": [card]})
     assert two.data()["cards"]["possibilities"] == [card]
     assert 'addTab("poss", "Possibilities"' in two.page()
-
-
-def test_groups_are_on_the_page_once_found(two: Map) -> None:
-    two.find_groups()
-    done = two.build()
-    assert "1 research groups" in done.out
-    assert "Research groups:" not in done.out
-    data = two.data()
-    assert data["groups"][0]["works"] == sorted([two.k1, two.k2])
-    assert {p["key"]: p["people"] for p in data["papers"]}[two.k1] == ["1", "2"]
-    assert set(data["people"]["2"]) == {"name", "works", "group"}  # wrote one paper
-    assert data["people"]["1"]["core"]
-
-
-def test_a_person_of_a_group_is_described_and_a_coauthor_only_named(two: Map) -> None:
-    ada: dict[str, object] = {
-        "name": "Ada Lovelace",
-        "works": [two.k1, two.k2],
-        "papers": 40,
-        "group": 0,
-        "core": True,
-        "affiliations": ["Analytical Engines"],
-        "hIndex": 12,
-        "paperCount": 50,
-        "url": "https://s2/ada",
-        "merge": "works fall into 2 unrelated sets",
-        "split": "same name as S2 id 9",
-    }
-    alan = {**ada, "name": "Alan Turing", "works": [two.k1], "core": False}
-    group = {"label": "Lovelace", "works": [two.k1, two.k2], "members": ["1"]}
-    found = {
-        "team": {two.k1: ["1", "2"], two.k2: ["1"]},
-        "people": {"1": {**ada, "note": "ours"}, "2": alan},
-        "groups": [group],
-    }
-    path = two.folder.dir / "authors.json"
-    _ = path.write_text(json.dumps(found), encoding="utf-8")
-    _ = two.build()
-    data = two.data()
-    assert data["groups"] == [group]
-    named = {"name": "Alan Turing", "works": [two.k1], "group": 0}
-    assert data["people"] == {"1": ada, "2": named}
-
-
-def test_groups_lose_the_works_that_left_the_map(two: Map) -> None:
-    two.find_groups()
-    note = two.folder.note("k2")
-    moved = note.read_text(encoding="utf-8").replace("thread: B", "thread: ")
-    _ = note.write_text(moved, encoding="utf-8")
-    _ = two.build()
-    data = two.data()
-    assert data["groups"][0]["works"] == [two.k1]
-    assert set(data["people"]) == {"1", "2"}
 
 
 @pytest.mark.parametrize(
@@ -541,7 +432,7 @@ def test_more_lanes_than_colours_are_warned_about(folder: Folder) -> None:
 
 
 def test_an_atlas_can_have_every_view(two: Map) -> None:
-    two.find_groups()
+    two.know_authors()
     card = {"title": "t", "body": "b", "thread": "A", "refs": [two.k1]}
     done = two.build(
         cards={
@@ -566,7 +457,7 @@ def test_missing_views_are_named(two: Map) -> None:
         "Open questions",
         "Possibilities",
         "Methods & benchmarks",
-        "Research groups: run `authors.py DIR`",
+        "Research groups: none found",
     ):
         assert title in out
 
@@ -601,7 +492,7 @@ def test_the_script_of_the_page_parses(two: Map, pytester: pytest.Pytester) -> N
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node, to parse JavaScript")
-    two.find_groups()
+    two.know_authors()
     _ = two.build()
     scripts = re.findall(r"<script>(.*?)</script>", two.page(), re.DOTALL)
     script = pytester.path / "atlas.js"
@@ -654,58 +545,71 @@ A remark right after the list.
 
 ## Map
 """
-Cards = dict[str, list[dict[str, object]]]
 
 
-def imported(folder: Folder, *flags: str, **cards: object) -> Cards:
-    """The cards of an atlas.json that held `cards`, after importing the summary."""
-    _ = (folder.dir / "SUMMARY.md").write_text(SUMMARY, encoding="utf-8")
-    config = folder.dir / "atlas.json"
-    given = json.dumps({"title": "Où", "cards": cards}, ensure_ascii=False)
-    _ = config.write_text(given, encoding="utf-8")
-    _ = folder.run("atlas", "--import-summary", *flags)
-    written = cast("dict[str, object]", json.loads(config.read_text(encoding="utf-8")))
-    assert written["title"] == "Où"
-    return cast("Cards", written["cards"])
+def summarized(two: Map, **cards: object) -> Result:
+    """Build the atlas of a survey with this summary and these cards by hand."""
+    _ = (two.folder.dir / "SUMMARY.md").write_text(SUMMARY, encoding="utf-8")
+    return two.build(cards=cards)
 
 
-def test_the_lists_of_the_summary_become_cards(folder: Folder) -> None:
-    cards = imported(folder)
+def test_the_lists_of_the_summary_become_cards(two: Map) -> None:
+    before = SUMMARY.replace("smith2025foo", two.k1)
+    _ = (two.folder.dir / "SUMMARY.md").write_text(before, encoding="utf-8")
+    _ = two.folder.run("atlas")
+    cards = two.data()["cards"]
     baseline, verifier = cards["possibilities"]
     assert baseline == {
         "title": "Try the cheap baseline",
-        "body": "Gain correction `@smith2025foo` first.",
-        "refs": ["smith2025foo"],
+        "body": f"Gain correction `@{two.k1}` first.",
+        "refs": [two.k1],
     }
     assert verifier["body"] == "Fewer experts per token, escalate the rest."
     assert cards["open"][1]["body"] == "untested above 16."
     titles = [card["title"] for card in cards["open"]]
     assert titles == ["Divergence on one harness", "Batch regime"]
+    assert not (two.folder.dir / "atlas.json").exists()  # that is for people to write
 
 
-def test_an_import_leaves_the_other_cards_alone(folder: Folder) -> None:
+def test_a_summary_may_cite_what_is_not_on_the_map(two: Map) -> None:
+    done = summarized(two)
+    assert "SUMMARY.md cites @smith2025foo under 'Try the cheap" in done.err
+    assert two.data()["cards"]["possibilities"][0]["refs"] == []
+
+
+def test_a_page_follows_the_summary(two: Map) -> None:
+    _ = summarized(two)
+    shorter = SUMMARY.replace("1. Divergence on one harness. Nobody has done it.\n", "")
+    _ = (two.folder.dir / "SUMMARY.md").write_text(shorter, encoding="utf-8")
+    _ = two.folder.run("atlas")
+    assert [c["title"] for c in two.data()["cards"]["open"]] == ["Batch regime"]
+
+
+def test_a_heading_without_a_numbered_list_has_no_cards(two: Map) -> None:
+    prose = "# Survey\n\n## Open questions\n\nMany.\n\n- One of them\n"
+    summary = two.folder.dir / "SUMMARY.md"
+    _ = summary.write_text(prose, encoding="utf-8")
     mine = {"title": "Déjà vu", "body": "By hand."}
-    assert imported(folder, insights=[mine])["insights"] == [mine]
+    assert "SUMMARY.md" not in two.build(cards={"open": [mine]}).err
+    assert two.data()["cards"]["open"] == [mine]
+    listed = f"{prose}\n## Open questions, in order\n\n1. The first. Of all.\n"
+    _ = summary.write_text(listed, encoding="utf-8")
+    _ = two.build()
+    assert [card["title"] for card in two.data()["cards"]["open"]] == ["The first"]
 
 
-def test_the_first_import_makes_the_config(folder: Folder) -> None:
-    _ = (folder.dir / "SUMMARY.md").write_text(SUMMARY, encoding="utf-8")
-    _ = folder.run("atlas", "--import-summary")
-    text = (folder.dir / "atlas.json").read_text(encoding="utf-8")
-    written = cast("dict[str, Cards]", json.loads(text))
-    assert set(written["cards"]) == {"open", "possibilities"}
-
-
-def test_an_import_needs_a_summary(folder: Folder) -> None:
-    done = folder.run("atlas", "--import-summary", code=1)
-    assert done.err == f"no {folder.dir / 'SUMMARY.md'}"
-    assert not (folder.dir / "atlas.json").exists()
-
-
-def test_an_import_keeps_what_was_written_by_hand(folder: Folder) -> None:
-    mine: list[dict[str, object]] = [{"title": "mine", "body": "kept"}]
-    assert imported(folder, open=mine)["open"] == mine
-    verifier = {"title": "A slim verifier", "body": "", "refs": ["handref"]}
-    cards = imported(folder, "--force", open=mine, possibilities=[verifier])
-    assert len(cards["open"]) == 2
-    assert cards["possibilities"][1]["refs"] == ["handref"]
+def test_cards_written_by_hand_count_before_the_summary(two: Map) -> None:
+    mine = {"title": "Déjà vu", "body": "By hand."}
+    done = summarized(two, open=[mine], insights=[mine], possibilities=[])
+    cards = two.data()["cards"]
+    assert cards["open"] == cards["insights"] == [mine]
+    assert len(cards["possibilities"]) == 2
+    assert "cards.open in atlas.json is shown, not the list in SUMMARY.md" in done.err
+    # As from a list that an older version copied into atlas.json.
+    older = [
+        {"title": "Divergence on one harness", "body": "Nobody has done it."},
+        {"title": "Batch regime", "body": "untested above 16.", "refs": [two.k1]},
+    ]
+    assert "atlas.json is shown" not in summarized(two, open=older).err
+    older[1]["body"] = "tested up to 32 by now."
+    assert "atlas.json is shown" in summarized(two, open=older).err

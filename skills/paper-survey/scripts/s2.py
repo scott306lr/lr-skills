@@ -223,7 +223,12 @@ def _cached_answer(path: Path) -> object | None:
 
 # -- the client ------------------------------------------------------------
 class S2:
-    def __init__(self, world: World, cache_dir: Path | None = None) -> None:
+    def __init__(
+        self, world: World, cache_dir: Path | None = None, tries: int = MAX_TRIES
+    ) -> None:
+        """Without a `cache_dir` nothing is kept. `tries` is how often a request is
+        sent before it counts as unanswered; the wait doubles each time."""
+        self._tries: int = tries
         self._world: World = world
         self._cache_dir: Path | None = cache_dir
         self._key: str
@@ -295,7 +300,7 @@ class S2:
             headers["Content-Type"] = "application/json"
         if self._key:
             headers["x-api-key"] = self._key
-        for attempt in range(MAX_TRIES):
+        for attempt in range(self._tries):
             self._at_gate()
             now = self._world.now()
             try:
@@ -319,9 +324,9 @@ class S2:
             self._at_gate(hold=backoff)
             warn(
                 f"  {trouble}, next request in {backoff:g}s",
-                f"({attempt + 1}/{MAX_TRIES})",
+                f"({attempt + 1}/{self._tries})",
             )
-        msg = f"exhausted {MAX_TRIES} retries for https://{address}"
+        msg = f"exhausted {self._tries} retries for https://{address}"
         raise S2Error(msg)
 
     def search(self, query: str, limit: int, year: str | None = None) -> list[S2Paper]:
@@ -437,9 +442,10 @@ class S2:
         return self._linked(f"/paper/{pid}/citations", "citingPaper", limit)
 
 
-def cached_papers(cache_dir: Path) -> Iterator[S2Paper]:
-    """Every paper record in the answers cached there, whatever request brought it.
-    The same paper may come up more than once, with different fields."""
+def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:
+    """Every record of a paper and every profile of an author in the answers cached
+    there, whatever request brought it. The same one may come up more than once, with
+    different fields."""
     for path in sorted(cache_dir.glob("*.json")):
         answer = _cached_answer(path)
         rows = [answer]
@@ -452,7 +458,7 @@ def cached_papers(cache_dir: Path) -> Iterator[S2Paper]:
         for link in links:
             itself = cast("S2Paper", cast("object", link))
             for record in (itself, link.get("citedPaper"), link.get("citingPaper")):
-                if record and record.get("paperId"):
+                if record and (record.get("paperId") or "authorId" in record):
                     yield record
 
 
