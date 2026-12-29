@@ -33,9 +33,8 @@ section "Set up your Semantic Scholar key" there has the commands to run in thei
 terminal. Never ask for the key in the chat, where it would stay on record. If it says
 that S2 is busy, the key is fine: tell the human, and run it again in some minutes.
 
-S2 allows one request a second and refuses many when it is busy, so searches and traces
-may take minutes; run a long one in the background. The program waits out a refusal by
-itself. When it says `stopped`, S2 did not answer or refused the key: tell the human
+S2 refuses many requests when it is busy, and the program waits and asks again. So
+searches and traces may take minutes; run a long one in the background. When it says `stopped`, S2 did not answer or refused the key: tell the human
 which, and once `check` passes run the `next:` command, which goes on from there.
 
 ## 1. Agree on the frame
@@ -145,7 +144,9 @@ screen:
 - the question and the criteria, as you read them now;
 - the most important papers so far, by thread, with a clause each on why it matters;
 - the closest calls that you left out, and why;
-- two or three searches you would add, and what you would narrow or widen.
+- two or three searches you would add, and what you would widen. Propose to narrow only
+  where the scope or the wish for a small survey calls for it, and say what that drops:
+  how many of the papers so far, and one example.
 
 End with one question that "yes" can answer: whether to go on as you recommend. The human
 may instead raise or lower papers, change the question, scope, years, target or criteria,
@@ -236,9 +237,8 @@ never read even by title. Offer next steps only as possibilities.
 ## 7. Atlas, if the human wants a map
 
 `atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey: a
-timeline with a lane for each thread, and a ranked list. The larger a mark, the higher
-the grade; one with a thin line and a grey label was not read in depth. The page opens at
-grade 4 and up, and the reader can cut it to the 5s or show all.
+timeline with a lane for each thread, and a ranked list. The page opens at grade 4 and up,
+and the reader can cut it to the 5s or show all.
 
 The command says which of the other views are missing and how to fill them. What only you
 can write goes into `atlas.json`, from the findings in the summary and citing note keys
