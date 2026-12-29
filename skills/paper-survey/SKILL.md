@@ -193,8 +193,9 @@ down to the 4s:
 - **core papers**, first in their grade with `--by foundations`;
 - the **state of the art**: what recent comparisons and `web-sources.md` find best, and
   those comparisons, above all by people with no method in them;
-- **new directions**, first in their grade with `--by recent`: papers that start
-  something;
+- **new directions**: papers that start something, whatever their grade. Read the titles
+  of `--by recent --top N`, as far back as is recent in the field, and the first of
+  `show DIR left-out --min-grade 2`. Give a 4 to what does so by its abstract;
 - the strongest **counter-papers**, since a set of supporters only confirms itself.
 
 `note DIR ID ID` makes a note for each. Start one subagent per thread, all at once, each
@@ -205,7 +206,7 @@ with `seed DIR --title TITLE`, grade it, and judge again what was left out. Afte
 or 5 go on from the `next:` line of `status DIR` before you write.
 
 Once the core is read, with a `web-sources.md`, give out `brief DIR --web` again: it has
-what the papers claim held against today's docs.
+the papers' claims held against today's docs.
 
 Done when `check-notes DIR` passes, which records what was read. If a reading changes the
 question, go back to step 3.
@@ -218,10 +219,10 @@ One coherent account of the field, which tells each paper once after the reading
   of step 5. For each, why it matters, what to look for, its date, and whether to read it
   for the idea, the evidence or the framing.
 - **The field**: the answer in short, why it matters, the threads.
-- **State of the art**: what leads today in each setting that matters to the question, by
-  what result, setup and baseline, who measured it (its authors or others), when, and what
-  practice uses. Where results do not compare, say so and name no winner. Without
-  benchmarks: the best supported practice.
+- **State of the art**: what leads today in each setting that matters, by what result,
+  setup and baseline, who measured it (its authors or others), when, and what practice
+  uses. Where results do not compare, say so and name no winner. Without benchmarks: the
+  best supported practice.
 - **Core papers**: what the field builds on: claim, evidence and whether it held up.
 - **New directions**: what recent papers have started, though it may win nothing yet: what
   is new, what it could open, its support, above all from a second group, and what stands
@@ -244,14 +245,14 @@ never read even by title.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey and of
-what the web says, and names the views that are missing and how to fill them. What only
-you can write goes into `atlas.json`, from the findings in the summary and citing note
-keys (`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example.
-Map a facet to the shape of a marker and one to its ring. Done when it says `standard
-views: all present`. Give the human the path, and the author records it says to check.
+`atlas DIR` builds `atlas.html`, an interactive page of the survey and of what the web
+says, and tells how to fill missing views. What only you can write goes into
+`atlas.json`, from the summary, citing note keys (`note-find` finds one). `atlas --help`
+shows its format. Map one facet to the marker's shape, one to its ring. Done when it
+says `standard views: all present`. Give the human the path and the author records to
+check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
-Whatever is published from a survey must credit Semantic Scholar, as the page does. The
-abstracts in it keep licences of their own.
+Whatever you publish must credit Semantic Scholar, as the page does. Its abstracts keep
+their own licences.
