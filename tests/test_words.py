@@ -50,3 +50,4 @@ def test_an_example_without_a_word_changes_nothing() -> None:
 
 def test_a_text_without_a_word_is_neither_like_nor_unlike() -> None:
     assert likeness(["", "..."], LIKE, UNLIKE) == [0.0, 0.0]
+    assert likeness([""], [""], ["?"]) == [0.0]

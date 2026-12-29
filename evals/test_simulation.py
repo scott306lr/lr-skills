@@ -152,7 +152,7 @@ def test_equal_papers_are_read_by_chance(name: str, review: Review) -> None:
 @pytest.mark.parametrize(
     ("name", "first"),
     [
-        (PROGRAM, 1),  # by their links to those known
+        (PROGRAM, 1),  # by their links to those known and their words
         ("ASReview SVM", 1),  # by their words
         ("ASReview NB", 1),
         ("citation count", 38),  # the others are cited more

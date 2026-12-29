@@ -38,6 +38,7 @@ def likeness(
     belongs = _sum(inside, examples * share)
     others = _sum(outside, examples * (1 - share))
     smoothed = _SMOOTHING * len({word for row in rows.values() for word in row})
+    # Without a single word both sums are 0, and the 1 keeps their ratio defined.
     in_all = [max(1.0, sum(of.values()) + smoothed) for of in (others, belongs)]
     of_any = math.log(in_all[0] / in_all[1])  # the evidence of a word in neither
     evidence = {
