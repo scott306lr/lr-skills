@@ -713,9 +713,12 @@ def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(
 def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, LARGE2, grade=4)
+    other = record("k2", "Another preprint S2 has no list for", arxiv="2607.00002")
+    folder.enter(SPECLA, other, grade=4)
     outside.fails(PAGE, lambda: URLError("down"))
-    outside.goes_down_for("k2")
+    outside.pages["2607.00002"] = BIBLIOGRAPHY
+    outside.titles[MEDUSA] = record("me", MEDUSA)
+    outside.goes_down_for(MEDUSA)
     done = folder.run("trace", "--direction", "backward", code=1)
     assert "round 1 is unfinished: 0 paper(s) traced so far" in done.out
 
@@ -725,7 +728,7 @@ def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
     assert "SpecLA" in done.out
     assert ["--from", "k1"] in [argv[-2:] for argv in commands_in(done.out)]
     (row,) = folder.meta()["traces"]
-    assert (row["sources"], row["no_refs"], row["arxiv_recovered"]) == (1, 2, 0)
+    assert (row["sources"], row["no_refs"], row["arxiv_recovered"]) == (1, 2, 1)
 
 
 def test_a_resumed_round_in_which_nobody_answered_tells_so_until_someone_does(

@@ -7,11 +7,8 @@ What it finds waits on the frontier for triage. Citations are recorded both ways
 that candidates can be ranked by how many papers in the survey they are tied to.
 
 S2 often has no references yet for a fresh arXiv preprint (referenceCount 0).
-For such a source, backward tracing falls back to the bibliography of its
-arXiv HTML page (cached in the folder): arXiv ids found there resolve through
-/paper/batch, a title that a paper of the survey has is that paper, and S2 is
-asked for the other titles. The summary counts the sources that had no references
-either way.
+What such sources cite comes from `references.bibliographies`, once all that S2 has is
+entered. The summary counts the sources that had no references either way.
 
 A source that arXiv did not answer for is marked as traced too, so that the survey
 can converge on a machine that arXiv never answers; the summary ends with the
@@ -23,132 +20,25 @@ citation came up.
 
 from __future__ import annotations
 
-import html
-import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
-from urllib.error import HTTPError
 
 from paper_survey.folder import (
     DIRECTIONS,
     TO_TRACE,
     Answer,
-    Paper,
-    Survey,
     SurveyError,
 )
-from paper_survey.s2 import NOT_FOUND, S2, Links, S2Error, S2Paper
+from paper_survey.references import bibliographies
+from paper_survey.s2 import S2, Links, S2Error
 from paper_survey.status import say_search, titles_in_brackets
-from paper_survey.titles import normal_title
-from paper_survey.world import NO_ANSWER, World, next_step, save_text, say, warn
+from paper_survey.world import next_step, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
-    from paper_survey.folder import Direction
-
-_BIBITEM = re.compile(
-    r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
-)
-_END_OF_PAGE = "</html>"
-_BIBBLOCK = re.compile(r'<span class="ltx_bibblock[^"]*">')
-_ARXIV_ID = re.compile(
-    r"(?:arxiv[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", re.IGNORECASE
-)
-# arXiv asks automated clients for at most one request per 3 s.
-_ARXIV_PAUSE = 3
-# An entry of a bibliography is worth a request to S2 when its title has so many letters
-# and digits.
-_WORTH_ASKING = 16
-
-
-@dataclass(frozen=True)
-class Reference:
-    """One entry of a bibliography. What it does not state is ""."""
-
-    title: str
-    arxiv: str
-
-
-def fetch_arxiv_html(world: World, arxiv_id: str, cache: Path) -> str | None:
-    """The arXiv HTML rendering of a paper, cached on disk; "" when arXiv has
-    none (no LaTeX source, or conversion failed), None when it did not answer."""
-    cached = cache / f"arxiv-html-{arxiv_id.replace('/', '_')}.html"
-    if cached.is_file():
-        page = cached.read_text(encoding="utf-8", errors="replace")
-        if _END_OF_PAGE in page:  # else half a page, left by a run that was killed
-            return page
-    world.wait(_ARXIV_PAUSE)
-    agent = {"User-Agent": "paper-survey (Python urllib)"}
-    try:
-        answer = world.fetch(f"arxiv.org/html/{arxiv_id}", None, agent)
-    except HTTPError as e:
-        return "" if e.code == NOT_FOUND else None
-    except NO_ANSWER:
-        return None
-    page = answer.decode("utf-8", errors="replace")
-    if _BIBITEM.search(page):  # a page without a bibliography may gain one later
-        save_text(cached, page)
-    return page
-
-
-def _text(fragment: str) -> str:
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
-
-
-def parse_bibliography(page: str) -> list[Reference]:
-    """The entries of a LaTeXML bibliography. The title is the `ltx_bib_title`
-    block when the style marks one, else the second block (authors, then title, in
-    natbib styles)."""
-    out: list[Reference] = []
-    for item in _BIBITEM.finditer(page):
-        entry = item.group(1)
-        blocks = _BIBBLOCK.split(entry)[1:]
-        titled = [b for b in blocks if "ltx_bib_title" in b] or blocks[1:]
-        title = _text(titled[0]).rstrip(" .,") if titled else ""
-        arxiv = _ARXIV_ID.search(entry)
-        if title or arxiv:
-            out.append(Reference(title, arxiv.group(1) if arxiv else ""))
-    return out
-
-
-def _listed(client: S2, survey: Survey, page: str) -> tuple[list[S2Paper], list[str]]:
-    """What the bibliography of an arXiv HTML page names: S2 records, and the ids of
-    papers that the survey has by the same title, which S2 need not be asked for.
-    Entries that resolve to nothing are dropped."""
-    by_title = {normal_title(p.title): p.id for p in survey.papers.values()}
-    bibliography = parse_bibliography(page)
-    found = client.batch([f"ARXIV:{b.arxiv}" for b in bibliography if b.arxiv])
-    held: list[str] = []
-    for b in bibliography:
-        title = normal_title(b.title)
-        if b.arxiv or len(title) < _WORTH_ASKING:
-            continue
-        if title in by_title:
-            held.append(by_title[title])
-            continue
-        if p := client.match(b.title):
-            found.append(p)
-    return list({p["paperId"]: p for p in found}.values()), held
-
-
-def _bibliography(survey: Survey, world: World, client: S2, source: Paper) -> Answer:
-    """What a paper cites from its arXiv page, if it has one."""
-    found: list[S2Paper] | None = []
-    held: list[str] = []
-    if source.arxiv:
-        page = fetch_arxiv_html(world, source.arxiv, survey.files.cache)
-        if page is None:
-            found = None
-        else:
-            found, held = _listed(client, survey, page)
-    if found or held:
-        warn(
-            f"      no S2 references; {len(found or []) + len(held)} from the arXiv",
-            "HTML bibliography",
-        )
-    return Answer(source.id, "backward", found, from_arxiv=True, held=held)
+    from paper_survey.folder import Direction, Paper, Survey
+    from paper_survey.s2 import S2Paper
+    from paper_survey.world import World
 
 
 def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
@@ -219,47 +109,53 @@ def trace(
     came: dict[Links, list[S2Paper]] = {}
     # What came at once is entered at once, before anything is waited for.
     to_enter: list[Answer] = []
+    without: list[Paper] = []  # those that S2 has no references for
 
     def enter() -> None:
         if to_enter:
             survey.add_traces(to_enter, picked=bool(named))
             to_enter.clear()
 
-    warn(f"tracing {direction} from {len(sources)} paper(s)")
-    for i, source in enumerate(sources, 1):
-        if source.id in hubs:
-            warn(
-                f"  [{i}/{len(sources)}] skipped, as {source.cites} papers cite it:",
-                f"{_label(source)}  (name it to trace it: {survey.short_id(source)})",
-            )
-            continue
-        if not todo[source.id]:
-            skipped += not any((source.id, w) in done for w in ways)
-            continue
-        title = (source.title or source.id)[:60]
-        warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
-        try:
-            for way in todo[source.id]:
-                links = _links(source, way)
-                if links not in came:
-                    enter()
-                    came = dict(next(answers))
-                found = came.pop(links)
-                if found or way == "forward":
-                    to_enter.append(Answer(source.id, way, found))
-                    continue
-                if source.arxiv:
-                    enter()
-                to_enter.append(_bibliography(survey, world, client, source))
-        except S2Error:
-            so_far = survey.open_round
-            say(
-                f"round {so_far.number} is unfinished: {so_far.sources} paper(s)",
-                "traced so far",
-            )
-            raise
+    def trace_source(source: Paper) -> None:
+        nonlocal came
+        for way in todo[source.id]:
+            links = _links(source, way)
+            if links not in came:
+                enter()
+                came = dict(next(answers))
+            found = came.pop(links)
+            if found or way == "forward":
+                to_enter.append(Answer(source.id, way, found))
+            else:
+                without.append(source)
 
-    enter()
+    warn(f"tracing {direction} from {len(sources)} paper(s)")
+    try:
+        for i, source in enumerate(sources, 1):
+            if source.id in hubs:
+                warn(
+                    f"  [{i}/{len(sources)}] skipped, as {source.cites} papers cite",
+                    f"it: {_label(source)}",
+                    f" (name it to trace it: {survey.short_id(source)})",
+                )
+                continue
+            if not todo[source.id]:
+                skipped += not any((source.id, w) in done for w in ways)
+                continue
+            title = (source.title or source.id)[:60]
+            warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
+            trace_source(source)
+        enter()
+        for answer in bibliographies(without, survey, world, client):
+            survey.add_traces([answer], picked=bool(named))
+    except S2Error:
+        so_far = survey.open_round
+        say(
+            f"round {so_far.number} is unfinished: {so_far.sources} paper(s)",
+            "traced so far",
+        )
+        raise
+
     closed = survey.close_round(skipped=skipped, hubs=len(hubs))
     if not closed.is_news:
         say(
