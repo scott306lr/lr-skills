@@ -1,11 +1,12 @@
 """Render the survey as an interactive atlas: every paper on a timeline with a lane per
 sub-thread and citation links, or in a list ranked by importance; a cut by grade for
 both; a per-paper detail panel; and tabs for progression / insights / open questions /
-possibilities / methods / a free-form table / research groups.
+possibilities / methods / a free-form table / what the web says / research groups.
 
 A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
-It finds the research groups (see authors.py), and turns the numbered lists of
-SUMMARY.md into cards, by itself.
+It finds the research groups (see authors.py), turns the numbered lists of SUMMARY.md
+into cards, and shows web-sources.md as it was written, by itself. That file is no
+standard view, as not every question has a practical side.
 
 The page is assembled from assets/atlas/: page.html (markup), *.css, and the
 JS modules in MODULES order, sharing one scope. To add a tab, write a module
@@ -346,6 +347,7 @@ def _page(
         "filters": _filters([shape, ring, badge, *cfg.get("filters", [])], config),
         "detail": _detail(cfg, config),
         "cards": {name: section for name, section in cards.items() if section},
+        "web": _web(survey),
         "cuts": cuts,
         "cut": cut,
         "orders": [{"id": order, "name": ORDER_NAMES[order]} for order in ORDERS],
@@ -471,6 +473,13 @@ def _with_summary(
             card["refs"] = [key for key in refs if key in keys]
         full[section] = items
     return full, unused
+
+
+def _web(survey: Survey) -> list[str] | None:
+    """The lines of web-sources.md. None when it says nothing or is not there."""
+    path = survey.files.web_sources
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return text.splitlines() if text.strip() else None
 
 
 # -- the page --------------------------------------------------------------------

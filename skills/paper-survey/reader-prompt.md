@@ -78,7 +78,8 @@ tooling, blogs and reports, surveys, benchmarks and metrics, and repos. State on
 the day you read the pages. Give each finding an item of its own in a list, which ends
 with its source as `[title](address)`, the date of that source, and "Reliability: high",
 "medium" or "low" with the reason: who wrote it, whether they gain by the claim, how it
-was measured, and how old it is.
+was measured, and how old it is. The map of the survey shows the file as you write it,
+with lists, tables, **bold**, `code` and links.
 
 If the file is there already, go over it once more, and correct it in place. Papers
 were read since: hold what their notes in `{{NOTES_DIR}}` claim against

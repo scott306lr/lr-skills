@@ -72,6 +72,18 @@ def link(url: str, text: str = "") -> str:
             "[the <code>](https://x.org/a)",
             link("https://x.org/a", "the &lt;code&gt;"),
         ),
+        (
+            "[`a` **b** <c>](https://x.org/a_(b)), then",
+            link("https://x.org/a_(b)", "<code>a</code> <strong>b</strong> &lt;c&gt;")
+            + ", then",
+        ),
+        (
+            "([[Bug]: slow](https://x.org/1), [2] and [b](https://x.org/2))",
+            (
+                f"({link('https://x.org/1', '[Bug]: slow')}, [2] and "
+                f"{link('https://x.org/2', 'b')})"
+            ),
+        ),
         ("[x](javascript:alert(1))", "[x](javascript:alert(1))"),
         ("**<img src=x>**", "<strong>&lt;img src=x&gt;</strong>"),
         (12, "12"),
@@ -137,6 +149,73 @@ def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
     panel = tabs(script, {"table": {"rows": rows}})["Table"]
     assert panel.count("<th>") == 3  # one for each cell, and the works to read
     assert panel.count("<td>") == 6
+
+
+def table(*rows: str) -> str:
+    """The HTML of a table, its rows as HTML."""
+    names, *cells = rows
+    return (
+        '<div class="tablewrap card scrolls"><table class="grid">'
+        f"<thead><tr>{names}</tr></thead>"
+        f"<tbody>{''.join(f'<tr>{row}</tr>' for row in cells)}</tbody></table></div>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        (
+            "# A\n## **B** <i>\n### C",
+            "<h3>A</h3><h3><strong>B</strong> &lt;i&gt;</h3><h4>C</h4>",
+        ),
+        ("One\ntext.\n\nTwo #3 - 4", "<p>One text.</p><p>Two #3 - 4</p>"),
+        (
+            "Text\n- a\n- b\n\n* c\nAfter",
+            (
+                "<p>Text</p><ul><li><p>a</p></li>"
+                "<li><p>b</p></li><li><p>c After</p></li></ul>"
+            ),
+        ),
+        ("- a\n\nAfter", "<ul><li><p>a</p></li></ul><p>After</p>"),
+        (
+            "- a\n  goes on\n  - b\n    - c\n- d",
+            (
+                "<ul><li><p>a goes on</p><ul><li><p>b</p>"
+                "<ul><li><p>c</p></li></ul></li></ul></li><li><p>d</p></li></ul>"
+            ),
+        ),
+        (
+            "3. a\n\n   more\n4. b",
+            '<ol start="3"><li><p>a</p><p>more</p></li><li><p>b</p></li></ol>',
+        ),
+        # The end of a sentence at the start of a line.
+        ("It came in\n2026. Then", "<p>It came in 2026. Then</p>"),
+        ("```sh\n# a <b>\n\n- c\n```\nd", "<pre># a &lt;b&gt;\n\n- c</pre><p>d</p>"),
+        ("```\nnever closed", "<pre>never closed</pre>"),
+        (
+            "| A | B |\n| --- | :-: |\n| a \\| b | `c` |\n| <d> |\nAfter",
+            table(
+                "<th>A</th><th>B</th>",
+                "<td><strong>a | b</strong></td><td><code>c</code></td>",
+                "<td><strong>&lt;d&gt;</strong></td><td></td>",
+            )
+            + "<p>After</p>",
+        ),
+        ("| no table |", "<p>| no table |</p>"),
+        (
+            "- [x](javascript:alert(1)) <img src=x onerror=alert(1)>",
+            (
+                "<ul><li><p>[x](javascript:alert(1)) &lt;img src=x onerror=alert(1)&gt;"
+                "</p></li></ul>"
+            ),
+        ),
+        ("As @k2024a says", "<p>As <k2024a> says</p>"),
+        ("", ""),
+    ],
+)
+def test_markdown_becomes_html(script: Script, text: str, html: str) -> None:
+    lines = text.splitlines()
+    assert script(f"(lines) => markdown(lines, {CHIP})", lines) == html
 
 
 def test_the_values_of_a_facet_are_counted_after_its_label(script: Script) -> None:

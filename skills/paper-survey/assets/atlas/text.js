@@ -9,10 +9,14 @@ const tally = function(f, works){
   const counts = f.values.map(function(v){ return [works.filter(function(p){ return p.facets[f.facet] === v; }).length, v]; }).filter(function(c){ return c[0]; });
   return counts.length ? esc(f.label) + ": " + counts.map(function(c){ return "<b>" + c[0] + "</b> " + esc(words(c[1])); }).join(" · ") : "";
 };
-const link = function(url, text){ return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(text) + "</a>"; };
+// The text of a link may use `code` and **bold**.
+const link = function(url, text){
+  const label = esc(text).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + label + "</a>";
+};
 
 // `code` | **bold** | [@key; @key] | @key | [text](address) | address
-const MARK = /`([^`]+)`|\*\*(.+?)\*\*|\[(@[\p{L}\p{N}_-]+(?:[;,\s]+@[\p{L}\p{N}_-]+)*)\]|(^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)<>",;]+[^\s)<>",;.])/gu;
+const MARK = /`([^`]+)`|\*\*(.+?)\*\*|\[(@[\p{L}\p{N}_-]+(?:[;,\s]+@[\p{L}\p{N}_-]+)*)\]|(^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)|\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(https?:\/\/[^\s)<>",;]+[^\s)<>",;.])/gu;
 // `chip(key)` is the HTML of a link to a work, "" when the key is of none. The mention
 // of such a key stays as it was written.
 function rich(text, chip){
@@ -75,4 +79,42 @@ function cardTable(table, chip){
       return "<tr>" + columns.map(function(i){ const cell = rich((r.cells || [])[i], chip); return "<td>" + (i === 0 ? "<strong>" + cell + "</strong>" : cell) + "</td>"; }).join("") +
         (cited ? '<td><div class="reflist">' + (r.refs || []).map(chip).join("") + "</div></td>" : "") + "</tr>";
     }).join("") + "</tbody></table></div>";
+}
+// A text in Markdown as HTML, from its lines: headings, paragraphs, lists, tables, and code
+// between ``` fences. What else it has stays as it was written.
+const HEADING = /^(#+)\s+(.*)$/, ITEM = /^(\s*)([-*+]|\d{1,2}[.)])\s+(?=\S)/, FENCE = /^\s*```/, ROW = /^\s*\|/, RULE = /^[\s|:-]*-[\s|:-]*$/;
+function markdown(lines, chip){
+  let out = "", at = 0;
+  // The lines from here on for which `belongs` holds.
+  const take = function(belongs){ const from = at; while (at < lines.length && belongs(lines[at])) at++; return lines.slice(from, at); };
+  const isTable = function(){ return ROW.test(lines[at]) && RULE.test(lines[at + 1] || ""); };
+  const isText = function(l){ return l.trim() && !HEADING.test(l) && !ITEM.test(l) && !FENCE.test(l) && !isTable(); };
+  const cells = function(row){   // "\|" is a sign in a cell, not its end
+    return row.replace(/\\\|/g, "\uE000").trim().replace(/^\||\|$/g, "").split("|").map(function(c){ return c.replace(/\uE000/g, "|").trim(); });
+  };
+  // An item has the lines that are further in than its mark, and those that go on with its text.
+  const item = function(mark){
+    const first = lines[at++].slice(mark[0].length), depth = mark[1].length;
+    const rest = take(function(l){ return !l.trim() || l.search(/\S/) > depth || (lines[at - 1].trim() && isText(l)); });
+    const inner = rest.map(function(l){ return l.slice(Math.min(l.length - l.trimStart().length, mark[0].length)); });
+    return "<li>" + markdown([first].concat(inner), chip) + "</li>";
+  };
+  while (at < lines.length){
+    const l = lines[at], heading = l.match(HEADING), mark = l.match(ITEM);
+    if (!l.trim()) at++;
+    else if (heading){
+      const tag = heading[1].length < 3 ? "h3" : "h4"; at++;
+      out += "<" + tag + ">" + rich(heading[2], chip) + "</" + tag + ">";
+    } else if (FENCE.test(l)){
+      at++; out += "<pre>" + esc(take(function(l){ return !FENCE.test(l); }).join("\n")) + "</pre>"; at++;
+    } else if (isTable()){
+      const rows = take(function(l){ return ROW.test(l); }).map(cells);
+      out += cardTable({columns: rows[0], rows: rows.slice(2).map(function(row){ return {cells: row}; })}, chip);
+    } else if (mark){
+      const numbered = parseInt(mark[2], 10); let items = "";
+      for (let m = mark; m && m[1].length === mark[1].length; m = (lines[at] || "").match(ITEM)) items += item(m);
+      out += numbered >= 0 ? '<ol start="' + numbered + '">' + items + "</ol>" : "<ul>" + items + "</ul>";
+    } else out += "<p>" + rich(take(isText).join(" "), chip) + "</p>";
+  }
+  return out;
 }

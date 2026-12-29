@@ -246,7 +246,7 @@ never read even by title. Offer next steps only as possibilities.
 ## 7. Atlas, if the human wants a map
 
 `atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey, on a
-timeline and in a ranked list.
+timeline and in a ranked list, and of what the web says.
 
 The command says which of the other views are missing and how to fill them. What only you
 can write goes into `atlas.json`, from the findings in the summary and citing note keys
