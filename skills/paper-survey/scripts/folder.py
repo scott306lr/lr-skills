@@ -1,0 +1,1097 @@
+"""A survey folder, and the only code that knows what is in it.
+
+  papers.jsonl   one node per line: what S2 says of the paper, then its triage
+  edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
+  meta.json      question, target, seed queries, trace history, survey config
+  .cache/        raw answers of S2 and arXiv (never refetched), and the lock
+  notes/         per-paper @citekey.md notes
+  SUMMARY.md, atlas.json, atlas.html, authors.json   written later
+
+Open one with `Survey.open(dir, world)` and read it through plain values (`Paper`,
+`Config`, `Round`). Those are frozen: the only way to change a survey is to call one
+of its methods. Each call reads the folder afresh, makes its whole change and saves it
+before it returns. So there is nothing to remember to save, two scripts can work on
+one folder, and a run that dies or fails leaves the survey as it was before the call
+or as it is after it.
+"""
+
+from __future__ import annotations
+
+import difflib
+import fcntl
+import json
+import math
+import re
+import shutil
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Collection,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
+    from pathlib import Path
+
+    from s2 import S2Author, S2Paper
+    from world import World
+
+Decision = Literal["keep", "maybe", "discard"]
+DECISIONS: tuple[Decision, ...] = ("keep", "maybe", "discard")
+RELEVANCES = range(1, 6)
+PASSES = range(4)
+DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
+Direction = Literal["backward", "forward"]
+DIRECTIONS: tuple[Direction, ...] = ("backward", "forward")
+Citation = tuple[str, str]  # (citing paper, cited paper)
+
+
+class SurveyError(Exception):
+    """What was asked cannot be done to this survey. The message is for the user."""
+
+
+# -- what a survey holds, as callers see it ----------------------------------
+@dataclass(frozen=True)
+class Paper:
+    """One node of the citation graph. Text S2 does not have is "", and a citation
+    count it does not have is 0."""
+
+    id: str
+    title: str
+    year: int | None
+    authors: tuple[str, ...]
+    venue: str
+    cites: int
+    influential_cites: int | None
+    arxiv: str
+    doi: str
+    url: str
+    abstract: str
+    tldr: str
+    # Triage: set by whoever judges the paper, never by a refetch.
+    relevance: int | None  # to this survey, one of RELEVANCES (5 = core)
+    decision: Decision | None
+    reading_pass: int  # the deepest reading so far, one of PASSES
+    thread: str  # id of a sub-thread in Config.threads
+    # How it got here.
+    found_via: str  # "search:QUERY", "id:ID", "ref_of:PAPER", "cited_by:PAPER"...
+    round: int | None  # the trace round that found it (0 = seeded)
+    traced: frozenset[Direction]
+    is_hub: bool  # a trace passed over it because too many papers cite it
+    aliases: tuple[str, ...]  # other S2 ids of the same work, folded into this node
+
+    def title_has(self, words: Iterable[str]) -> bool:
+        """Whether any of these is part of the title, in upper or lower case."""
+        title = self.title.lower()
+        return any(word.lower() in title for word in words)
+
+
+@dataclass(frozen=True)
+class Thread:
+    name: str
+    sub: str = ""
+    keywords: tuple[str, ...] = ()  # a title with one of these belongs here
+
+
+@dataclass(frozen=True)
+class Facet:
+    values: tuple[str, ...]
+    rule: str = ""  # how a reader picks the value
+
+
+@dataclass(frozen=True)
+class Config:
+    """What the survey is about and what its deep reads record."""
+
+    question: str = ""
+    target: str = ""  # the system or experiment the survey serves
+    queries: tuple[str, ...] = ()
+    # name -> what to answer
+    fields: Mapping[str, str] = field(default_factory=dict[str, str])
+    facets: Mapping[str, Facet] = field(default_factory=dict[str, Facet])
+    threads: Mapping[str, Thread] = field(default_factory=dict[str, Thread])
+
+
+@dataclass(frozen=True)
+class Triage:
+    """A judgement of one paper. None leaves that part as it is."""
+
+    relevance: int | None = None
+    decision: Decision | None = None
+    reading_pass: int | None = None
+    thread: str | None = None  # "" clears it
+
+
+@dataclass(frozen=True)
+class Connection:
+    """How a paper is tied to the keeps through citations."""
+
+    keeps: int  # how many keeps cite it or are cited by it
+    # The same, with each tie worth less the more its cited paper is cited
+    # (Adamic/Adar), so sharing generic canon counts for almost nothing.
+    weight: float
+
+
+@dataclass(frozen=True)
+class BulkDiscard:
+    """A rule that discarded untriaged papers, as it is on record."""
+
+    date: str
+    count: int
+    max_keeps: int | None  # papers tied to more keeps were spared; None: no such limit
+    unless_title: str  # a regex; matching titles were spared
+    reviewed: bool  # someone had read the titles
+
+
+@dataclass(frozen=True)
+class Round:
+    """A finished round of citation tracing, as it is on record."""
+
+    number: int | None  # None on rounds from before they were numbered
+    direction: str
+    sources: int
+    found: int
+    new: int
+    saturation: float
+
+
+@dataclass(frozen=True)
+class OpenRound:
+    """What the round of citation tracing in progress has come to, over all its runs."""
+
+    number: int
+    traced: frozenset[tuple[str, Direction]]  # by the id of the source
+    sources: int  # that got an answer, whatever it was
+    found: int
+    new: int
+    new_citations: int
+    # The sources S2 has no references for; those of them that stay without; and
+    # those of these for which nobody knows, as their bibliography could not be read.
+    without_references: tuple[Paper, ...]
+    lost: tuple[Paper, ...]
+    unanswered: tuple[Paper, ...]
+
+    @property
+    def saturation(self) -> float:
+        """The share of the papers found that the survey already held."""
+        return round(1 - self.new / self.found, 3) if self.found else 1.0
+
+
+@dataclass(frozen=True)
+class Duplicates:
+    """Papers that look like one work, the one to fold the others into first."""
+
+    reason: str
+    papers: tuple[Paper, ...]
+
+
+@dataclass(frozen=True)
+class Files:
+    """The parts of the folder that other modules read and write."""
+
+    cache: Path  # answers of S2 and arXiv; deleting it only costs refetching them
+    notes: Path
+    summary: Path
+    atlas_config: Path
+    atlas_page: Path
+    groups: Path  # the research groups behind the mapped works
+
+
+# -- the files ---------------------------------------------------------------
+_PAPERS, _EDGES, _META = "papers.jsonl", "edges.jsonl", "meta.json"
+
+# A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
+# .get(). Not a class, since `pass` is a keyword.
+_Record = TypedDict(
+    "_Record",
+    {
+        "paperId": str,
+        "title": "str | None",
+        "year": "int | None",
+        "authors": "list[str] | list[S2Author] | None",
+        "venue": "str | None",
+        "citationCount": "int | None",
+        "influentialCitationCount": "int | None",
+        "externalIds": "dict[str, str] | None",
+        "url": "str | None",
+        "abstract": "str | None",
+        "tldr": "dict[str, str] | None",
+        "relevance": "int | None",
+        "decision": "Decision | None",
+        "pass": "int | None",
+        "thread": "str | None",
+        "discovered_via": "str | None",
+        "round": "int | None",
+        "traced_back": "bool | None",
+        "traced_fwd": "bool | None",
+        "hub_skipped": "int | None",
+        "triage_rule": str,
+        "aliases": "list[str] | None",
+    },
+)
+
+
+class _Edge(TypedDict):
+    src: str
+    dst: str
+    rel: str
+
+
+class _Traced(TypedDict, total=False):
+    """What tracing one direction of one source gave."""
+
+    found: int
+    new: int
+    no_refs: bool  # S2 has none
+    recovered: bool  # but its bibliography gave some
+    unanswered: bool  # or could not be read, so nobody knows
+
+
+class _Partial(TypedDict):
+    finished: dict[str, _Traced]  # by "SOURCE:DIRECTION"
+    edges: int
+
+
+class _Trace(TypedDict, total=False):
+    round: int
+    direction: str
+    sources: int
+    skipped: int
+    hub_skipped: int
+    discovered: int
+    new: int
+    edges_added: int
+    saturation: float
+    no_refs: int
+    arxiv_recovered: int
+
+
+class _Rule(TypedDict, total=False):
+    date: str
+    max_conn: int | None
+    all: bool
+    unless_title: str | None
+    count: int
+    reviewed: bool
+
+
+class _Thread(TypedDict, total=False):
+    name: str
+    sub: str
+    keywords: list[str]
+
+
+class _Meta(TypedDict, total=False):
+    created: str
+    question: str
+    target: str
+    seed_queries: list[str]
+    must_include: dict[str, str | None]
+    traces: list[_Trace]
+    trace_partial: _Partial  # the round in progress
+    auto_rules: list[_Rule]
+    fields: list[dict[str, str]]
+    facets: dict[str, list[str]]
+    facet_rules: dict[str, str]
+    threads: dict[str, _Thread]
+
+
+# What a node keeps of an S2 record, in the order it is written.
+_S2_KEYS = (
+    "title",
+    "year",
+    "authors",
+    "venue",
+    "citationCount",
+    "referenceCount",
+    "influentialCitationCount",
+    "externalIds",
+    "url",
+    "abstract",
+    "tldr",
+)
+_UNTRIAGED = {"relevance": None, "decision": None, "pass": 0, "thread": None}
+_TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
+    "backward": "traced_back",
+    "forward": "traced_fwd",
+}
+_STRENGTH = {"keep": 3, "maybe": 2, "discard": 1, None: 0}
+
+
+def _author_names(authors: Sequence[S2Author | str] | None) -> list[str]:
+    return [a if isinstance(a, str) else a.get("name") or "" for a in authors or []]
+
+
+def _s2_part(p: S2Paper) -> _Record:
+    """The part of a node that comes from S2."""
+    sent = cast("dict[str, object]", cast("object", p))
+    kept = {k: sent[k] for k in _S2_KEYS if k in sent}
+    kept["authors"] = _author_names(p.get("authors"))
+    return cast("_Record", cast("object", {"paperId": p["paperId"], **kept}))
+
+
+def _as_paper(r: _Record) -> Paper:
+    ids = r.get("externalIds") or {}
+    return Paper(
+        id=r["paperId"],
+        title=r.get("title") or "",
+        year=r.get("year"),
+        authors=tuple(_author_names(r.get("authors"))),
+        venue=r.get("venue") or "",
+        cites=r.get("citationCount") or 0,
+        influential_cites=r.get("influentialCitationCount"),
+        arxiv=str(ids.get("ArXiv") or ""),
+        doi=str(ids.get("DOI") or ""),
+        url=r.get("url") or "",
+        abstract=r.get("abstract") or "",
+        tldr=(r.get("tldr") or {}).get("text") or "",
+        relevance=r.get("relevance"),
+        decision=r.get("decision"),
+        reading_pass=r.get("pass") or 0,
+        thread=r.get("thread") or "",
+        found_via=r.get("discovered_via") or "",
+        round=r.get("round"),
+        traced=frozenset(d for d, key in _TRACED_KEY.items() if r.get(key)),
+        is_hub=bool(r.get("hub_skipped")),
+        aliases=tuple(r.get("aliases") or ()),
+    )
+
+
+def _as_config(meta: _Meta) -> Config:
+    rules = meta.get("facet_rules") or {}
+    return Config(
+        question=meta.get("question") or "",
+        target=meta.get("target") or "",
+        queries=tuple(meta.get("seed_queries") or ()),
+        fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
+        facets={
+            name: Facet(tuple(values), rules.get(name) or "")
+            for name, values in (meta.get("facets") or {}).items()
+        },
+        threads={
+            tid: Thread(
+                t.get("name") or tid, t.get("sub") or "", tuple(t.get("keywords") or ())
+            )
+            for tid, t in (meta.get("threads") or {}).items()
+        },
+    )
+
+
+def _put_config(meta: _Meta, config: Config) -> None:
+    """Record what `config` changes, and leave the rest as it is written: a key that
+    is not there, and one that nobody here knows."""
+    was = _as_config(meta)
+    if "question" not in meta or config.question != was.question:
+        meta["question"] = config.question
+    if config.target != was.target:
+        meta["target"] = config.target
+    if config.queries != was.queries:
+        meta["seed_queries"] = list(config.queries)
+    if [*config.fields.items()] != [*was.fields.items()]:
+        rows = {f["name"]: f for f in meta.get("fields") or []}
+        meta["fields"] = [
+            {**rows.get(name, {}), "name": name, "help": help_text}
+            for name, help_text in config.fields.items()
+        ]
+    if config.facets != was.facets:
+        meta["facets"] = {n: list(f.values) for n, f in config.facets.items()}
+        rules = dict(meta.get("facet_rules") or {})
+        for name, facet in config.facets.items():
+            if facet.rule or name in rules:
+                rules[name] = facet.rule
+        if rules:
+            meta["facet_rules"] = rules
+    if config.threads != was.threads:
+        old = meta.get("threads") or {}
+        meta["threads"] = {
+            tid: old[tid] if t == was.threads.get(tid) else _thread_row(t, old.get(tid))
+            for tid, t in config.threads.items()
+        }
+
+
+def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
+    row: _Thread = {**(old or {}), "name": t.name, "sub": t.sub}
+    if t.keywords or "keywords" in row:
+        row["keywords"] = list(t.keywords)
+    return row
+
+
+# -- which papers are one work -----------------------------------------------
+def normal_title(title: str) -> str:
+    """Lower-case alphanumerics only, so case and punctuation make no difference."""
+    return re.sub(r"[^a-z0-9]+", "", title.lower())
+
+
+def title_similarity(a: str, b: str) -> float:
+    """1.0 when two titles are the same up to case and punctuation, 0.0 when they
+    share nothing."""
+    return difflib.SequenceMatcher(None, normal_title(a), normal_title(b)).ratio()
+
+
+# Titles shorter than this ("Mixture-of-Experts") match by accident.
+_TELLING_TITLE = 24
+
+
+def _identity(p: Paper) -> list[str]:
+    """Keys that mark two S2 records as the same work (S2 sometimes issues several
+    paperIds for one arXiv paper, or for a paper and its renamed revision)."""
+    keys: list[str] = []
+    if p.arxiv:
+        keys.append("arxiv:" + p.arxiv.lower())
+    if p.doi:
+        keys.append("doi:" + p.doi.lower())
+    title = normal_title(p.title)
+    if len(title) >= _TELLING_TITLE:
+        keys.append(f"title:{title}:{p.year}")
+    return keys
+
+
+def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
+    """The most firmly decided, most deeply read, most cited paper first."""
+    return tuple(
+        sorted(
+            papers, key=lambda p: (-_STRENGTH[p.decision], -p.reading_pass, -p.cites)
+        )
+    )
+
+
+@dataclass
+class _Contents:
+    """What papers.jsonl, edges.jsonl and meta.json hold, to be changed in place."""
+
+    papers: dict[str, _Record]
+    citations: dict[Citation, _Edge]
+    meta: _Meta
+
+    def text(self) -> dict[str, str]:
+        """The files that hold this, by name."""
+        # Stable order: most relevant, then most cited first; keeps diffs small.
+        rows = sorted(
+            self.papers.values(),
+            key=lambda r: (
+                -(r.get("relevance") or 0),
+                -(r.get("citationCount") or 0),
+                r["paperId"],
+            ),
+        )
+        return {
+            _PAPERS: _lines(rows),
+            _EDGES: _lines(self.citations.values()),
+            _META: json.dumps(self.meta, indent=2, ensure_ascii=False),
+        }
+
+    def owner(self) -> dict[str, str]:
+        """Every id a paper is known by, its own or an alias, to its node's id."""
+        ids = {pid: pid for pid in self.papers}
+        for pid, r in self.papers.items():
+            for alias in r.get("aliases") or []:
+                _ = ids.setdefault(alias, pid)
+        return ids
+
+    def progress(self) -> _Partial:
+        """The ledger of the round in progress."""
+        return self.meta.get("trace_partial") or {"finished": {}, "edges": 0}
+
+    def cite(self, citing: str, cited: str) -> None:
+        """Record a citation, once and never of a paper by itself."""
+        if citing != cited:
+            edge: _Edge = {"src": citing, "dst": cited, "rel": "cites"}
+            _ = self.citations.setdefault((citing, cited), edge)
+
+    def move_citations(self, owner: Mapping[str, str]) -> None:
+        """Let every citation name the nodes that `owner` gives for its ids."""
+        edges = list(self.citations.values())
+        self.citations = {}
+        for e in edges:
+            pair = owner.get(e["src"], e["src"]), owner.get(e["dst"], e["dst"])
+            if pair[0] != pair[1]:
+                moved: _Edge = {**e, "src": pair[0], "dst": pair[1]}
+                _ = self.citations.setdefault(pair, moved)
+
+    def enter(
+        self, found: Iterable[S2Paper], origin: Mapping[str, object]
+    ) -> tuple[list[str], int]:
+        """Add papers, or refresh the S2 part of those already here. A record of a work
+        held under another id becomes an alias of that node. `origin` is what a new node
+        says of how it got here. Returns the node of each record, and how many are
+        new."""
+        owner = self.owner()
+        holder: dict[str, str] = {}
+        for pid, r in self.papers.items():
+            for key in _identity(_as_paper(r)):
+                _ = holder.setdefault(key, pid)
+        nodes: list[str] = []
+        new = 0
+        for p in found:
+            fresh = _s2_part(p)
+            pid = p["paperId"]
+            keys = _identity(_as_paper(fresh))
+            same = (holder[key] for key in keys if key in holder)
+            node = owner.get(pid) or next(same, None)
+            if node is None:
+                node = pid
+                new += 1
+                row = {**fresh, **_UNTRIAGED, **origin}
+                self.papers[pid] = cast("_Record", cast("object", row))
+            elif node == pid:
+                self.papers[pid].update(fresh)
+            elif pid not in owner:
+                r = self.papers[node]
+                r["aliases"] = [*(r.get("aliases") or []), pid]
+            owner[pid] = node
+            for key in keys:
+                _ = holder.setdefault(key, node)
+            nodes.append(node)
+        return nodes, new
+
+    def fold(self, keep: str, drops: Collection[str]) -> None:
+        """Make `drops` aliases of `keep`, which takes over the strongest triage and
+        every citation."""
+        k = self.papers[keep]
+        aliases = dict.fromkeys(k.get("aliases") or [])
+        for pid in drops:
+            r = self.papers.pop(pid)
+            if _STRENGTH[r.get("decision")] > _STRENGTH[k.get("decision")]:
+                k["decision"] = r.get("decision")
+            relevance = max(k.get("relevance") or 0, r.get("relevance") or 0)
+            k["relevance"] = relevance or None
+            k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
+            k["thread"] = k.get("thread") or r.get("thread")
+            for flag in _TRACED_KEY.values():
+                if r.get(flag):
+                    k[flag] = True
+            aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
+        k["aliases"] = [pid for pid in aliases if pid != keep]
+        self.move_citations(dict.fromkeys(drops, keep))
+
+
+def _lines(rows: Iterable[object]) -> str:
+    return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+
+def _rows(text: str) -> Iterator[object]:
+    # Not splitlines(): that also splits at a U+2028 or U+0085 inside a text.
+    return (cast("object", json.loads(ln)) for ln in text.split("\n") if ln.strip())
+
+
+# -- the survey --------------------------------------------------------------
+class Survey:
+    """One survey folder. Wherever a method takes the id of a paper, the id of a
+    record folded into it will do. A method that is given an unknown id raises
+    SurveyError and changes nothing."""
+
+    def __init__(self, folder: Path, world: World) -> None:
+        """Use `Survey.open` or `Survey.init`."""
+        self.dir: Path = folder
+        self.files: Files = Files(
+            cache=folder / ".cache",
+            notes=folder / "notes",
+            summary=folder / "SUMMARY.md",
+            atlas_config=folder / "atlas.json",
+            atlas_page=folder / "atlas.html",
+            groups=folder / "authors.json",
+        )
+        self._staged: Path = folder / ".commit"
+        self._world: World = world
+        self._contents: _Contents = _Contents({}, {}, {})
+        self._papers: dict[str, Paper] = {}
+        self._owner: dict[str, str] = {}
+
+    @classmethod
+    def open(cls, folder: Path, world: World) -> Survey:
+        """The survey in `folder`, as it is now; only a change through this object
+        brings it up to date. Raises SurveyError when there is none."""
+        survey = cls(folder, world)
+        if not survey._exists():
+            msg = f"{folder} is not initialised"
+            raise SurveyError(msg)
+        try:
+            with survey._lock():
+                _ = survey._load()
+        except OSError:  # a folder we may only look at has no place for a lock
+            _ = survey._load()
+        return survey
+
+    @classmethod
+    def init(
+        cls, folder: Path, world: World, revise: Callable[[Config], Config]
+    ) -> Survey:
+        """Create a survey, or extend the one that is there. `revise` turns the present
+        config (an empty one for a new survey) into the wanted one. If it raises,
+        nothing is created or changed."""
+        survey = cls(folder, world)
+        if not survey._exists():
+            _ = revise(Config())  # let it raise before there is a folder
+        for part in (survey.files.cache, survey.files.notes):
+            part.mkdir(parents=True, exist_ok=True)
+        with survey._change() as c:
+            _ = c.meta.setdefault("created", world.today())
+            _put_config(c.meta, revise(_as_config(c.meta)))
+            _ = c.meta.setdefault("traces", [])
+        return survey
+
+    # -- reading
+    @property
+    def config(self) -> Config:
+        return _as_config(self._contents.meta)
+
+    @property
+    def papers(self) -> Mapping[str, Paper]:
+        """Every paper by its id."""
+        return self._papers
+
+    @property
+    def citations(self) -> Collection[Citation]:
+        return self._contents.citations.keys()
+
+    @property
+    def frontier(self) -> list[Paper]:
+        """Papers nobody has looked at yet: the edge of the known."""
+        return [p for p in self._papers.values() if p.reading_pass == 0]
+
+    def decided(self, decision: Decision) -> list[Paper]:
+        return [p for p in self._papers.values() if p.decision == decision]
+
+    def get(self, paper_id: str) -> Paper | None:
+        """The paper that goes by this id, or None."""
+        return self._papers.get(self._owner.get(paper_id, ""))
+
+    def find(self, token: str) -> Paper:
+        """The one paper whose id is or starts with what the user typed."""
+        exact = self.get(token)
+        if exact:
+            return exact
+        hits = {node for pid, node in self._owner.items() if pid.startswith(token)}
+        if len(hits) == 1:
+            return self._papers[hits.pop()]
+        if hits:
+            msg = f"ambiguous prefix {token!r} ({len(hits)} matches)"
+        else:
+            msg = f"not in graph: {token}"
+        raise SurveyError(msg)
+
+    def connections(self) -> dict[str, Connection]:
+        """How each paper, by id, is tied to the keeps."""
+        keeps: dict[str, set[str]] = {pid: set() for pid in self._papers}
+        weight = dict.fromkeys(self._papers, 0.0)
+        for citing, cited in self.citations:
+            if citing not in self._papers or cited not in self._papers:
+                continue
+            # floored so that a paper with few citations cannot blow up the weight
+            tie = 1.0 / math.log(max(self._papers[cited].cites, 3))
+            for keep, other in ((citing, cited), (cited, citing)):
+                if self._papers[keep].decision == "keep":
+                    keeps[other].add(keep)
+                    weight[other] += tie
+        return {pid: Connection(len(keeps[pid]), weight[pid]) for pid in self._papers}
+
+    # -- triage
+    def triage(
+        self,
+        judgements: Iterable[tuple[str, Triage]],
+        *,
+        may_lower_pass: bool = False,
+    ) -> int:
+        """Record judgements of papers, by id, one after the other. A reading pass that
+        is less deep than the one on record counts only if `may_lower_pass`. Returns how
+        many papers changed."""
+        with self._change() as c:
+            judged: set[str] = set()
+            for pid, t in judgements:
+                r = self._node(c, pid)
+                judged.add(r["paperId"])
+                if t.relevance is not None:
+                    r["relevance"] = t.relevance
+                if t.decision is not None:
+                    r["decision"] = t.decision
+                if t.reading_pass is not None:
+                    least = 0 if may_lower_pass else r.get("pass") or 0
+                    r["pass"] = max(least, t.reading_pass)
+                if t.thread is not None:
+                    r["thread"] = t.thread or None
+            return sum(_as_paper(c.papers[pid]) != self._papers[pid] for pid in judged)
+
+    def discard_rest(
+        self,
+        *,
+        max_keeps: int | None,
+        unless_title: str = "",
+        reviewed: bool = False,
+        dry_run: bool = False,
+    ) -> list[Paper]:
+        """Discard the frontier papers tied to at most `max_keeps` keeps (None: however
+        many), and put the rule on record. Spared are titles that match the regex
+        `unless_title`, and always the papers the user named. `reviewed` says that
+        someone read the titles first. Returns the papers it discards, or with
+        `dry_run` would discard."""
+        spared = re.compile(unless_title or r"(?!)", re.IGNORECASE)
+
+        def covered() -> list[Paper]:
+            ties = self.connections()
+            named = {p.id for p in self.must_include.values() if p}
+            return [
+                p
+                for p in self.frontier
+                if (max_keeps is None or ties[p.id].keeps <= max_keeps)
+                and p.id not in named
+                and not spared.search(p.title)
+            ]
+
+        if dry_run:
+            return covered()
+        everything = max_keeps is None
+        rule = f"discard-rest {'all' if everything else f'max_conn={max_keeps}'}"
+        with self._change() as c:
+            hit = covered()
+            for p in hit:
+                r = c.papers[p.id]
+                r["decision"], r["relevance"], r["pass"] = "discard", 1, 1
+                r["triage_rule"] = rule + (" (title-reviewed)" if reviewed else "")
+            c.meta.setdefault("auto_rules", []).append(
+                {
+                    "date": self._world.today(),
+                    "max_conn": max_keeps,
+                    "all": everything,
+                    "unless_title": unless_title or None,
+                    "count": len(hit),
+                    "reviewed": reviewed,
+                }
+            )
+        return hit
+
+    @property
+    def bulk_discards(self) -> list[BulkDiscard]:
+        """What `discard_rest` did so far."""
+        return [
+            BulkDiscard(
+                date=r.get("date") or "",
+                count=r.get("count") or 0,
+                max_keeps=r.get("max_conn"),
+                unless_title=r.get("unless_title") or "",
+                reviewed=r.get("reviewed") or False,
+            )
+            for r in self._contents.meta.get("auto_rules") or []
+        ]
+
+    # -- seeding
+    def add_search(self, query: str, found: Sequence[S2Paper]) -> int:
+        """Enter the results of a seed query. Returns how many papers are new."""
+        with self._change() as c:
+            queries = c.meta.setdefault("seed_queries", [])
+            if query not in queries:
+                queries.append(query)
+            _, new = c.enter(found, self._origin("seed", f"search:{query}", 0))
+        return new
+
+    def add_named(self, ident: str, found: S2Paper | None) -> int:
+        """Enter a paper the user named by `ident` as a must-include; `found` is
+        None when S2 has no such paper. Returns how many papers are new."""
+        with self._change() as c:
+            origin = self._origin("seed", f"id:{ident}", 0)
+            nodes, new = c.enter([found] if found else [], origin)
+            c.meta.setdefault("must_include", {})[ident] = nodes[0] if nodes else None
+        return new
+
+    def _origin(self, role: str, via: str, number: int) -> dict[str, object]:
+        """What a node says of how it got here."""
+        today = self._world.today()
+        return {"role": role, "discovered_via": via, "round": number, "added": today}
+
+    @property
+    def must_include(self) -> dict[str, Paper | None]:
+        """The papers the user named, by the id given; None for one S2 lacks."""
+        named = self._contents.meta.get("must_include") or {}
+        return {ident: self.get(pid) if pid else None for ident, pid in named.items()}
+
+    # -- tracing
+    #
+    # The round in progress is part of the folder. So a run that stops is resumed by
+    # the next one, with whatever options, and each source and direction is traced and
+    # counted once.
+    @property
+    def open_round(self) -> OpenRound:
+        """The round that traces now belong to, until `close_round`."""
+        progress = self._contents.progress()
+        lines = progress["finished"].values()
+        # Two sources may have become one paper since they were traced.
+        ledger: list[tuple[str, Direction, _Traced]] = []
+        for key, line in progress["finished"].items():
+            source, _, way = key.rpartition(":")
+            node = self._owner.get(source, source)
+            ledger.append((node, cast("Direction", way), line))
+
+        def those(marked: Callable[[_Traced], bool | None]) -> tuple[Paper, ...]:
+            ids = dict.fromkeys(source for source, _, line in ledger if marked(line))
+            return tuple(p for pid in ids if (p := self.get(pid)))
+
+        return OpenRound(
+            number=len(self._contents.meta.get("traces") or []) + 1,
+            traced=frozenset((source, way) for source, way, _ in ledger),
+            sources=len({s for s, _, line in ledger if not line.get("unanswered")}),
+            found=sum(t.get("found", 0) for t in lines),
+            new=sum(t.get("new", 0) for t in lines),
+            new_citations=progress["edges"],
+            without_references=those(lambda t: t.get("no_refs")),
+            lost=those(lambda t: t.get("no_refs") and not t.get("recovered")),
+            unanswered=those(lambda t: t.get("unanswered")),
+        )
+
+    def add_trace(
+        self, source: str, direction: Direction, found: Sequence[S2Paper]
+    ) -> None:
+        """Enter what S2 says that a paper cites (backward) or is cited by (forward)."""
+        via = "ref_of" if direction == "backward" else "cited_by"
+        self._add_trace(source, direction, via, found, {})
+
+    def add_bibliography(self, source: str, found: Sequence[S2Paper] | None) -> None:
+        """What to enter backward for a paper that S2 lists no references for: those its
+        own bibliography gave, or None when that could not be read. The paper counts as
+        traced all the same."""
+        line: _Traced = {
+            "no_refs": True,
+            "recovered": bool(found),
+            "unanswered": found is None,
+        }
+        self._add_trace(source, "backward", "arxiv_ref_of", found or [], line)
+
+    def _add_trace(
+        self,
+        source: str,
+        direction: Direction,
+        via: str,
+        found: Sequence[S2Paper],
+        line: _Traced,
+    ) -> None:
+        with self._change() as c:
+            r = self._node(c, source)
+            node = r["paperId"]
+            r[_TRACED_KEY[direction]] = True
+            number = self.open_round.number
+            origin = self._origin(direction, f"{via}:{node}", number)
+            others, new = c.enter(found, origin)
+            before = len(c.citations)
+            for other in others:
+                if direction == "backward":
+                    c.cite(node, other)
+                else:
+                    c.cite(other, node)
+            progress = c.progress()
+            line = {"found": len(others), "new": new, **line}
+            # By the id asked for: if it was merged into another source of this
+            # round meanwhile, that one has a line of its own.
+            progress["finished"][f"{source}:{direction}"] = line
+            progress["edges"] += len(c.citations) - before
+            c.meta["trace_partial"] = progress
+
+    def skip_hubs(self, sources: Iterable[str]) -> None:
+        """Mark papers too widely cited to trace from, so that they do not count as
+        waiting to be traced."""
+        with self._change() as c:
+            for source in sources:
+                r = self._node(c, source)
+                r["hub_skipped"] = r.get("citationCount") or 0
+
+    def close_round(self, direction: str, *, skipped: int, hubs: int) -> OpenRound:
+        """End the round and return what it came to. It goes on record, unless no
+        source got an answer: that is no evidence that the field is exhausted.
+        `direction` is what was asked for, and the counts are of the sources passed
+        over, as already traced or as hubs."""
+        with self._change() as c:
+            done = self.open_round
+            _ = c.meta.pop("trace_partial", None)
+            if done.sources:
+                c.meta.setdefault("traces", []).append(
+                    {
+                        "round": done.number,
+                        "direction": direction,
+                        "sources": done.sources,
+                        "skipped": skipped,
+                        "hub_skipped": hubs,
+                        "discovered": done.found,
+                        "new": done.new,
+                        "edges_added": done.new_citations,
+                        "saturation": done.saturation,
+                        "no_refs": len(done.without_references),
+                        "arxiv_recovered": len(done.without_references)
+                        - len(done.lost),
+                    }
+                )
+        return done
+
+    @property
+    def rounds(self) -> list[Round]:
+        """The rounds on record, the first one first."""
+        return [
+            Round(
+                number=t.get("round"),
+                direction=t.get("direction") or "",
+                sources=t.get("sources") or 0,
+                found=t.get("discovered") or 0,
+                new=t.get("new") or 0,
+                saturation=t.get("saturation") or 0.0,
+            )
+            for t in self._contents.meta.get("traces") or []
+        ]
+
+    # -- duplicates
+    #
+    # Entering a paper folds the duplicates it can prove. These are for the rest:
+    # nodes older than that check, and records whose titles or ids differ.
+    def duplicates(self) -> list[Duplicates]:
+        """Papers that share an arXiv id, a DOI, or a title and year. The reason is
+        what they share. Two groups may have a paper in common; merging each folds
+        them all into one, since a merged paper still goes by its old id."""
+        holders: dict[str, list[Paper]] = {}
+        for p in self._papers.values():
+            for key in _identity(p):
+                holders.setdefault(key, []).append(p)
+        groups: dict[tuple[Paper, ...], str] = {}
+        for key, same in sorted(holders.items()):
+            if len(same) > 1:
+                _ = groups.setdefault(tuple(same), key)
+        return [Duplicates(key, _best_first(same)) for same, key in groups.items()]
+
+    def similar_titles(self, threshold: float) -> list[Duplicates]:
+        """Pairs whose titles are at least `threshold` similar (0-1) and whose years
+        are equal or adjacent, the most similar first: near-duplicates to check by
+        hand, such as a one-word title change. The reason is the similarity."""
+        titles = {
+            pid: title
+            for pid, p in self._papers.items()
+            if len(title := normal_title(p.title)) >= _TELLING_TITLE
+        }
+        words: dict[str, set[str]] = {
+            pid: set(re.findall(r"[a-z0-9]+", self._papers[pid].title.lower()))
+            for pid in titles
+        }
+        having: dict[str, list[str]] = {}
+        for pid in titles:
+            for word in words[pid]:
+                having.setdefault(word, []).append(pid)
+        pairs: list[tuple[float, str, str]] = []
+        for a, title_a in titles.items():
+            # Only pairs that share one of a title's three rarest words are compared,
+            # so a 4,750-paper survey takes thousands of comparisons, not millions.
+            rare = sorted(words[a], key=lambda w: (len(having[w]), w))[:3]
+            year = self._papers[a].year
+            matcher = difflib.SequenceMatcher(None, "", title_a)
+            for b in {b for word in rare for b in having[word] if b > a}:
+                other = self._papers[b].year
+                if year is not None and other is not None and abs(year - other) > 1:
+                    continue
+                matcher.set_seq1(titles[b])
+                if (
+                    matcher.real_quick_ratio() >= threshold
+                    and matcher.quick_ratio() >= threshold
+                    and matcher.ratio() >= threshold
+                ):
+                    pairs.append((matcher.ratio(), a, b))
+        return [
+            Duplicates(f"{ratio:.3f}", _best_first((self._papers[a], self._papers[b])))
+            for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0])
+        ]
+
+    def merge(self, keep: str, drops: Iterable[str]) -> int:
+        """Fold papers into `keep`, by id: their ids become its aliases, and it
+        takes over the strongest triage and every citation. Returns how many
+        citations changed. Notes of the dropped papers are left alone."""
+        with self._change() as c:
+            into = self._node(c, keep)["paperId"]
+            gone = dict.fromkeys(self._node(c, pid)["paperId"] for pid in drops)
+            _ = gone.pop(into, None)
+            before = set(c.citations)
+            c.fold(into, gone)
+            return len(before ^ set(c.citations))
+
+    # -- loading and saving
+    #
+    # A change may touch three files, and must reach all of them or none. The new files
+    # are written to a draft folder, and renaming that to `_staged` is the moment the
+    # change happens: a staged file counts before the one it is to replace, until the
+    # next change or the end of this one has moved it into place.
+    def _exists(self) -> bool:
+        # The staged file first: if another process is just moving it, it is in place.
+        return any((d / _PAPERS).is_file() for d in (self._staged, self.dir))
+
+    def _path(self, name: str) -> Path:
+        staged = self._staged / name
+        return staged if staged.is_file() else self.dir / name
+
+    @contextmanager
+    def _lock(self) -> Generator[None]:
+        """Wait until no other process is changing the folder, and keep it so."""
+        self.files.cache.mkdir(parents=True, exist_ok=True)
+        with (self.files.cache / "lock").open("a", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
+    def _load(self) -> dict[str, str]:
+        """Take in what the folder holds now. Returns the text of each file."""
+        text = {
+            name: path.read_text(encoding="utf-8")
+            for name in (_PAPERS, _EDGES, _META)
+            if (path := self._path(name)).is_file()
+        }
+        records = cast("Iterator[_Record]", _rows(text.get(_PAPERS, "")))
+        edges = cast("Iterator[_Edge]", _rows(text.get(_EDGES, "")))
+        self._contents = _Contents(
+            papers={r["paperId"]: r for r in records},
+            citations={(e["src"], e["dst"]): e for e in edges},
+            meta=cast("_Meta", json.loads(text.get(_META, "{}"))),
+        )
+        self._show()
+        # A folder may still cite a work under an id since folded into another.
+        self._contents.move_citations(self._owner)
+        return text
+
+    def _show(self) -> None:
+        """Let readers see the contents."""
+        self._papers = {pid: _as_paper(r) for pid, r in self._contents.papers.items()}
+        self._owner = self._contents.owner()
+
+    def _node(self, c: _Contents, pid: str) -> _Record:
+        """The record to change for a paper that goes by this id."""
+        if pid not in self._owner:
+            msg = f"not in graph: {pid}"
+            raise SurveyError(msg)
+        return c.papers[self._owner[pid]]
+
+    @contextmanager
+    def _change(self) -> Generator[_Contents]:
+        """The one way to write: change the contents given, and they are saved at
+        the end of the block, unless it raised. Inside the block `papers` and what
+        builds on it show the folder as it was at the start."""
+        with self._lock():
+            self._move_staged()
+            before = self._load()
+            try:
+                yield self._contents
+                after = self._contents.text()
+                self._save({n: t for n, t in after.items() if t != before.get(n)})
+            except BaseException:
+                _ = self._load()  # what is on disk is the truth, not what was tried
+                raise
+            self._show()
+
+    def _save(self, files: Mapping[str, str]) -> None:
+        if not files:
+            return
+        draft = self.dir / ".commit.draft"
+        shutil.rmtree(draft, ignore_errors=True)  # of a run that died
+        draft.mkdir()
+        for name, text in files.items():
+            _ = (draft / name).write_text(text, encoding="utf-8")
+        _ = draft.rename(self._staged)
+        self._move_staged()
+
+    def _move_staged(self) -> None:
+        if self._staged.is_dir():
+            for new in list(self._staged.iterdir()):
+                _ = new.replace(self.dir / new.name)
+            self._staged.rmdir()

@@ -224,6 +224,11 @@ class Runner:
         result = Result("\n".join(done.outlines), "\n".join(done.errlines))
         return _expect(code, f"{command}", (int(done.ret), result))
 
+    def exit_code(self, *argv: object) -> int:
+        """How `python3 ARGV...` ends in a process of its own."""
+        done = self._pytester.run(sys.executable, *map(str, argv))
+        return int(done.ret)
+
     def _run_here(self, script: str, args: list[str]) -> _Ended:
         main = cast(
             "Callable[[list[str], World], int]", vars(import_module(script))["main"]

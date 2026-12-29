@@ -181,9 +181,10 @@ the contract.
 
 ## Duplicates
 
-One work under two S2 records (one arXiv paper under two paperIds, a renamed
-revision) folds into the first node at upsert. `store.py dupes --merge` folds
-older exact duplicates. `store.py dupes --fuzzy` lists near-identical titles
+A new S2 record of a work already in the store (one arXiv paper under two
+paperIds, a renamed revision) folds into the paper with its arXiv id, else its
+DOI, else its title and year, and its id then stands for that paper.
+`store.py dupes --merge` folds older exact duplicates. `store.py dupes --fuzzy` lists near-identical titles
 the heuristics miss (a one-word change, a record without its arXiv id); check
 each pair and fold the real ones with `store.py merge DIR KEEP DROP`.
 

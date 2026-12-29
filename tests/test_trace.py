@@ -348,6 +348,39 @@ def test_a_change_of_the_survey_during_a_trace_is_kept(
     assert folder.meta()["target"] == "Mamba"
 
 
+def test_triage_during_a_trace_is_kept(folder: Folder, outside: Outside) -> None:
+    folder.enter(KEEP1, KEEP2, decision="keep")
+    outside.references["k1"] = [REFERENCE1]
+    outside.meanwhile("k2", lambda: folder.store("set", "r1", "--decision", "maybe"))
+    _ = folder.run("trace")
+    assert folder.papers()["r1"]["decision"] == "maybe"
+
+
+def test_a_run_that_dies_is_resumed(folder: Folder, outside: Outside) -> None:
+    folder.enter(KEEP1, KEEP2, decision="keep")
+    outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
+    outside.fails("k2", MemoryError)
+    with pytest.raises(MemoryError):
+        _ = folder.run("trace")
+    outside.recovers()
+    done = folder.run("trace")
+    assert "trace done (round 1): 2 source(s) traced" in done.out
+    assert "2 refs/cites seen, 2 new papers, 2 new edges" in done.out
+
+
+def test_a_source_merged_into_another_during_the_trace_counts_for_that_one(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP1, KEEP2, decision="keep")
+    outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
+    outside.meanwhile("k2", lambda: folder.store("merge", "k1", "k2"))
+    done = folder.run("trace")
+    assert set(folder.papers()) == {"k1", "r1", "r2"}
+    assert folder.edges() == [("k1", "r1"), ("k1", "r2")]
+    assert "1 source(s) traced" in done.out
+    assert "2 refs/cites seen, 2 new papers, 2 new edges" in done.out
+
+
 def test_a_run_with_nothing_left_still_closes_the_unfinished_round(
     folder: Folder, outside: Outside
 ) -> None:

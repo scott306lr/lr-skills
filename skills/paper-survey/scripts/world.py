@@ -76,6 +76,10 @@ class World:
     now: Callable[[], float] = time.time
     wait: Callable[[float], None] = _wait
 
+    def today(self) -> str:
+        """The day it is here, as in 2026-01-31."""
+        return time.strftime("%Y-%m-%d", time.localtime(self.now()))
+
 
 def say(*parts: str) -> None:
     """Print a line of the result: the parts, joined by spaces."""

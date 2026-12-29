@@ -529,17 +529,15 @@ def test_a_doi_or_a_long_title_and_its_year_mark_duplicates(folder: Folder) -> N
     assert found == {"d1", "d2", "t1", "t2"}
 
 
-def test_groups_of_duplicates_that_overlap_are_not_folded_whole(
-    folder: Folder,
-) -> None:
+def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> None:
     both = {"ArXiv": "2401.1", "DOI": "10.1/x"}
     folder.enter(record("one", "One", arxiv="2401.1"), decision="keep")
     folder.enter({**record("two", "Two"), "externalIds": both})
     folder.enter({**record("six", "Six"), "externalIds": {"DOI": "10.1/x"}})
-    _ = folder.store("dupes", "--merge")
-    # Wrong: all three are one work. The arXiv id is looked at first, and with `two`
-    # goes the DOI that ties `six` to it.
-    assert set(folder.papers()) == {"one", "six"}
+    # Folding `one` and `two` first takes away the DOI that ties `six` to `two`.
+    done = folder.store("dupes", "--merge")
+    assert set(folder.papers()) == {"one"}
+    assert done.out.count("kept one (One)") == 2
 
 
 def test_papers_can_be_merged_by_hand(doubled: Folder) -> None:
@@ -667,6 +665,8 @@ def test_discards_that_match_a_thread_are_pointed_out(folder: Folder) -> None:
     _ = folder.store("init", "--thread-keywords", "B=hybrid,deltanet")
     out = folder.store("stats").out
     assert "thread B keywords match 1 discarded paper(s)" in out
+    _ = folder.store("init", "--thread-keywords", "B=Hybrid,VISION")
+    assert "thread B keywords match 2 discarded" in folder.store("stats").out
     assert "--discarded --keyword hybrid,deltanet" in out
 
 
@@ -756,19 +756,19 @@ def test_blank_lines_in_the_files_are_passed_over(folder: Folder) -> None:
 
 
 @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
-def test_a_line_separator_in_a_text_makes_the_folder_unreadable(
+def test_a_line_separator_in_a_text_is_no_end_of_a_record(
     folder: Folder, separator: str
 ) -> None:
     folder.enter({**KEEP, "abstract": f"One.{separator}Two."}, decision="keep")
     _ = folder.store("set", "k1", "--pass", 2)
-    # Wrong: it is saved as it is, and then taken for the end of the record.
-    assert "JSONDecodeError" in folder.store("stats", code=1).err
+    assert "papers: 1" in folder.store("stats").out
+    assert folder.papers()["k1"]["pass"] == 2
 
 
-def test_a_paper_without_a_citation_count_breaks_two_views(folder: Folder) -> None:
+def test_a_paper_without_a_citation_count_counts_as_uncited(folder: Folder) -> None:
     folder.enter({**record("k1", "One"), "citationCount": None}, decision="keep")
     folder.enter({**record("k2", "Two"), "citationCount": None}, decision="keep")
     folder.cite(("k1", "k2"))
-    # Wrong: both should list the two papers, as the other views do.
-    assert "TypeError" in folder.store("list", code=1).err
-    assert "TypeError" in folder.run("worksheet", "--graph", code=1).err
+    assert folder.store("list").out.count(" 0c  2025") == 2
+    hubs = folder.run("worksheet", "--graph").out
+    assert hubs.count("w=0.91 ↔ 1 ·") == hubs.count(" 0c ·") == 2

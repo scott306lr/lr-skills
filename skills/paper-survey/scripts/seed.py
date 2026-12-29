@@ -11,8 +11,8 @@ discards one.
 
 Idempotent: re-running the same query refreshes metadata and adds only papers
 not already present. Nothing is refetched (S2 responses are cached in the folder).
-When S2 stops answering, the run saves what it has and prints the command for
-the rest.
+Each paper named and each query is saved as soon as S2 has answered it. When S2
+stops answering, the run prints the command for the rest.
 """
 
 from __future__ import annotations
@@ -23,45 +23,27 @@ import sys
 from pathlib import Path
 from typing import Protocol, cast
 
-import store
-from s2 import S2, S2Error, S2Paper
+from folder import Survey, SurveyError
+from s2 import S2, S2Error
 from world import World, say, warn
 
-Papers = dict[str, dict[str, object]]
 
-
-def _enter(papers: Papers, p: S2Paper, via: str) -> tuple[str, bool]:
-    """Add a paper to the store. Returns the id of the node it became, and whether
-    that is new."""
-    record = cast("dict[str, object]", cast("object", p))
-    node, is_new = store.upsert(
-        papers, record, role="seed", discovered_via=via, round=0
-    )
-    return cast("str", node["paperId"]), is_new
-
-
-def add_must_include(
-    client: S2, papers: Papers, named: dict[str, str | None], ident: str
-) -> int:
-    """Look `ident` up, enter the paper and bind the id to it (None when S2
-    has no such paper). Returns the number of new nodes."""
+def add_must_include(client: S2, survey: Survey, ident: str) -> int:
+    """Look a paper up and enter it. Returns the number of new papers."""
     p = client.lookup(ident)
-    if p is None:
-        named[ident] = None
-        warn(f"must-include {ident}: not in S2")
-        return 0
-    named[ident], new = _enter(papers, p, f"id:{ident}")
-    warn(f"must-include {ident}: {(p.get('title') or '')[:70]}")
-    return int(new)
+    new = survey.add_named(ident, p)
+    found = (p.get("title") or "")[:70] if p else "not in S2"
+    warn(f"must-include {ident}: {found}")
+    return new
 
 
 def run_query(
-    client: S2, papers: Papers, query: str, limit: int, year: str | None
+    client: S2, survey: Survey, query: str, limit: int, year: str | None
 ) -> int:
-    """One relevance search into the store. Returns the number of new nodes."""
+    """One relevance search into the survey. Returns the number of new papers."""
     warn(f"searching: {query!r} (limit {limit}{f', year {year}' if year else ''})")
     hits = client.search(query, limit=limit, year=year)
-    new = sum(_enter(papers, p, f"search:{query}")[1] for p in hits)
+    new = survey.add_search(query, hits)
     warn(f"  {len(hits)} hits, {new} new")
     return new
 
@@ -99,19 +81,13 @@ def main(argv: list[str], world: World) -> int:
     if not args.query and not args.ids:
         ap.error("give at least one --query or --id")
 
-    d = Path(args.dir)
-    if not store.papers_path(d).is_file():
-        warn(f"{d} is not initialised — run: store.py init {d} --question ...")
+    try:
+        survey = Survey.open(Path(args.dir), world)
+    except SurveyError as e:
+        warn(f"{e} — run: store.py init {args.dir} --question ...")
         return 1
 
-    client = S2(world, store.cache_dir(d))
-    loaded = store.load_papers(d)
-    papers = cast("Papers", loaded)
-    meta = store.load_meta(d)
-    meta.setdefault("seed_queries", [])
-    meta.setdefault("must_include", {})
-    queries = cast("list[str]", meta["seed_queries"])
-    named = cast("dict[str, str | None]", meta["must_include"])
+    client = S2(world, survey.files.cache)
     work = [("--id", i) for i in args.ids] + [("--query", q) for q in args.query]
     total_new = 0
     refused: list[str] = []
@@ -119,11 +95,9 @@ def main(argv: list[str], world: World) -> int:
     for n, (flag, arg) in enumerate(work):
         try:
             if flag == "--id":
-                total_new += add_must_include(client, papers, named, arg)
+                total_new += add_must_include(client, survey, arg)
             else:
-                total_new += run_query(client, papers, arg, args.limit, args.year)
-                if arg not in queries:
-                    queries.append(arg)
+                total_new += run_query(client, survey, arg, args.limit, args.year)
         except S2Error as e:
             if e.code is None:  # S2 stopped answering: the rest would wait as long
                 warn(f"stopped: {e}")
@@ -131,9 +105,8 @@ def main(argv: list[str], world: World) -> int:
                 break
             refused.append(f"{flag} {arg!r}: {e}")  # S2 said no to this one only
 
-    store.save_papers(d, papers)
-    store.save_meta(d, meta)
-    say(f"\nseeded: +{total_new} new papers, {len(papers)} total in graph")
+    say(f"\nseeded: +{total_new} new papers, {len(survey.papers)} total in graph")
+    named = survey.must_include
     absent = [i for i in args.ids if i in named and named[i] is None]
     if absent:
         say(

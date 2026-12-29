@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+import pytest
+
 from tests.support import Folder, Outside, record, refusal
 
 if TYPE_CHECKING:
@@ -84,6 +86,33 @@ def test_seeding_again_keeps_the_triage(folder: Folder, outside: Outside) -> Non
     )
 
 
+def test_what_is_done_to_the_survey_while_seeding_is_kept(
+    folder: Folder, outside: Outside
+) -> None:
+    def triage() -> None:
+        _ = folder.store("set", "a1", "--decision", "keep")
+        _ = folder.store("init", "--thread", "C:Gamma")
+
+    outside.hits = {"q1": [SEEDED], "q2": [record("a2", "Second seeded paper")]}
+    outside.meanwhile("q2", triage)
+    _ = folder.run("seed", "--query", "q1", "--query", "q2")
+    assert folder.papers()["a1"]["decision"] == "keep"
+    assert "a2" in folder.papers()
+    assert "C" in folder.meta()["threads"]
+    assert folder.meta()["seed_queries"] == ["q1", "q2"]
+
+
+def test_a_run_that_dies_keeps_the_queries_it_finished(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q1"] = [SEEDED]
+    outside.fails("q2", MemoryError)
+    with pytest.raises(MemoryError):
+        _ = folder.run("seed", "--id", "a9", "--query", "q1", "--query", "q2")
+    assert set(folder.papers()) == {"a1"}
+    assert folder.meta()["must_include"] == {"a9": None}
+
+
 def test_two_records_of_one_arxiv_paper_are_one_paper(
     folder: Folder, outside: Outside
 ) -> None:
@@ -96,6 +125,26 @@ def test_two_records_of_one_arxiv_paper_are_one_paper(
     papers = folder.papers()
     assert list(papers) == ["p1"]
     assert papers["p1"]["aliases"] == ["p2"]
+
+
+def test_an_arxiv_id_marks_a_paper_before_a_doi_and_that_before_a_title(
+    folder: Folder, outside: Outside
+) -> None:
+    title = "One long title that two records share"
+    doi = {"DOI": "10.1/x"}
+    folder.enter(
+        record("by-title", title),
+        {**record("by-doi", "Another"), "externalIds": doi},
+        record("by-arxiv", "A third", arxiv="2401.1"),
+    )
+    outside.hits["q1"] = [
+        {**record("s1", title), "externalIds": {**doi, "ArXiv": "2401.1"}},
+        {**record("s2", title), "externalIds": doi},
+        record("s3", title),
+    ]
+    _ = folder.run("seed", "--query", "q1")
+    held = {pid: paper.get("aliases") for pid, paper in folder.papers().items()}
+    assert held == {"by-title": ["s3"], "by-doi": ["s2"], "by-arxiv": ["s1"]}
 
 
 def test_a_long_title_and_year_mark_one_paper_but_a_short_title_does_not(

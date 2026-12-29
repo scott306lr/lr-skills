@@ -1,13 +1,20 @@
-"""The folders people already have: they open, and keep all that is in them."""
+"""What holds for a survey folder whichever script works on it: the folders people
+already have open and keep all that is in them, a change is made whole or not at all,
+and none undoes another."""
 
 from __future__ import annotations
 
 import json
+import shutil
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from folder import Survey, Triage
+from world import World
 
-from tests.support import Folder, record
+from tests.support import SCRIPTS, Folder, record
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -134,3 +141,163 @@ def test_a_round_that_an_older_run_left_open_is_finished(
     last = old.meta()["traces"][-1]
     assert (last["discovered"], last["new"], last["edges_added"]) == (3, 2, 3)
     assert not any("bbbb2222/references" in address for address in outside.asked)
+
+
+def test_a_paper_goes_by_the_ids_folded_into_it(old: Folder) -> None:
+    _ = old.store("set-many", stdin="eeee5 4 maybe\n")
+    paper = old.papers()["aaaa1111"]
+    assert (paper["relevance"], paper["decision"]) == (4, "maybe")
+    _ = old.store("set", "eeee5555", "--pass", 3)
+    assert old.papers()["aaaa1111"]["pass"] == 3
+
+
+def test_a_citation_under_a_folded_id_is_one_of_the_paper(old: Folder) -> None:
+    old.cite(("cccc3333", "eeee5555"), ("aaaa1111", "eeee5555"))
+    assert "edges: 4 " in old.store("stats").out
+    _ = old.store("set", "cccc3333", "--pass", 2)
+    assert ("cccc3333", "aaaa1111") in old.edges()
+    assert len(old.edges()) == 4
+
+
+# -- which folders are surveys -------------------------------------------------------
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("store", "stats"),
+        ("worksheet",),
+        ("notes",),
+        ("notes", "find"),
+        ("atlas",),
+        ("trace",),
+        ("authors",),
+        ("repos", "--from-notes"),
+    ],
+)
+def test_a_folder_that_is_no_survey_is_refused(
+    tmp_path: Path, runner: Runner, command: tuple[str, ...]
+) -> None:
+    text = ["some text"] if "find" in command else []
+    done = runner.run(*command, tmp_path, *text, code=1)
+    assert f"{tmp_path} is not initialised" in done.err
+    assert not (tmp_path / ".cache").exists()
+
+
+def test_a_survey_that_is_refused_leaves_no_folder(
+    tmp_path: Path, runner: Runner
+) -> None:
+    new = Folder(tmp_path / "new", runner)
+    done = new.store("init", "--facet-rule", "kind=why", code=1)
+    assert "nothing written" in done.err
+    assert not new.dir.exists()
+
+
+def test_a_folder_nobody_may_write_to_can_be_read(old: Folder) -> None:
+    old.dir.chmod(0o555)
+    try:
+        assert "papers: 4" in old.store("stats").out
+    finally:
+        old.dir.chmod(0o755)
+
+
+# -- a change is made whole or not at all --------------------------------------------
+# Runs a script, and breaks it off: at the step on the files of a folder with the given
+# number, or when a file grows past a number of bytes.
+BREAK_OFF = """\
+import os, resource, runpy, sys
+how, limit, folder, *sys.argv = sys.argv[1:]
+steps = []
+
+def count(event, args):
+    if event == "open":
+        changes = args[2] & (os.O_WRONLY | os.O_RDWR)
+    else:
+        changes = event in ("os.rename", "os.mkdir", "os.rmdir", "os.remove")
+    if changes and str(args[0]).startswith(folder):
+        steps.append(event)
+        if len(steps) > int(limit):
+            os._exit(9)
+
+if how == "steps":
+    sys.addaudithook(count)
+else:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (int(limit), int(limit)))
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+STORE = SCRIPTS / "store.py"
+
+
+def test_a_change_that_dies_at_any_step_is_made_whole_or_not_at_all(
+    old: Folder, tmp_path: Path, runner: Runner
+) -> None:
+    def copied(name: str) -> Folder:
+        return Folder(shutil.copytree(old.dir, tmp_path / name), runner)
+
+    def state(folder: Folder) -> tuple[str, dict[str, str]]:
+        """What a reader sees now, and the files after one more change."""
+        seen = folder.store("stats", "--provenance").out.replace(folder.dir.name, "")
+        _ = folder.store("set", "aaaa1111", "--thread", "B")
+        assert not list(folder.dir.glob(".commit*"))
+        return seen, folder.files()
+
+    rule = ("--max-conn", 9)
+    made = copied("made")
+    _ = made.store("discard-rest", *rule)
+    before, after = state(copied("before")), state(made)
+    found: list[tuple[str, dict[str, str]]] = []
+    ended = 9  # as BREAK_OFF does
+    while ended == 9:
+        broken = copied(f"broken{len(found)}")
+        steps = ("-c", BREAK_OFF, "steps", len(found), broken.dir)
+        command = (STORE, "discard-rest", broken.dir, *rule)
+        ended = runner.exit_code(*steps, *command)
+        found.append(state(broken))
+    made_at = found.index(after)
+    assert 0 < made_at < len(found) - 1
+    assert found == [before] * made_at + [after] * (len(found) - made_at)
+
+
+def test_a_change_that_finds_no_room_changes_nothing(
+    old: Folder, runner: Runner
+) -> None:
+    old.enter(*(record(f"p{n}", f"Paper {n}") for n in range(100)))
+    before = old.files()
+    room = ("-c", BREAK_OFF, "bytes", 20_000, old.dir)
+    command = (STORE, "discard-rest", old.dir, "--max-conn", 9)
+    assert "File too large" in runner.run_apart(*room, *command, code=1).err
+    assert old.files() == before
+    _ = old.store("discard-rest", "--max-conn", 9)
+    assert old.papers()["dddd4444"]["decision"] == "discard"
+
+
+def test_a_change_that_cannot_be_saved_is_not_shown_either(old: Folder) -> None:
+    survey = Survey.open(old.dir, World())
+    old.dir.chmod(0o555)
+    try:
+        with pytest.raises(PermissionError):
+            _ = survey.add_search("another query", [])
+    finally:
+        old.dir.chmod(0o755)
+    assert survey.config.queries == ("q",)
+
+
+# -- none undoes another -------------------------------------------------------------
+PER_WORKER = 20
+
+
+def judge(job: tuple[Path, int]) -> None:
+    """Judge some papers of its own, one change at a time."""
+    path, worker = job
+    for n in range(PER_WORKER):
+        survey = Survey.open(path, World())
+        _ = survey.triage([(f"p{worker}-{n}", Triage(decision="keep"))])
+
+
+def test_changes_from_several_processes_at_once_are_all_kept(folder: Folder) -> None:
+    workers = range(4)
+    folder.enter(
+        *(record(f"p{w}-{n}", f"P {w} {n}") for w in workers for n in range(PER_WORKER))
+    )
+    with ProcessPoolExecutor(len(workers), get_context("spawn")) as pool:
+        _ = list(pool.map(judge, [(folder.dir, w) for w in workers]))
+    assert {paper["decision"] for paper in folder.papers().values()} == {"keep"}

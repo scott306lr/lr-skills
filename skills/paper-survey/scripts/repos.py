@@ -18,14 +18,13 @@ import argparse
 import json
 import re
 import sys
-import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 from urllib.error import HTTPError
 
-import store
+from folder import Survey, SurveyError
 from world import NO_ANSWER, World, say, warn
 
 if TYPE_CHECKING:
@@ -191,7 +190,12 @@ def main(argv: list[str], world: World) -> int:
     if args.file:
         texts += Path(args.file).read_text(encoding="utf-8").splitlines()
     if args.from_notes:
-        for path in sorted(store.notes_dir(Path(args.from_notes)).glob("*.md")):
+        try:
+            survey = Survey.open(Path(args.from_notes), world)
+        except SurveyError as e:
+            warn(str(e))
+            return 1
+        for path in sorted(survey.files.notes.glob("*.md")):
             links = _URL.finditer(path.read_text(encoding="utf-8"))
             texts += [link.group() for link in links]
     found: dict[tuple[str, str], str] = {}  # one row per name, however it is spelled
@@ -216,7 +220,7 @@ def main(argv: list[str], world: World) -> int:
     def hugging_face(name: str) -> bytes:
         return world.fetch(f"huggingface.co/api/models/{name}", None, {})
 
-    today = date.fromisoformat(time.strftime("%Y-%m-%d", time.localtime(world.now())))
+    today = date.fromisoformat(world.today())
     say(f"Checked live on {today} (stale = no push in {args.stale_days} days).\n")
     say("| Repo / model | Stars / likes | Last push / update | Archived | Note |")
     say("|---|---|---|---|---|")

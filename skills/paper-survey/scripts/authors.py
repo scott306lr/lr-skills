@@ -36,14 +36,13 @@ import itertools
 import json
 import re
 import sys
-import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
-import atlas
-import store
+from folder import Decision, Survey, SurveyError
+from notes import mapped_notes
 from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_papers
 from world import World, save_text, say, warn
 
@@ -59,15 +58,11 @@ MERGE_RATIO, MERGE_MIN_PAPERS = 12, 300
 _TIE = 1e-12
 
 
-def authors_path(d: Path) -> Path:
-    return d / "authors.json"
-
-
 # -- what authors.json holds ---------------------------------------------------
 class OtherPaper(TypedDict):
     title: str
     year: int | None
-    decision: str | None
+    decision: Decision | None
     cites: int
 
 
@@ -325,50 +320,35 @@ def _person_id(a: S2Author) -> str:
     return a.get("authorId") or "name:" + "".join(_letters(a.get("name") or ""))
 
 
-class _Note(TypedDict):
-    key: str
-    fm: dict[str, str]
-
-
-class _Node(TypedDict):
-    title: str | None
-    year: int | None
-    decision: str | None
-    citationCount: int | None
-
-
-def _bylines(
-    node_of: Mapping[str, str], records: Iterable[S2Paper]
-) -> dict[str, list[S2Author]]:
-    """The authors, with their S2 ids, of the survey's papers among `records`.
-    `node_of` gives the node of every id a paper is known by."""
+def _bylines(survey: Survey, records: Iterable[S2Paper]) -> dict[str, list[S2Author]]:
+    """The authors, with their S2 ids, of the survey's papers among `records`."""
     out: dict[str, list[S2Author]] = {}
     for record in records:
-        node, authors = node_of.get(record["paperId"]), record.get("authors")
-        if node and authors:
-            _ = out.setdefault(node, authors)
+        paper, authors = survey.get(record["paperId"]), record.get("authors")
+        if paper and authors:
+            _ = out.setdefault(paper.id, authors)
     return out
 
 
-def find_groups(d: Path, client: S2 | None, scope: str, today: str) -> Groups | None:
+def find_groups(
+    survey: Survey, client: S2 | None, scope: str, today: str
+) -> Groups | None:
     """The groups behind the mapped works, or None when no work is mapped. Without
     a client, only what the cache holds is used. `scope`: "store" or "mapped", the
     papers that are evidence."""
-    meta, papers = store.load_meta(d), store.load_papers(d)
-    alias = atlas.alias_map(papers)
     key_of: dict[str, str] = {}
     thread_of: dict[str, str] = {}
-    for n, pid in atlas.mapped_notes(d, meta.get("threads") or {}, papers):
-        if pid:
-            note = cast("_Note", cast("object", n))
-            key_of[pid] = note["key"]
-            thread_of[note["key"]] = note["fm"]["thread"]
+    for note in mapped_notes(survey):
+        paper = survey.get(note.paper_id)
+        if paper:
+            key_of[paper.id] = note.key
+            thread_of[note.key] = note.thread
     if not key_of:
         return None
-    bylines = _bylines(alias, cached_papers(store.cache_dir(d)))
+    bylines = _bylines(survey, cached_papers(survey.files.cache))
     missing = [pid for pid in key_of if pid not in bylines]
     if client and missing:
-        bylines |= _bylines(alias, client.batch(missing, fields="paperId,authors"))
+        bylines |= _bylines(survey, client.batch(missing, fields="paperId,authors"))
 
     names: dict[str, str] = {}
     evidence: dict[str, list[str]] = {}
@@ -387,12 +367,12 @@ def find_groups(d: Path, client: S2 | None, scope: str, today: str) -> Groups | 
         thread_of,
         {
             pid: {
-                "title": r.get("title") or "",
-                "year": r.get("year"),
-                "decision": r.get("decision"),
-                "cites": r.get("citationCount") or 0,
+                "title": p.title,
+                "year": p.year,
+                "decision": p.decision,
+                "cites": p.cites,
             }
-            for pid, r in cast("dict[str, _Node]", papers).items()
+            for pid, p in survey.papers.items()
             if pid in evidence and pid not in key_of
         },
     )
@@ -455,26 +435,26 @@ def main(argv: list[str], world: World) -> int:
         ),
     )
     args = cast("_Args", cast("object", ap.parse_args(argv)))
-    d = Path(args.dir)
-    if not store.papers_path(d).is_file():
-        warn(f"{d} is not initialised")
-        return 1
-    client = None if args.offline else S2(world, store.cache_dir(d))
-    today = time.strftime("%Y-%m-%d", time.localtime(world.now()))
     try:
-        data = find_groups(d, client, args.evidence, today)
+        survey = Survey.open(Path(args.dir), world)
+    except SurveyError as e:
+        warn(str(e))
+        return 1
+    client = None if args.offline else S2(world, survey.files.cache)
+    try:
+        data = find_groups(survey, client, args.evidence, world.today())
     except S2Error as e:
         warn(f"stopped: {e}")
         return 1
     if not data:
         warn("no mapped works: notes need a `thread:` from meta.json threads")
         return 1
-    save_text(authors_path(d), json.dumps(data, indent=1, ensure_ascii=False))
+    save_text(survey.files.groups, json.dumps(data, indent=1, ensure_ascii=False))
     people = data["people"].values()
     flagged = sum(bool(p["merge"]) for p in people)
     anonymous = sum(not authors for authors in data["team"].values())
     say(
-        f"wrote {authors_path(d)}: {len(data['team'])} works,",
+        f"wrote {survey.files.groups}: {len(data['team'])} works,",
         f"{len(people)} authors, {len(data['groups'])} groups from",
         f"{data['evidence']['papers']} evidence papers,",
         f"{len(data['ungrouped'])} works with no repeat author,",
