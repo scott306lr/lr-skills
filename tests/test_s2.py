@@ -152,7 +152,13 @@ def test_the_key_file_may_be_one_a_shell_could_source(
 
 @pytest.mark.parametrize(
     ("key", "problem"),
-    [("", "no S2 API key"), (KEY + "%", "'%'"), ("short", "length 5")],
+    [
+        ("", "no S2 API key"),
+        (KEY + "%", "'%'"),
+        (KEY + "é", "'é'"),
+        (KEY + "\nexport", "'\\n'"),
+        ("short", "length 5"),
+    ],
 )
 def test_check_says_what_is_wrong_with_a_key_without_asking_s2(
     outside: Outside, runner: Runner, key: str, problem: str
@@ -160,7 +166,22 @@ def test_check_says_what_is_wrong_with_a_key_without_asking_s2(
     outside.env["S2_API_KEY"] = key
     done = runner.run("s2", "check", code=1)
     assert problem in done.err
+    assert KEY not in done.err
     assert outside.asked == []
+
+
+def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
+    outside: Outside, tmp_path: Path
+) -> None:
+    outside.hits["x"] = [record("p1", "A paper")]
+    kept = S2(outside.world(), tmp_path).search("x", limit=1)
+    outside.env["S2_API_KEY"] = KEY + "\nexport"
+    client = S2(outside.world(), tmp_path)
+    assert client.search("x", limit=1) == kept
+    with pytest.raises(S2Error, match=r"key from \$S2_API_KEY .*Fix the key") as stop:
+        _ = client.search("y", limit=1)
+    assert KEY not in str(stop.value)
+    assert (len(outside.asked), outside.waits) == (1, [])
 
 
 def test_check_fails_when_s2_refuses_the_key(outside: Outside, runner: Runner) -> None:
@@ -170,12 +191,20 @@ def test_check_fails_when_s2_refuses_the_key(outside: Outside, runner: Runner) -
     assert "FAIL: S2 rejected the API key" in done.err
 
 
+def test_a_probe_s2_refuses_says_why(outside: Outside, runner: Runner) -> None:
+    done = runner.run("s2", "paper", "no such/id é", code=1)
+    assert "HTTP 404" in done.err
+    assert "/paper/no%20such/id%20%C3%A9?" in outside.asked[0]
+
+
 def test_probes_print_what_s2_says(outside: Outside, runner: Runner) -> None:
     outside.hits["routing"] = [record("p1", "A paper on routing")]
     outside.papers["p1"] = record("p1", "A paper on routing")
     assert (
         "2025      10  A paper on routing" in runner.run("s2", "search", "routing").out
     )
+    outside.hits["new"] = [{**record("p2", "Just out"), "citationCount": None}]
+    assert "2025       0  Just out" in runner.run("s2", "search", "new").out
     _ = runner.run("s2", "search", "routing", "--limit", 3, "--year", "2019-")
     assert "&limit=3&" in outside.asked[-1]
     assert outside.asked[-1].endswith("&year=2019-")

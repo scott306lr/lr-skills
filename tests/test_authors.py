@@ -151,6 +151,17 @@ def test_s2_is_asked_for_the_authors_the_cache_does_not_have(
     assert groups(field)["built"] == "2027-01-15"
 
 
+def test_a_refusal_of_s2_leaves_the_groups_as_they_were(
+    field: Folder, outside: Outside
+) -> None:
+    _ = field.run("authors", "--offline")
+    before = field.files()
+    outside.env["S2_API_KEY"] = "short"
+    done = field.run("authors", code=1)
+    assert "stopped: key from $S2_API_KEY" in done.err
+    assert field.files() == before
+
+
 def test_only_the_mapped_papers_can_be_the_evidence(field: Folder) -> None:
     field.cache("all.json", [paper(p, w) for p, w in (MAPPED | OTHERS).items()])
     _ = field.run("authors", "--offline", "--evidence", "mapped")

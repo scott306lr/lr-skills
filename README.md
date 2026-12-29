@@ -91,7 +91,7 @@ Each survey is one folder of plain files:
 | It says | Do this |
 |---|---|
 | no S2 API key | do step 2, or check that Claude Code sees `S2_API_KEY` |
-| the key contains non-alphanumeric characters, or has the wrong length | paste it again: something else came along with it |
+| the key contains characters that no key has, or has the wrong length | paste it again: something else came along with it |
 | S2 rejected the API key (403) | the key was mistyped or is no longer valid: paste it again or request a new one |
 | rate-limited | wait; it slows down and tries again by itself |
 

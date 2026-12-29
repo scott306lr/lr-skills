@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 import atlas
 import store
-from s2 import S2, S2Author, S2Paper, S2Profile, cached_papers
+from s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_papers
 from world import World, say, warn
 
 if TYPE_CHECKING:
@@ -461,7 +461,11 @@ def main(argv: list[str], world: World) -> int:
         return 1
     client = None if args.offline else S2(world, store.cache_dir(d))
     today = time.strftime("%Y-%m-%d", time.localtime(world.now()))
-    data = find_groups(d, client, args.evidence, today)
+    try:
+        data = find_groups(d, client, args.evidence, today)
+    except S2Error as e:
+        warn(f"stopped: {e}")
+        return 1
     if not data:
         warn("no mapped works: notes need a `thread:` from meta.json threads")
         return 1

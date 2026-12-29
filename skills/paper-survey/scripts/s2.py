@@ -3,12 +3,15 @@
 Key resolution order:
   1. $S2_API_KEY
   2. ~/.config/s2/api_key   (a bare key or a dotenv-style `S2_API_KEY=...` line;
-                             whitespace-stripped; `check` rejects other debris)
+                             whitespace-stripped)
   3. keyless (public endpoint; rate-limited past use for a survey, so `check`
      fails without a key)
 
 Responses are cached under <cache_dir>/<sha1>.json keyed by method+url+body,
 so re-runs never refetch. Delete the cache dir to force a refresh.
+
+A key that cannot be right is never sent: the first answer that is not in the
+cache fails with what is wrong with it. No message ever holds the key.
 
 Rate: S2 gives a key 1 request per second across all endpoints and requires
 exponential backoff on 429 (semanticscholar.org/product/api, read 2026-11).
@@ -107,8 +110,9 @@ class _LinkPage(TypedDict, total=False):
 
 
 class S2Error(RuntimeError):
-    """A request S2 did not answer. `code` is the HTTP status, None when the
-    retry budget ran out (rate limit, network)."""
+    """A request without an answer. `code` is the HTTP status when S2 refused it,
+    and None when the next request would fare no better: the retry budget ran out
+    (rate limit, network) or the key cannot be right."""
 
     def __init__(self, msg: str, code: int | None = None) -> None:
         super().__init__(msg)
@@ -117,6 +121,7 @@ class S2Error(RuntimeError):
 
 # -- the key ---------------------------------------------------------------
 _KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,64}")
+_NOT_IN_A_KEY = re.compile(r"[^A-Za-z0-9_-]")
 _ASSIGNMENT = re.compile(
     r"""^\s*(?:export\s+)?S2_API_KEY\s*=\s*(['"]?)(.*?)\1\s*$""", re.MULTILINE
 )
@@ -144,11 +149,11 @@ def key_problem(key: str, source: str) -> str | None:
     (zsh's '%' no-newline marker, quotes, a trailing 'export ...')."""
     if not key or _KEY_SHAPE.fullmatch(key):
         return None
-    bad = sorted({c for c in key if not (c.isalnum() or c in "-_")})
+    bad = sorted({m.group() for m in _NOT_IN_A_KEY.finditer(key)})
     if bad:
         return (
-            f"key from {source} contains non-alphanumeric character(s) "
-            f"{', '.join(repr(c) for c in bad)}; S2 keys use only letters, "
+            f"key from {source} contains the character(s) "
+            f"{', '.join(repr(c) for c in bad)}; S2 keys use only letters a-z, "
             "digits, '-' and '_'"
         )
     return f"key from {source} has length {len(key)}; S2 keys are 20-64 characters"
@@ -244,8 +249,10 @@ class S2:
     def _refusal(self, e: HTTPError, address: str) -> S2Error:
         """The error for an answer that no retry will change."""
         if e.code == FORBIDDEN and self._key:
-            hint = key_problem(self._key, self._key_source) or "re-issue or re-paste it"
-            msg = f"S2 rejected the API key from {self._key_source} (403): {hint}"
+            msg = (
+                f"S2 rejected the API key from {self._key_source} (403): "
+                "re-issue or re-paste it"
+            )
         else:
             detail = e.read().decode(errors="replace")[:200]
             msg = f"HTTP {e.code} for https://{address}: {detail}"
@@ -265,6 +272,10 @@ class S2:
             if cached.is_file():
                 return cast("object", json.loads(cached.read_text(encoding="utf-8")))
 
+        problem = key_problem(self._key, self._key_source)
+        if problem:
+            msg = f"{problem}. Fix the key, then re-run."
+            raise S2Error(msg)
         data = json.dumps(body).encode() if body else None
         headers = {"Accept": "application/json"}
         if data:
@@ -320,14 +331,15 @@ class S2:
         return out
 
     def paper(self, pid: str) -> S2Paper:
-        answer = self._request(f"/paper/{pid}", {"fields": PAPER_FIELDS})
+        path = f"/paper/{urllib.parse.quote(pid, safe=':/')}"
+        answer = self._request(path, {"fields": PAPER_FIELDS})
         return cast("S2Paper", answer)
 
     def lookup(self, ident: str) -> S2Paper | None:
         """The record for an arXiv id, DOI or S2 id (see paper_ref), or None
         when S2 has no such paper."""
         try:
-            return self.paper(urllib.parse.quote(paper_ref(ident), safe=":/"))
+            return self.paper(paper_ref(ident))
         except S2Error as e:
             if e.code == NOT_FOUND:
                 return None
@@ -419,12 +431,7 @@ def cached_papers(cache_dir: Path) -> Iterator[S2Paper]:
 # -- CLI -------------------------------------------------------------------
 def check(world: World) -> int:
     """Say whether S2 accepts the key, and if not, why."""
-    key, source = load_api_key(world)
-    problem = key_problem(key, source)
-    if problem:
-        # A malformed key always 403s; say what is wrong with it up front.
-        warn(f"FAIL: {problem}. Fix the key, then re-run check.")
-        return 1
+    key, _ = load_api_key(world)
     if not key:
         # A survey makes thousands of requests; the keyless pool answers
         # most of them 429.
@@ -471,11 +478,16 @@ def main(argv: list[str], world: World) -> int:
     if args.cmd == "check":
         return check(world)
     client = S2(world)  # no cache for probes
-    if args.cmd == "search":
-        for p in client.search(args.query, limit=args.limit, year=args.year):
-            say(f"{p.get('year')}  {p.get('citationCount'):>6}  {p.get('title')}")
-    else:
-        say(json.dumps(client.paper(args.id), indent=2))
+    try:
+        if args.cmd == "search":
+            for p in client.search(args.query, limit=args.limit, year=args.year):
+                cites = p.get("citationCount") or 0
+                say(f"{p.get('year')}  {cites:>6}  {p.get('title')}")
+        else:
+            say(json.dumps(client.paper(args.id), indent=2))
+    except S2Error as e:
+        warn(f"FAIL: {e}")
+        return 1
     return 0
 
 
