@@ -42,13 +42,15 @@ def record(
     arxiv: str = "",
     cites: int = 10,
     doi: str = "",
+    date: str | None = None,
 ) -> Record:
-    """A paper as Semantic Scholar sends it."""
+    """A paper as Semantic Scholar sends it. A `date` goes before the year."""
     ids = {"ArXiv": arxiv, "DOI": doi}
     return {
         "paperId": pid,
         "title": title,
-        "year": year,
+        "year": int(date[:4]) if date else year,
+        "publicationDate": date,
         "citationCount": cites,
         "authors": [
             {"authorId": "1", "name": "Ada Lovelace"},

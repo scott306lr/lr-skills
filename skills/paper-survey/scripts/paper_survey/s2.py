@@ -59,7 +59,7 @@ ADDRESS = "api.semanticscholar.org/graph/v1"
 # Fields we pull for every paper node. Kept in one place so the survey folder
 # and every fetch stay in sync.
 PAPER_FIELDS = (
-    "paperId,title,year,abstract,venue,publicationVenue,citationCount,"
+    "paperId,title,year,publicationDate,abstract,venue,publicationVenue,citationCount,"
     "referenceCount,influentialCitationCount,authors,externalIds,url,tldr"
 )
 # The /references and /citations endpoints reject `tldr` (400). Use a
@@ -105,6 +105,10 @@ class S2Paper(TypedDict):
     paperId: str
     title: str | None
     year: int | None
+    # As 2024-05-03. For an arXiv paper this is the day it was sent in, also once S2
+    # knows the printed version. It was of the same `year` for all 428 of 500 papers
+    # that had one, and all 258 from arXiv had (seen 2026-12).
+    publicationDate: str | None
     abstract: str | None
     venue: str | None
     citationCount: int | None
@@ -253,9 +257,11 @@ class _Request:
 
     @property
     def file_name(self) -> str:
-        """Where its answer is kept in the cache."""
+        """Where its answer is kept in the cache. The name does not say that the dates
+        were asked for, so that the answers from before they were still count."""
         sent = json.dumps(self.body, sort_keys=True) if self.body else ""
-        request = f"{'POST' if self.body else 'GET'} https://{self.address} {sent}"
+        address = self.address.replace("publicationDate%2C", "")
+        request = f"{'POST' if self.body else 'GET'} https://{address} {sent}"
         name = hashlib.sha1(request.encode(), usedforsecurity=False).hexdigest()
         return f"{name}.json"
 

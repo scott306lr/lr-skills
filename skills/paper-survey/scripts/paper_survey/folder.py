@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
+from paper_survey.dates import in_order, in_years, years_in
 from paper_survey.stopping import enough, enough_again
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
@@ -88,7 +89,7 @@ class Paper:
 
     id: str
     title: str
-    year: int | None
+    dates: tuple[str, ...]  # of the records of this work, the first one first
     authors: tuple[str, ...]
     venue: str
     cites: int  # how many papers cite it
@@ -113,6 +114,16 @@ class Paper:
     left_out: int  # entries of that list that led to no paper
     is_hub: bool  # a trace passed over it because too many papers cite it
     aliases: tuple[str, ...]  # other S2 ids of the same work, folded into this node
+
+    @property
+    def date(self) -> str:
+        """When the work first came out, as dates.py has it, and "" when nobody knows.
+        What could be read as a preprint before is not new when it is in print."""
+        return self.dates[0] if self.dates else ""
+
+    @property
+    def year(self) -> int | None:
+        return int(self.date[:4]) if self.date else None
 
     @property
     def is_set_aside_unread(self) -> bool:
@@ -177,6 +188,11 @@ class Years:
     def __contains__(self, year: int | None) -> bool:
         """Whether a paper of this year may belong. One without a year may."""
         return year is None or (self.first or year) <= year <= (self.last or year)
+
+    def take(self, dates: Iterable[str]) -> bool:
+        """Whether a work with these dates may belong. One of them is enough, as a
+        preprint and what came of it are often a year apart."""
+        return any(year in self for year in years_in(dates) or (None,))
 
 
 @dataclass(frozen=True)
@@ -440,8 +456,6 @@ _Node = TypedDict(
     {
         "paperId": str,
         "title": "str | None",
-        "year": "int | None",
-        "other_years": "list[int] | None",  # those of the records folded into it
         "authors": "list[str] | list[S2Author] | None",
         "venue": "str | None",
         "citationCount": "int | None",
@@ -472,7 +486,15 @@ _Node = TypedDict(
 )
 
 
-class _Record(_Node, _Judgement):
+class _Dates(TypedDict, total=False):
+    year: int | None
+    publicationDate: str | None
+    dates: list[str]  # all that are known, when that is not just this one
+    # In place of these in older folders, until `_dated` has read them.
+    other_years: list[int] | None
+
+
+class _Record(_Node, _Judgement, _Dates):
     """A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
     .get()."""
 
@@ -603,6 +625,7 @@ class _Meta(TypedDict, total=False):
 _S2_KEYS = (
     "title",
     "year",
+    "publicationDate",
     "authors",
     "venue",
     "citationCount",
@@ -653,6 +676,24 @@ def _graded(r: _Record) -> _Record:
     return r
 
 
+def _dated(r: _Record) -> _Record:
+    """A record with the dates of those folded into it, where folders held only their
+    years before. No other code knows of the old form."""
+    if years := r.pop("other_years", None):
+        r["dates"] = [str(year) for year in years]
+    return r
+
+
+def _own_date(r: _Dates) -> str:
+    """The date of the record itself, "" when nobody knows."""
+    return r.get("publicationDate") or str(r.get("year") or "")
+
+
+def _dates(r: _Dates) -> tuple[str, ...]:
+    """`Paper.dates`."""
+    return in_order([_own_date(r), *(r.get("dates") or [])])
+
+
 def _count_unlisted(meta: _Meta) -> int:
     """How many papers the rounds counted that S2 had no reference list for, in a folder
     from before papers said so themselves. arXiv had some of the lists, and Crossref was
@@ -689,7 +730,7 @@ def _as_paper(r: _Record) -> Paper:
     return Paper(
         id=r["paperId"],
         title=r.get("title") or "",
-        year=r.get("year"),
+        dates=_dates(r),
         authors=tuple(_author_names(r.get("authors"))),
         venue=r.get("venue") or "",
         cites=r.get("citationCount") or 0,
@@ -895,7 +936,7 @@ def _identity(p: Paper) -> list[str]:
         keys.append("doi:" + p.doi.lower())
     title = normal_title(p.title)
     if len(title) >= TELLING_TITLE:
-        keys.append(f"title:{title}:{p.year}")
+        keys += [f"title:{title}:{year}" for year in years_in(p.dates) or (None,)]
     return keys
 
 
@@ -906,6 +947,11 @@ def _own_name(p: Paper) -> tuple[str, str] | None:
     surname = (p.authors[0].split() or [""])[-1] if p.authors else ""
     own = normal_title(name), normal_title(surname)
     return own if colon and all(own) else None
+
+
+def _are_near(some: Iterable[int], others: Collection[int]) -> bool:
+    """Whether a year of the one work is that of the other, or next to it."""
+    return any(abs(year - other) <= 1 for year in some for other in others)
 
 
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
@@ -920,6 +966,11 @@ def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
 # Reciprocal rank fusion with the constant it was published with (Cormack et al. 2009,
 # doi 10.1145/1571941.1572114): places add up where scores would need a scale.
 _FUSION = 60
+
+
+def _recency(p: Paper) -> float:
+    """The higher the later it came out. Without a date it counts as the oldest."""
+    return in_years(p.date) if p.date else 0
 
 
 def _text(p: Paper) -> str:
@@ -1085,13 +1136,10 @@ class _Contents:
                 row = {**fresh, **_UNTRIAGED, **origin}
                 self.papers[pid] = cast("_Record", cast("object", row))
             else:
-                r = self.papers[node]
-                if node == pid:
-                    r.update(fresh)
-                else:
-                    self._add_years(node, fresh)
-                    if pid not in owner:
-                        r["aliases"] = [*(r.get("aliases") or []), pid]
+                self._refresh(node, pid, fresh)
+            r = self.papers[node]
+            if pid not in owner and pid != node:
+                r["aliases"] = [*(r.get("aliases") or []), pid]
             owner[pid] = node
             for key in keys:
                 _ = holder.setdefault(key, node)
@@ -1106,21 +1154,19 @@ class _Contents:
         return grade > 0, self.holds(place), grade, place
 
     def is_from(self, years: Years, pid: str) -> bool:
-        """Whether a record of this work is from these years, or its year is unknown.
-        A preprint and what came of it are often a year apart."""
-        r = self.papers[pid]
-        known = [
-            year for year in (r.get("year"), *(r.get("other_years") or [])) if year
-        ]
-        return not known or any(year in years for year in known)
+        """Whether a record of this work is from these years, or its year is unknown."""
+        return years.take(_dates(self.papers[pid]))
 
-    def _add_years(self, pid: str, other: _Record) -> None:
-        """Note from when another record of the work is."""
-        r = self.papers[pid]
-        found = {other.get("year"), *(other.get("other_years") or [])}
-        found |= {*(r.get("other_years") or [])}
-        if others := sorted(year for year in found if year and year != r.get("year")):
-            r["other_years"] = others
+    def _refresh(self, node: str, pid: str, sent: _Dates) -> None:
+        """Take in what a record of the work says, its date for one that goes by another
+        id than the node. A date that was known before stays known: the work was out by
+        then, though S2 may give the day of the print now."""
+        r = self.papers[node]
+        known = in_order([*_dates(r), *_dates(sent)])
+        if node == pid:
+            r.update(cast("_Record", sent))
+        if any(date != _own_date(r) for date in known):
+            r["dates"] = list(known)
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
@@ -1135,7 +1181,7 @@ class _Contents:
         k["grade"], k["graded_for"] = grade or None, place
         for pid in drops:
             r = self.papers.pop(pid)
-            self._add_years(keep, r)
+            self._refresh(keep, pid, r)
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
             k["thread"] = k.get("thread") or r.get("thread")
             for flag in _TRACED_KEY.values():
@@ -1403,15 +1449,15 @@ class Survey:
 
         links        the closest ties to the papers in the survey (Connection.weight)
         foundations  the most papers in the survey that cite it
-        recent       the latest year
+        recent       the latest date
 
-        What that leaves equal goes by links, then by year."""
+        What that leaves equal goes by links, then by date."""
         ties = self.connections()
 
-        def key(p: Paper) -> tuple[float, float, float, int, str]:
-            tie, year = ties[p.id], p.year or 0
-            first = {"links": tie.weight, "foundations": tie.citing, "recent": year}
-            return -(p.grade or 0), -first[order], -tie.weight, -year, p.id
+        def key(p: Paper) -> tuple[float, float, float, float, str]:
+            tie, date = ties[p.id], _recency(p)
+            first = {"links": tie.weight, "foundations": tie.citing, "recent": date}
+            return -(p.grade or 0), -first[order], -tie.weight, -date, p.id
 
         return sorted(papers, key=key)
 
@@ -1430,9 +1476,9 @@ class Survey:
         if not self.to_regrade:
             orders.append(_places({p.id: ties[p.id].weight for p in papers}))
 
-        def key(p: Paper) -> tuple[float, int, str]:
+        def key(p: Paper) -> tuple[float, float, str]:
             fused = sum(1 / (_FUSION + places[p.id]) for places in orders)
-            return -fused, -(p.year or 0), p.id
+            return -fused, -_recency(p), p.id
 
         return [Entry(p, ties[p.id], by_words[p.id]) for p in sorted(papers, key=key)]
 
@@ -1924,7 +1970,7 @@ class Survey:
         `duplicates` is certain of and those known to be apart: first the groups with
         one name before the colon of the title and one first author, as a retitled
         preprint has. Then pairs whose titles are at least `threshold` similar (0-1)
-        and whose years are equal or adjacent, the most similar first.
+        and that have a year each that is equal or adjacent, the most similar first.
 
         A group of which every paper is out of the survey is not worth a check, and late
         in a survey these are nearly all. But two that the survey cites may be one hub,
@@ -1971,16 +2017,15 @@ class Survey:
         for pid in titles:
             for word in words[pid]:
                 having.setdefault(word, []).append(pid)
+        years = {pid: years_in(self._papers[pid].dates) for pid in titles}
         pairs: list[tuple[float, str, str]] = []
         for a, title_a in titles.items():
             # Only pairs that share one of a title's three rarest words are compared,
             # so a 4,750-paper survey takes thousands of comparisons, not millions.
             rare = sorted(words[a], key=lambda w: (len(having[w]), w))[:3]
-            year = self._papers[a].year
             matcher = difflib.SequenceMatcher(None, "", title_a)
             for b in {b for word in rare for b in having[word] if b > a}:
-                other = self._papers[b].year
-                if year is not None and other is not None and abs(year - other) > 1:
+                if years[a] and years[b] and not _are_near(years[a], years[b]):
                     continue
                 matcher.set_seq1(titles[b])
                 if (
@@ -2048,7 +2093,7 @@ class Survey:
         records = cast("Iterator[_Record]", _rows(text.get(_PAPERS, "")))
         edges = cast("Iterator[_Edge]", _rows(text.get(_EDGES, "")))
         self._contents = _Contents(
-            papers={r["paperId"]: _graded(r) for r in records},
+            papers={r["paperId"]: _dated(_graded(r)) for r in records},
             citations={(e["src"], e["dst"]): e for e in edges},
             meta=cast("_Meta", json.loads(text.get(_META, "{}"))),
         )
