@@ -1041,8 +1041,8 @@ def _text(p: Paper) -> str:
 def _places(scores: Mapping[str, float]) -> dict[str, int]:
     """The place of each by its score, the highest first. Equal ones share the last of
     their places, so that where most have a score of nothing it lifts none of them."""
-    in_order = sorted(scores.values(), reverse=True)
-    last = {score: place for place, score in enumerate(in_order, 1)}
+    highest_first = sorted(scores.values(), reverse=True)
+    last = {score: place for place, score in enumerate(highest_first, 1)}
     return {pid: last[score] for pid, score in scores.items()}
 
 
@@ -1266,14 +1266,10 @@ class _Contents:
         grade, place = r.get("grade") or 0, r.get("graded_for") or 0
         return grade > 0, self.holds(place), grade, place
 
-    def is_from(self, years: Years, pid: str) -> bool:
-        """Whether a record of this work is from these years, or its year is unknown."""
-        return years.take(_dates(self.papers[pid]))
-
     def _refresh(self, node: str, pid: str, sent: _Dates) -> None:
-        """Take in what a record of the work says, its date for one that goes by another
-        id than the node. A date that was known before stays known: the work was out by
-        then, though S2 may give the day of the print now."""
+        """Take in what a record of the work says: all of it when the node goes by its
+        id, and else only its date. A date that was known before stays known: the work
+        was out by then, though S2 may give the day of the print now."""
         r = self.papers[node]
         known = in_order([*_dates(r), *_dates(sent)])
         if node == pid:
@@ -2342,8 +2338,8 @@ class Survey:
         named = {p.id for p in self.must_include.values() if p}
         self._outside = frozenset(
             pid
-            for pid in self._papers
-            if pid not in named and not self._contents.is_from(years, pid)
+            for pid, p in self._papers.items()
+            if pid not in named and not years.take(p.dates)
         )
         self._starts = Counter(pid[:_SHORT] for pid in self._owner)
 
