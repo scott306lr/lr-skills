@@ -1,4 +1,4 @@
-"""Bring papers into the survey: by searches, and by the ids of must-includes.
+"""Bring papers into the survey: by searches, by the ids of must-includes, by titles.
 
 Each paper and each query is saved as soon as S2 has answered it, and the answers are
 kept. So a run that S2 stops goes on when it is started again: what is done costs
@@ -11,12 +11,43 @@ from typing import TYPE_CHECKING
 
 from paper_survey.s2 import S2, S2Error
 from paper_survey.status import say_search
+from paper_survey.titles import normal_title
 from paper_survey.world import say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from paper_survey.folder import Survey
+    from paper_survey.folder import Paper, Survey
+
+
+def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
+    """Look papers up by title and enter them. Returns the number of new papers. One
+    that was found before is told with its grade, as it may deserve a better one: a
+    paper that builds on it was read since."""
+    known = {normal_title(p.title): p for p in survey.papers.values()}
+    added = 0
+    for title in titles:
+        held = known.get(normal_title(title))
+        is_new = False
+        if not held and (match := client.match(title)):
+            is_new = survey.add_titled(title, match) > 0
+            held = survey.find(match["paperId"])
+        added += is_new
+        if not held:
+            stands = "S2 has none of this title"
+        elif is_new:
+            stands = f"new, {held.title[:70]}"
+        else:
+            stands = f"found before, {survey.short_id(held)} {_grade_of(held)}"
+        warn(f"title {title!r}: {stands}")
+    return added
+
+
+def _grade_of(paper: Paper) -> str:
+    if paper.grade is None:
+        return "without a grade"
+    unread = ", set aside unread" if paper.is_set_aside_unread else ""
+    return f"of grade {paper.grade}{unread}"
 
 
 def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int:
@@ -46,6 +77,7 @@ def seed(
     survey: Survey,
     client: S2,
     ids: Sequence[str],
+    titles: Sequence[str],
     queries: Sequence[str],
     limit: int,
     year: str | None,
@@ -53,6 +85,7 @@ def seed(
     """Enter papers. A query S2 refuses is reported and does not keep the others from
     being asked for; when S2 stops answering, its S2Error goes to the caller."""
     new = _add_must_includes(client, survey, ids)
+    new += _add_titles(client, survey, titles)
     refused: list[str] = []
     for query in queries:
         try:

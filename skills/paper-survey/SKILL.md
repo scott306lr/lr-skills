@@ -152,7 +152,9 @@ find papers have run dry: no paper of grade 4 and up is left to trace, and since
 new one of these came in, new searches returned enough papers, known or not.
 
 - **Search again once nothing is left to trace**, as the `next:` line says: in words that
-  the papers of grade 4 and 5 use and no search had yet.
+  the papers of grade 4 and 5 use and no search had yet. Do it sooner when many papers
+  have no reference list, which publishers often withhold: a trace then finds only who
+  cites them.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
   you have a reason to leave out.
@@ -182,7 +184,11 @@ the survey stays unread.
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
 disagree. Start all readers at once, one subagent per thread, each with the output of
 `brief DIR THREAD` word for word. `--focus` adds what matters most; a question in it needs
-a `--field` of `init DIR` as well, for the answer to have a place in the notes.
+a `--field` of `init DIR` as well, for the answer to have a place in the notes. Each
+reader also names what its papers build on and the survey may lack: bring it in with
+`seed DIR --title TITLE`, grade what is new, and judge again what it says was found
+before and left out. With a new 4 or 5 the search is open again, so go on from the
+`next:` line of `status DIR` before you write.
 
 If the question touches tools, systems or practice, start one more with
 `brief DIR --web`: citations never lead to documentation, blogs and benchmark suites. It

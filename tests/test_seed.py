@@ -180,7 +180,7 @@ def test_a_search_can_be_narrowed_to_years(folder: Folder, outside: Outside) -> 
 
 def test_a_query_or_an_id_is_needed(folder: Folder) -> None:
     done = folder.run("seed", code=2)
-    assert "give at least one --query or --id" in done.err
+    assert "give at least one --query, --id or --title" in done.err
 
 
 # -- S2 stops answering part-way: what is done is kept, and the same again goes on ---
@@ -263,3 +263,48 @@ def test_many_ids_are_one_request_and_each_is_asked_for_once(
     assert "seeded: +2 new papers" in folder.run("seed", *flags).out
     assert set(folder.papers()) == {"p0", "p1", "p2", "p3", "p4"}
     assert outside.posted == [f"ARXIV:{i}" for i in ids[3:]]
+
+
+def test_a_paper_that_another_names_is_looked_up_by_its_title(
+    folder: Folder, outside: Outside
+) -> None:
+    title = str(NEURON["title"])
+    outside.titles = {title.upper(): NEURON, "Some other work": NEURON}
+    flags = ("--title", title.upper(), "--title", "Some other work")
+    done = folder.run("seed", *flags, "--title", "One that S2 lacks")
+    assert "seeded: +1 new papers" in done.out
+    assert f"{title.upper()!r}: new, {title}\n" in done.err
+    assert "'Some other work': S2 has none of this title" in done.err
+    assert "'One that S2 lacks': S2 has none of this title" in done.err
+    assert folder.listed("frontier") == ["m1"]
+    _ = folder.judge("m1 4")
+    out = folder.run("status").out
+    assert "    1 paper(s) named by id or title: 1\n" in out
+    assert "search(es):" not in out
+    assert "must-include" not in folder.run("show", "survey").out
+    asked = len(outside.asked)
+    assert "found before, m1 of grade 4\n" in folder.run("seed", "--title", title).err
+    assert len(outside.asked) == asked
+
+
+def test_a_named_paper_that_was_left_out_is_told_with_its_grade(
+    folder: Folder, outside: Outside
+) -> None:
+    title = str(NEURON["title"])
+    folder.enter(NEURON)
+    outside.titles = {f"{title}s": NEURON}
+    # S2 knows it by a title that differs a little.
+    named = ("seed", "--title", title, "--title", f"{title}s")
+    before = "found before, m1 without a grade\n"
+    assert folder.run(*named).err.count(before) == 2
+    _ = folder.run("set-aside", "--early")
+    before = "found before, m1 of grade 1, set aside unread\n"
+    assert folder.run(*named).err.count(before) == 2
+
+
+def test_titles_in_another_script_are_told_apart(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(record("a1", "基于BERT的文本分类"))
+    outside.titles = {"基于BERT的情感分析": record("b2", "基于BERT的情感分析")}
+    assert "+1 new" in folder.run("seed", "--title", "基于BERT的情感分析").out

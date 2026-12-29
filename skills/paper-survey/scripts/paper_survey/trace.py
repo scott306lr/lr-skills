@@ -17,8 +17,8 @@ A source that arXiv did not answer for is marked as traced too, so that the surv
 can converge on a machine that arXiv never answers; the summary ends with the
 command that asks again.
 
-A run goes on record as a round if it is evidence of how much is still unseen: a source
-was traced for the first time and answered for, or a new citation came up.
+A run goes on record as a round if a source was traced for the first time, or a new
+citation came up.
 """
 
 from __future__ import annotations
@@ -61,7 +61,6 @@ _ARXIV_PAUSE = 3
 # An entry of a bibliography is worth a request to S2 when its title has so many letters
 # and digits.
 _WORTH_ASKING = 16
-_TITLES_SHOWN = 5
 
 
 @dataclass(frozen=True)
@@ -153,8 +152,7 @@ def _bibliography(survey: Survey, world: World, client: S2, source: Paper) -> An
 
 
 def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
-    """Name the sources arXiv did not answer for, and how to ask again. After the
-    round nothing in the survey remembers them."""
+    """Name the sources arXiv did not answer for, and how to ask again."""
     if sources:
         say(
             f"arXiv did not answer for {len(sources)} paper(s) without S2 references:",
@@ -263,7 +261,7 @@ def trace(
 
     enter()
     closed = survey.close_round(skipped=skipped, hubs=len(hubs))
-    if not closed.is_evidence:
+    if not closed.is_news:
         say(
             f"nothing new: {skipped + closed.sources} paper(s) traced before,",
             f"{len(hubs)} hub(s) skipped (>{max_cite} cites). No round recorded.",
@@ -284,15 +282,16 @@ def trace(
         f"{closed.new_citations} new citations",
     )
     if closed.without_references:
-        none, lost = len(closed.without_references), closed.lost
-        names = "; ".join(map(_label, lost[:_TITLES_SHOWN]))
         say(
-            f"  {none} paper(s) had no S2 references: {none - len(lost)}",
-            "recovered from the arXiv HTML bibliography,",
-            f"{len(lost)} still without"
-            + (f": {names}" if lost else "")
-            + (" …" if len(lost) > _TITLES_SHOWN else ""),
+            f"  S2 has no reference list for {len(closed.without_references)} of the",
+            "traced papers, as many publishers withhold theirs, and arXiv had",
+            f"{closed.recovered}",
         )
+        if closed.lost:
+            say(
+                f"  nobody looked at what {len(closed.lost)} cite:",
+                "only searches in new words find that",
+            )
     _say_unanswered(survey, closed.unanswered)
     say_search(survey)
     return 0

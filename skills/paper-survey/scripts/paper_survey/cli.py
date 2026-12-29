@@ -64,6 +64,7 @@ class _Args(Protocol):
     # seed, trace
     queries: list[str]
     ids: list[str]
+    titles: list[str]
     limit: int
     year: str | None
     direction: Literal["backward", "forward", "both"]
@@ -191,11 +192,13 @@ def _init(args: _Args, world: World) -> int:
 
 # -- the other commands --------------------------------------------------------------
 def _seed(args: _Args, world: World) -> int:
-    if not args.queries and not args.ids:
-        args.usage.error("give at least one --query or --id")
+    if not args.queries and not args.ids and not args.titles:
+        args.usage.error("give at least one --query, --id or --title")
     survey = _open(args, world)
     client = s2.S2(world, survey.files.cache)
-    return seed.seed(survey, client, args.ids, args.queries, args.limit, args.year)
+    return seed.seed(
+        survey, client, args.ids, args.titles, args.queries, args.limit, args.year
+    )
 
 
 def _trace(args: _Args, world: World) -> int:
@@ -350,9 +353,9 @@ def parser() -> argparse.ArgumentParser:
 
     p = add(
         "seed",
-        "DIR (--query WORDS | --id ID) ... [flags]",
+        "DIR (--query WORDS | --id ID | --title TITLE) ... [flags]",
         _seed,
-        "bring in papers by searches or by id",
+        "bring in papers by searches, by id or by title",
         "What S2 answers is kept, so the same command goes on after a stop.",
     )
     _ = p.add_argument(
@@ -372,6 +375,17 @@ def parser() -> argparse.ArgumentParser:
         help=(
             "a must-include paper by arXiv id, DOI, link to either or S2 id "
             "(repeatable); lists mark it, and no rule sets it aside"
+        ),
+    )
+    _ = p.add_argument(
+        "--title",
+        dest="titles",
+        action="append",
+        default=[],
+        metavar="TITLE",
+        help=(
+            "a paper that another one names; it is graded like any other, and looking "
+            "it up counts as no search (repeatable)"
         ),
     )
     _ = p.add_argument(

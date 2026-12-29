@@ -70,15 +70,15 @@ def _step(step: Step) -> str:
         case Searches(count, new):
             what = f"{count} search(es) with {new} new paper(s)"
         case Named(count):
-            what = f"{count} paper(s) named by id"
+            what = f"{count} paper(s) named by id or title"
         case Round() as r:
             way = "" if r.direction == "both" else f", {r.direction} only"
             cut = ", cut short" if r.is_open else ""
             what = f"round {r.number}{cut}{way}, from {r.sources} paper(s)"
             if r.picked:
                 what += f", {r.picked} hand-picked"
-            if r.without_references:
-                what += f", {r.without_references} without a reference list"
+            if r.lost:
+                what += f", {r.lost} without a reference list"
             if r.unanswered:
                 what += f", arXiv did not answer for {r.unanswered}"
     return f"{what}: {step.brought}"
@@ -162,16 +162,24 @@ def _is_traced(p: Paper) -> bool:
 
 
 def _traced(survey: Survey) -> str:
-    """How many of the papers worth tracing were traced."""
+    """How many of the papers worth tracing were traced, and how well that could be
+    done."""
     sources = survey.graded(TO_TRACE)
     traced = sum(map(_is_traced, sources))
     hubs = sum(p.is_hub and not _is_traced(p) for p in sources)
     passed_over = (
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
+    rounds = [step.what for step in survey.steps if isinstance(step.what, Round)]
+    lost = sum(r.lost for r in rounds)
+    one_way = ""
+    if lost:
+        in_all = sum(r.sources for r in rounds)
+        one_way = f"; {lost} of the {in_all} traced in all have no reference list, so "
+        one_way += "nobody looked at what they cite"
     return (
         f"{traced} of {len(sources)} papers {_WORTH_TRACING} traced both ways"
-        f"{passed_over}"
+        f"{passed_over}{one_way}"
     )
 
 

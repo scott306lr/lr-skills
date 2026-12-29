@@ -27,6 +27,7 @@ import unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from enum import IntEnum
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
@@ -95,7 +96,7 @@ class Paper:
     reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
     # How it got here.
-    # "search:QUERY", "id:ID", "ref_of:PAPER", "cited_by:PAPER"...
+    # "search:QUERY", "id:ID", "title:TITLE", "ref_of:PAPER", "cited_by:PAPER"...
     found_via: str
     round: int | None  # the trace round that found it (0 = seeded)
     traced: frozenset[Direction]
@@ -248,7 +249,7 @@ class Round:
     picked: int  # how many of them were named
     # The sources whose references neither S2 nor arXiv has, so that nobody looked at
     # what these cite; and those for which arXiv may have them, but did not answer.
-    without_references: int
+    lost: int
     unanswered: int
 
 
@@ -296,26 +297,35 @@ class OpenRound:
     number: int
     picked: int  # how many of its sources were named
     traced: frozenset[tuple[str, Direction]]  # by the id of the source
-    sources: int  # that got an answer, whatever it was
+    answered: frozenset[str]  # the sources that got an answer, whatever it was
     found: int
     new: int
     new_citations: int
-    # The sources S2 has no references for; those of them that stay without; and
-    # those of these for which nobody knows, as their bibliography could not be read.
+    # The sources S2 has no references for: arXiv has those of some, not those of the
+    # `lost`, and did not answer for the others.
     without_references: tuple[Paper, ...]
     lost: tuple[Paper, ...]
     unanswered: tuple[Paper, ...]
-    # Whether it says something about the field: a source was traced for the first time
-    # and answered for, or a new citation came up, as when arXiv answers at last.
-    # Else tracing a source again only read the answers kept in the folder, which hold
-    # nothing new however much there is to find.
-    is_evidence: bool
+    # Whether it goes on record: a source was traced for the first time, or a new
+    # citation came up, as when arXiv answers at last. Else tracing a source again only
+    # read the answers kept in the folder.
+    is_news: bool
+
+    @property
+    def sources(self) -> int:
+        """How many papers were traced."""
+        return len(self.answered)
 
     @property
     def direction(self) -> str:
         """Which way it went, or "both"."""
         ways = {way for _, way in self.traced}
         return ways.pop() if len(ways) == 1 else "both"
+
+    @property
+    def recovered(self) -> int:
+        """How many of those S2 has no references for have them from arXiv."""
+        return len(self.without_references) - len(self.lost) - len(self.unanswered)
 
 
 @dataclass(frozen=True)
@@ -453,7 +463,9 @@ class _Trace(TypedDict, total=False):
     edges_added: int
     no_refs: int
     arxiv_recovered: int
-    unanswered: int
+    # The papers that arXiv did not answer for, until it does, by id; and whether
+    # `sources` counts them, as S2 answered for their other direction.
+    unanswered: dict[str, bool]
 
 
 class _Rule(TypedDict, total=False):
@@ -525,7 +537,8 @@ _TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
     "backward": "traced_back",
     "forward": "traced_fwd",
 }
-_BY_NAME = "id:"  # what `Paper.found_via` begins with when no search found it
+# What `Paper.found_via` begins with when no search found it.
+_BY_NAME = ("id:", "title:")
 _SET_ASIDE = 1  # the grade that a rule gives
 _BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles read
 
@@ -612,6 +625,24 @@ def _came_in(r: _Node) -> tuple[int, bool, int]:
     return before, number > 0, r.get("after_search") or 0
 
 
+class _ListState(IntEnum):
+    """What came of the reference list of a paper. The least one holds for a paper that
+    was traced as two records."""
+
+    FROM_S2 = 0
+    FROM_ARXIV = 1
+    UNANSWERED = 2  # S2 has none, and arXiv may have it
+    LOST = 3
+
+
+def _list_state(line: _Traced) -> _ListState:
+    if not line.get("no_refs"):
+        return _ListState.FROM_S2
+    if line.get("unanswered"):
+        return _ListState.UNANSWERED
+    return _ListState.FROM_ARXIV if line.get("recovered") else _ListState.LOST
+
+
 def _as_trace(r: OpenRound, skipped: int = 0, hubs: int = 0) -> _Trace:
     """What goes on record of a round."""
     return {
@@ -625,14 +656,14 @@ def _as_trace(r: OpenRound, skipped: int = 0, hubs: int = 0) -> _Trace:
         "new": r.new,
         "edges_added": r.new_citations,
         "no_refs": len(r.without_references),
-        "arxiv_recovered": len(r.without_references) - len(r.lost),
-        "unanswered": len(r.unanswered),
+        "arxiv_recovered": r.recovered,
+        "unanswered": {p.id: p.id in r.answered for p in r.unanswered},
     }
 
 
 def _as_round(number: int, t: _Trace, *, is_open: bool) -> Round:
     """A round from its record, of which old folders lack some."""
-    unanswered = t.get("unanswered") or 0
+    unanswered = len(t.get("unanswered") or {})
     without = (t.get("no_refs") or 0) - (t.get("arxiv_recovered") or 0)
     return Round(
         number=number,
@@ -640,7 +671,7 @@ def _as_round(number: int, t: _Trace, *, is_open: bool) -> Round:
         direction=t.get("direction") or "both",
         sources=t.get("sources") or 0,
         picked=t.get("picked") or 0,
-        without_references=without - unanswered,
+        lost=without - unanswered,
         unanswered=unanswered,
     )
 
@@ -1406,6 +1437,14 @@ class Survey:
                 total += new
         return total
 
+    def add_titled(self, title: str, found: S2Paper) -> int:
+        """Enter a paper that was looked up by its title, as when another one names it.
+        That is no search, and nobody asked for it to be in. Returns how many papers are
+        new."""
+        with self._change() as c:
+            _, new = c.enter([found], self._origin("seed", f"title:{title}", 0))
+        return new
+
     def _origin(self, role: str, via: str, number: int) -> _Origin:
         """What a node says of how it got here."""
         return {
@@ -1440,23 +1479,30 @@ class Survey:
             node = self._owner.get(source, source)
             ledger.append((node, cast("Direction", way), line))
 
-        def those(marked: Callable[[_Traced], bool | None]) -> tuple[Paper, ...]:
-            ids = dict.fromkeys(source for source, _, line in ledger if marked(line))
+        lists: dict[str, _ListState] = {}
+        for source, way, line in ledger:
+            if way == "backward":
+                state = _list_state(line)
+                lists[source] = min(lists.get(source, state), state)
+
+        def those(*states: _ListState) -> tuple[Paper, ...]:
+            ids = [source for source, state in lists.items() if state in states]
             return tuple(p for pid in ids if (p := self.get(pid)))
 
         return OpenRound(
             number=len(self._contents.meta.get("traces") or []) + 1,
             picked=len({source for source, _, t in ledger if t.get("picked")}),
             traced=frozenset((source, way) for source, way, _ in ledger),
-            sources=len({s for s, _, line in ledger if not line.get("unanswered")}),
+            answered=frozenset(s for s, _, t in ledger if not t.get("unanswered")),
             found=sum(t.get("found", 0) for t in lines),
             new=sum(t.get("new", 0) for t in lines),
             new_citations=progress["edges"],
-            without_references=those(lambda t: t.get("no_refs")),
-            lost=those(lambda t: t.get("no_refs") and not t.get("recovered")),
-            unanswered=those(lambda t: t.get("unanswered")),
-            is_evidence=progress["edges"] > 0
-            or any(not (t.get("again") or t.get("unanswered")) for t in lines),
+            without_references=those(
+                _ListState.FROM_ARXIV, _ListState.UNANSWERED, _ListState.LOST
+            ),
+            lost=those(_ListState.LOST),
+            unanswered=those(_ListState.UNANSWERED),
+            is_news=progress["edges"] > 0 or any(not t.get("again") for t in lines),
         )
 
     def add_traces(self, answers: Iterable[Answer], *, picked: bool = False) -> None:
@@ -1496,12 +1542,24 @@ class Survey:
             line["no_refs"] = True
             line["recovered"] = bool(others)
             line["unanswered"] = answer.found is None
+        if direction == "backward" and answer.found is not None:
+            self._settle(c, node, recovered=bool(others))
         progress = c.progress()
         # By the id asked for: if it was merged into another source of this round
         # meanwhile, that one has a line of its own.
         progress["finished"][f"{answer.source}:{direction}"] = line
         progress["edges"] += len(c.citations) - before
         c.meta["trace_partial"] = progress
+
+    def _settle(self, c: _Contents, source: str, *, recovered: bool) -> None:
+        """Correct the rounds in which arXiv did not answer for this source: now it is
+        known whether there are references."""
+        for row in c.meta.get("traces") or []:
+            waiting = row.get("unanswered") or {}
+            for pid in [p for p in waiting if self._owner.get(p, p) == source]:
+                is_counted = waiting.pop(pid)
+                row["sources"] = (row.get("sources") or 0) + (not is_counted)
+                row["arxiv_recovered"] = (row.get("arxiv_recovered") or 0) + recovered
 
     def skip_hubs(self, sources: Iterable[str]) -> None:
         """Mark papers too widely cited to trace from, so that they do not count as
@@ -1512,13 +1570,12 @@ class Survey:
                 r["hub_skipped"] = r.get("citationCount") or 0
 
     def close_round(self, *, skipped: int, hubs: int) -> OpenRound:
-        """End the round and return what it came to. It goes on record if it is
-        evidence on how much of the field is still unseen. The counts are of the papers
-        passed over, as already traced or as hubs."""
+        """End the round and return what it came to. It goes on record if it is news.
+        The counts are of the papers passed over, as already traced or as hubs."""
         with self._change() as c:
             done = self.open_round
             _ = c.meta.pop("trace_partial", None)
-            if done.is_evidence:
+            if done.is_news:
                 row = _as_trace(done, skipped, hubs)
                 c.meta.setdefault("traces", []).append(row)
         return done

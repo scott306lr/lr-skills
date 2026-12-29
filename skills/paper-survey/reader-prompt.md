@@ -51,7 +51,9 @@ and fix what it reports.
 Final reply, no preamble, leaving detail in the notes: one table row per paper
 (paper | mechanism | headline result vs baseline | cost or loss | evidence
 quality), then 2–3 observations across the cluster, especially contradictions
-between papers.
+between papers. Last, up to ten works from the reference lists of your papers that
+bear on the question themselves, by exact title and year: citations led the survey
+to few of them, as publishers withhold many reference lists.
 
 ---
 

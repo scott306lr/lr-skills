@@ -169,7 +169,7 @@ def test_every_step_is_told_with_what_it_brought(folder: Folder) -> None:
   steps, each with its new papers of grade 4 and up:
     1 search(es) with 2 new paper(s): 1
     round 1, from 3 paper(s), 2 without a reference list: 2
-    1 paper(s) named by id: 1
+    1 paper(s) named by id or title: 1
     round 2, from 2 paper(s): 0
     3 search(es) with 2 new paper(s): 1
 """
@@ -362,6 +362,22 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
     traced = f"2 of 4{traced[6:]} (1 passed over, as very many papers cite"
     assert f"  tracing: {traced}" in folder.run("status").out
     assert f"- **Tracing:** {traced}" in folder.run("status", "--provenance").out
+
+
+def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> None:
+    folder.enter(KEEP, grade=4, **TRACED)
+    rounds = [
+        {"round": 1, "sources": 75, "no_refs": 47, "arxiv_recovered": 2},
+        {"round": 2, "sources": 5, "no_refs": 1, "arxiv_recovered": 1},
+    ]
+    folder.set_meta(traces=rounds)
+    said = (
+        "1 of 1 papers of grade 4 and up traced both ways; 45 of the 80 traced in all "
+        "have no reference list, so nobody looked at what they cite"
+    )
+    out = folder.run("status", "--provenance").out
+    assert f"  tracing: {said}\n" in out
+    assert f"- **Tracing:** {said}.\n" in out
 
 
 def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> None:
