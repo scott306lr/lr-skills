@@ -79,8 +79,7 @@ class _Args(Protocol):
     min_grade: int
     to_read: bool
     by: Order | None
-    top: int | None
-    full: bool
+    top: int
     reviewed: bool
     early: bool
     # status
@@ -91,11 +90,6 @@ class _Args(Protocol):
     focus: str
     texts: list[str]
     page: Path
-
-
-# How many papers a list has when it shows their abstracts. Claude sees the output of a
-# command up to some 30,000 characters, which 15 of them come near to.
-_MOST_FULL = 15
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -241,9 +235,7 @@ def _show(args: _Args, world: World) -> int:
         if args.by or only != triage.Filter():
             args.usage.error("the flags narrow a view, and ids need none")
         return triage.show_papers(_open(args, world), args.what)
-    only = replace(only, top=args.top or (_MOST_FULL if args.full else LISTED))
-    survey = _open(args, world)
-    return triage.show(survey, view, only, args.by or "links", full=args.full)
+    return triage.show(_open(args, world), view, only, args.by or "links")
 
 
 def _note(args: _Args, world: World) -> int:
@@ -434,7 +426,7 @@ def parser() -> argparse.ArgumentParser:
         "show",
         "DIR (VIEW [flags] | ID ...)",
         _show,
-        f"list papers: {', '.join(triage.VIEWS)}; or those with these ids, in full",
+        f"list papers: {', '.join(triage.VIEWS)}; or by ID, with their abstracts",
         (
             "The survey is listed by grade, and within a grade as --by says. In the "
             "frontier and left-out a paper comes first when it is tied to the survey, "
@@ -495,13 +487,9 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument(
         "--top",
         type=_count,
+        default=LISTED,
         metavar="N",
-        help=f"the first N ({LISTED}, or {_MOST_FULL} with --full)",
-    )
-    _ = p.add_argument(
-        "--full",
-        action="store_true",
-        help="with the abstract, venue, link and whole id",
+        help=f"the first N ({LISTED})",
     )
 
     _ = add(

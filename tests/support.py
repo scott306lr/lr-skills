@@ -471,7 +471,7 @@ class Folder:
     def listed(self, view: str, *flags: object) -> list[str]:
         """The papers a view lists, by the ids it shows and in its order."""
         out = self.run("show", view, *flags).out
-        return re.findall(r"^(?:- id )?(\w+)(?:\|| · )", out, re.MULTILINE)
+        return re.findall(r"^(\w+)\|", out, re.MULTILINE)
 
     def judge(self, *lines: str, code: int = 0) -> Result:
         """Triage with these 'ID GRADE [THREAD]' lines."""

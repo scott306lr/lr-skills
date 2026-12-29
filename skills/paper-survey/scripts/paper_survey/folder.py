@@ -93,7 +93,6 @@ class Paper:
     venue: str
     cites: int  # how many papers cite it
     references: int  # how many it cites
-    influential_cites: int | None
     arxiv: str
     doi: str
     url: str
@@ -694,7 +693,6 @@ def _as_paper(r: _Record) -> Paper:
         venue=r.get("venue") or "",
         cites=r.get("citationCount") or 0,
         references=r.get("referenceCount") or 0,
-        influential_cites=r.get("influentialCitationCount"),
         arxiv=str(ids.get("ArXiv") or (by_doi.group(1) if by_doi else "")),
         doi=doi,
         url=r.get("url") or "",
@@ -1354,6 +1352,14 @@ class Survey:
     def find_all(self, tokens: Iterable[str]) -> list[Paper]:
         """The papers that `find` gives, each once. The error names every token that
         fits no paper, or several."""
+        papers, errors = self.find_each(tokens)
+        if errors:
+            raise SurveyError("\n".join(errors))
+        return papers
+
+    def find_each(self, tokens: Iterable[str]) -> tuple[list[Paper], list[str]]:
+        """The papers that `find` gives, each once, and what is wrong with the other
+        tokens."""
         found: dict[str, Paper] = {}
         errors: list[str] = []
         for token in tokens:
@@ -1363,9 +1369,7 @@ class Survey:
                 errors.append(str(e))
             else:
                 found[paper.id] = paper
-        if errors:
-            raise SurveyError("\n".join(errors))
-        return list(found.values())
+        return list(found.values()), errors
 
     def short_id(self, paper: Paper) -> str:
         """The start of its id when that is enough for `find`, else all of it."""

@@ -51,7 +51,7 @@ def test_a_paper_the_human_named_is_marked_in_every_list(folder: Folder) -> None
     folder.set_meta(must_include={"2606.13705": "a2", "2601.22484": None})
     mark = f"[must-include] {title}"
     assert folder.run("show", "frontier").out.count(mark) == 1
-    assert f"### 2. {mark}\n" in folder.run("show", "frontier", "--full").out
+    assert f" · {mark}\n" in folder.run("show", "a2").out
     assert f"p0|{mark}\n" in folder.run("dupes").out
 
 
@@ -115,19 +115,48 @@ def test_a_list_is_cut_to_what_can_be_read_at_once(folder: Folder, view: str) ->
     folder.enter(record("in", "One that belongs"), grade=4)
     folder.cite(*(("in", f"p{n}") for n in range(60)))
     assert f"# {view} (60, 50 shown)" in folder.run("show", view).out
-    assert f"# {view} (60, 15 shown)" in folder.run("show", view, "--full").out
-    assert len(folder.listed(view, "--full", "--top", 55)) == 55
+    assert len(folder.listed(view, "--top", 55)) == 55
 
 
-def test_papers_are_shown_in_full_by_their_ids(linked: Folder) -> None:
-    linked.enter({**record("a1", "Of interest"), "abstract": "What it found."})
+def test_papers_are_shown_with_their_abstracts_by_their_ids(linked: Folder) -> None:
+    linked.enter({**record("a1", "Of interest"), "abstract": "What\nit found."})
     out = linked.run("show", "a1", "k3").out
-    assert re.findall(r"^### (.*)$", out, re.MULTILINE) == [
-        "1. Of interest",
-        "2. Keep read",
-    ]
-    assert "- What it found.\n" in out
-    assert commands_in(out) == [["triage", str(linked.dir)]]
+    assert (
+        out
+        == f"""### a1 · 2025 · - p0 · Of interest
+What it found.
+
+### k3 · 2025 · 4 p2 · Keep read
+Abstract of Keep read.
+
+next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
+"""
+    )
+
+
+def test_a_wrong_id_costs_none_of_the_others(linked: Folder) -> None:
+    done = linked.run("show", "c1", "nosuch", "k", "k3", code=1)
+    assert re.findall(r"^### (\w+)", done.out, re.MULTILINE) == ["c1", "k3"]
+    assert done.err == (
+        "no paper of the survey has the id 'nosuch'\n"
+        "3 papers have an id that starts with 'k': give more\n"
+    )
+
+
+def test_papers_that_do_not_fit_in_one_output_come_in_the_next(folder: Folder) -> None:
+    ids = [f"p{n}" for n in range(7)]
+    folder.enter(*({**record(pid, "Long"), "abstract": "x" * 8000} for pid in ids))
+    shown: list[list[str]] = []
+    asked = ["show", str(folder.dir), *ids]
+    while asked[0] == "show":
+        out = folder.run("show", *asked[2:]).out
+        assert len(out) < 30_000
+        shown.append(re.findall(r"^### (\w+)", out, re.MULTILINE))
+        (asked,) = commands_in(out)
+    assert shown == [ids[:3], ids[3:6], ids[6:]]
+    # One that is too long by itself is shown all the same.
+    folder.enter({**record("big", "Longer"), "abstract": "x" * 40_000})
+    assert "### big" in folder.run("show", "big", "p1").out
 
 
 def test_what_is_neither_a_view_nor_an_id_is_told_both(linked: Folder) -> None:
@@ -218,43 +247,30 @@ def test_the_papers_left_out_are_ranked_and_searched_by_title(
     assert folder.listed("left-out", *flags) == ["d2"]
 
 
-def test_a_row_is_short_and_a_full_one_is_whole(folder: Folder) -> None:
+def test_a_row_has_the_start_of_a_title_and_an_id_gives_all_of_it(
+    folder: Folder,
+) -> None:
     folder.enter(record("0123456789abcdef", "x" * 200))
     row = f"\n01234567|0|0.00|1|2025|10|- p0|{'x' * 110}\n"
     assert row in folder.run("show", "frontier").out
-    assert f"### 1. {'x' * 200}\n" in folder.run("show", "frontier", "--full").out
+    assert f" · {'x' * 200}\n" in folder.run("show", "01234567").out
 
 
 @pytest.mark.parametrize(
     ("facts", "shown"),
     [
-        ({"abstract": "word\n" * 400 + "end"}, f"\n- {'word ' * 400}end\n"),
-        ({"tldr": {"text": "In short."}}, "\n- Abstract of A paper.\n"),
-        ({"abstract": None, "tldr": {"text": "In short."}}, "\n- In short.\n"),
-        ({"abstract": None, "tldr": None}, "- (no abstract)\n"),
-        ({"externalIds": {"DOI": "10.1/x"}}, " · https://doi.org/10.1/x\n"),
-        ({"url": "https://s2/p"}, " · https://s2/p\n"),
-        ({"influentialCitationCount": 4}, " · 10 cites (4 influential) · "),
-        ({"venue": "ICML"}, "Lovelace et al., 2025 · ICML · 10 cites"),
-        ({"authors": [{"name": "Ada Lovelace"}]}, "- Lovelace, 2025"),
+        ({"abstract": "word\n" * 400 + "end"}, f"\n{'word ' * 400}end\n"),
+        ({"tldr": {"text": "In short."}}, "\nAbstract of A paper.\n"),
+        ({"abstract": None, "tldr": {"text": "In short."}}, "\nIn short.\n"),
+        ({"abstract": None, "tldr": None}, "\n(no abstract)\n"),
+        ({"year": None}, "### c1 · ? · - p0 · A paper\n"),
     ],
 )
-def test_a_full_row_shows_the_best_there_is(
+def test_a_paper_is_shown_with_the_best_there_is(
     folder: Folder, facts: Record, shown: str
 ) -> None:
     folder.enter({**record("c1", "A paper"), **facts})
-    assert shown in folder.run("show", "frontier", "--full").out
-
-
-def test_a_full_row_says_what_triage_needs(linked: Folder) -> None:
-    out = linked.run("show", "frontier", "--full").out
-    row = """### 1. Niche
-- Lovelace et al., 2025 · preprint · 10 cites (? influential) · \
-conn 2 (2 cite it), weight 0.87, words 3
-- id c1 · - p0 · via search:q · https://arxiv.org/abs/2401.00001
-- Abstract of Niche.
-"""
-    assert row in out
+    assert shown in folder.run("show", "c1").out
 
 
 def test_the_hubs_are_what_the_survey_builds_on(linked: Folder) -> None:
@@ -1212,7 +1228,6 @@ def test_a_merge_needs_two_papers(doubled: Folder) -> None:
 @pytest.mark.parametrize(
     ("view", "shown"),
     [
-        (("frontier", "--full"), {"b1", "n1"}),
         (("frontier",), {"b1", "n1"}),
         (("left-out",), {"b3"}),
         (("survey",), {"b2", "n2"}),
@@ -1271,6 +1286,4 @@ def test_a_paper_without_a_citation_count_counts_as_uncited(folder: Folder) -> N
     folder.enter({**record("k1", "One"), "citationCount": None}, grade=4)
     folder.enter({**record("k2", "Two"), "citationCount": None}, grade=4)
     folder.cite(("k1", "k2"))
-    both = folder.run("show", "survey", "--full").out
-    assert both.count("0 cites (? influential) · conn 1 (") == 2
-    assert both.count(" cite it), weight 0.91") == 2
+    assert folder.run("show", "survey").out.count("|1|0.91|2025|0|4 p1|") == 2

@@ -134,7 +134,9 @@ def test_the_doi_of_arxiv_is_the_arxiv_id(
     arxiv = doi[len("10.48550/arxiv.") :]
     by_doi = {**record("p1", "Before its new name"), "externalIds": {"DOI": doi}}
     folder.enter(by_doi)
-    assert f"https://arxiv.org/abs/{arxiv}\n" in folder.run("show", "p1").out
+    _ = folder.run("note", "p1")
+    note = folder.note("p1").read_text(encoding="utf-8")
+    assert f"(https://arxiv.org/abs/{arxiv})" in note
     outside.hits["q1"] = [record("p2", "After it", arxiv=arxiv)]
     _ = folder.run("seed", "--query", "q1")
     assert folder.papers()["p1"]["aliases"] == ["p2"]

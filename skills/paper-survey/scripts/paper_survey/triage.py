@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import zip_longest
+from itertools import accumulate, zip_longest
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from paper_survey import notes
@@ -11,6 +11,7 @@ from paper_survey.folder import (
     DEEP_READ,
     GRADES,
     IN_SURVEY,
+    LISTED,
     REST,
     Duplicates,
     Entry,
@@ -21,7 +22,7 @@ from paper_survey.folder import (
     Triage,
 )
 from paper_survey.status import by_grade, rests_on, say_next, say_search
-from paper_survey.world import next_step, say
+from paper_survey.world import next_step, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -90,7 +91,7 @@ class Filter:
     min_conn: int = 0
     min_grade: int = 0
     to_read: bool = False
-    top: int | None = None
+    top: int = LISTED
 
     def takes(self, entry: Entry) -> bool:
         """Whether to list this paper, but for `top`."""
@@ -186,43 +187,46 @@ def _row(survey: Survey, entry: Entry, columns: Sequence[str]) -> str:
     return "|".join(cells[column] for column in columns)
 
 
-def _block(survey: Survey, entry: Entry, rank: int) -> str:
-    """A paper with its abstract."""
-    p, tie = entry.paper, entry.tie
-    authors = p.authors[0].split()[-1] if p.authors and p.authors[0] else "?"
-    authors += " et al." if len(p.authors) > 1 else ""
-    link = p.url
-    if p.doi:
-        link = f"https://doi.org/{p.doi}"
-    if p.arxiv:
-        link = f"https://arxiv.org/abs/{p.arxiv}"
-    influential = "?" if p.influential_cites is None else p.influential_cites
-    words = f", words {entry.by_words}" if entry.by_words else ""
-    return (
-        f"### {rank}. {_mark(survey, p)}{p.title}\n"
-        f"- {authors}, {p.year or '?'} · {p.venue or 'preprint'} · {p.cites} cites "
-        f"({influential} influential) · conn {tie.conn} "
-        f"({tie.citing} cite it), weight {tie.weight:.2f}{words}\n"
-        f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
-        f"- {p.about or '(no abstract)'}\n"
-    )
+# How many characters of papers one output has. Claude sees that of a command up to some
+# 30,000, and a mark of its own in place of the rest.
+_FITS = 25_000
+
+
+def _block(survey: Survey, p: Paper) -> str:
+    """A paper with what a grade goes by."""
+    head = [
+        survey.short_id(p),
+        str(p.year or "?"),
+        _state(p),
+        _mark(survey, p) + p.title,
+    ]
+    return f"### {' · '.join(head)}\n{p.about or '(no abstract)'}\n"
 
 
 def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
-    """The papers with these ids, a paragraph for each."""
-    try:
-        papers = survey.find_all(tokens)
-    except SurveyError as e:
-        msg = f"{e}\nbesides ids, show takes one view: {', '.join(VIEWS)}"
-        raise SurveyError(msg) from e
-    for rank, entry in enumerate(_entries(survey, papers), 1):
-        say(_block(survey, entry, rank))
-    say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
-    return 0
+    """The papers with these ids, each with its abstract, as many as fit in one output.
+    An id that names none is told, and costs none of the others."""
+    papers, errors = survey.find_each(tokens)
+    if not papers:
+        views = f"besides ids, show takes one view: {', '.join(VIEWS)}"
+        raise SurveyError("\n".join([*errors, views]))
+    blocks = [_block(survey, p) for p in papers]
+    ends = accumulate(map(len, blocks))
+    fit = max(1, sum(end <= _FITS for end in ends))
+    for block in blocks[:fit]:
+        say(block)
+    if others := [survey.short_id(p) for p in papers[fit:]]:
+        why = f"shows the other {len(others)}, which do not fit in one output"
+        say(next_step(why, "show", survey.dir, *others))
+    else:
+        say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
+    for error in errors:
+        warn(error)
+    return 1 if errors else 0
 
 
-def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) -> int:
-    """List the papers of a view: a line for each, or with `full` a paragraph."""
+def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
+    """List the papers of a view, a line for each."""
     entries = [e for e in _ranked(survey, view, order) if only.takes(e)]
     shown = entries[: only.top]
     for name, text in survey.config.aims:
@@ -234,10 +238,10 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
     by = goes_by.what if own else f"grade, then {goes_by.what}"
     say(f"# {view} ({len(entries)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
     columns = _columns(goes_by.column)
-    if shown and not full:
+    if shown:
         say(f"# {_legend(columns)}")
-    for rank, entry in enumerate(shown, 1):
-        say(_block(survey, entry, rank) if full else _row(survey, entry, columns))
+    for entry in shown:
+        say(_row(survey, entry, columns))
     if not shown:
         return 0
     if view == "survey":
