@@ -92,14 +92,19 @@ Judge by title, and by abstract with `show DIR frontier --full`. The criteria, w
 list shows, say what the question asks for, and a paper gets one grade, for how much it
 matters to that:
 
-- **5** answers the question itself: the survey would be wrong without it.
+- **5** answers the question itself, which for a comparison takes both sides: the survey
+  would be wrong without it.
 - **4** bears on the answer: a method, a result or a foundation that the answer needs.
-- **3** is good to know, and the answer stands without it.
-- **2** is near the topic and adds nothing to the answer.
+- **3** you would cite in the answer as one more case or as background, and it stands
+  without it.
+- **2** is near the topic and adds nothing to the answer, or the scope leaves it out, as
+  it may a literature review.
 - **1** is off topic.
 
-From 3 up a paper is in the survey, and from 4 up `trace` follows its citations. So when
-you waver between 2 and 3, give the 3: it costs little, and the list can be cut later.
+From 3 up a paper is in the survey: it needs a thread, lifts papers like it in the list
+and puts off the end of the reading. From 4 up `trace` follows its citations. When a
+paper is on the question and its abstract does not show that it meets the criteria, give
+the 3, as the full text may. When it only shares words with the question, give the 2.
 Record grades in batches:
 
 ```bash

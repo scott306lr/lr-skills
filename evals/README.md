@@ -211,13 +211,14 @@ of the two, against a rejected one. From 3 up a paper is in the survey:
 
 | review, grader | included | rejected | AUC | included at 3+ | rejected at 3+ | included at 4+ | rejected at 4+ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Greca_2023, a | 24 | 70 | 0.912 | 100% | 33% | 71% | 13% |
-| Greca_2023, b | 24 | 70 | 0.885 | 100% | 40% | 67% | 16% |
-| Clarinval_2021, a | 19 | 70 | 0.985 | 100% | 7% | 84% | 1% |
-| van_Heugten_Breurkes_2022, a | 13 | 70 | 0.939 | 100% | 26% | 69% | 4% |
+| Greca_2023 | 24 | 70 | 0.899 | 100% | 33% | 67% | 13% |
+| Clarinval_2021 | 19 | 70 | 0.984 | 95% | 4% | 84% | 1% |
+| van_Heugten_Breurkes_2022 | 13 | 70 | 0.955 | 100% | 16% | 62% | 3% |
 
-The two graders of Greca_2023 agree on what is at 3+ with a kappa of 0.85, and are never
-more than one grade apart.
+These are for the rules of 2026-12-29, with one grader each. The rules before said to give
+a 3 when in doubt. Then all 56 included papers had 3 and up, and of the rejected 33% and
+40% (two graders of Greca_2023), 7% and 26%. With a 2 when in doubt, 3 of the 56 were lost,
+all on the question without an abstract that showed the criterion.
 
 - These are 3 reviews, all on computing, and 56 included papers.
 - Only title and abstract were graded, where the experts read full texts. These first
