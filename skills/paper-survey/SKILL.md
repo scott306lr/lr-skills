@@ -11,9 +11,8 @@ papers that must be in, steers at two check-ins (step 3), and corrects the resul
 end. You grade every paper yourself and run all the rest without a stop. Ask in between
 only when the direction truly branches, once and with all the options.
 
-**Never wait where nobody is.** In a headless run, where you may have no tool to ask with,
-or when a question is refused or comes back without an answer, go on with what you
-recommend, and say so in the summary.
+**Never wait where nobody is.** In a headless run, or when a question is refused or comes
+back without an answer, go on with what you recommend, and say so in the summary.
 
 ## The program
 
@@ -46,8 +45,8 @@ cite are must-includes, and what they cover narrows the question. Then settle wi
 human, recommending an answer to each: the question in a line or two, what is in and out
 of scope, from which years, the must-include papers, what the result is for, and what
 makes one paper on the topic matter more to them than another. Scope found late costs a
-second survey, so do this however briefly they asked. A question that compares two things
-takes a survey of each: say so, and ask whether one would do.
+second survey, so do this however briefly they asked. To compare two things takes a
+survey of each: say so, and ask whether one would do.
 
 `init DIR` records it, and adds to it when you run it again:
 
@@ -62,19 +61,19 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
 
 Judge papers against the scope, the target, which is the system or experiment the survey
 serves, and the criteria. Word these in the terms of the topic, as the lists go by their
-words too: "industrial case study" brings up any industry. To change them give them all,
-as they replace those from before. The years need no judging: the program leaves papers
-from outside them out, but for those that `seed --id` names. Every note answers the
-fields in words, and a facet with one of its values.
+words too: "industrial case study" brings up any industry. To change them give them all.
+The program leaves out papers from outside the years, but for those that `seed --id`
+names. Every note answers the fields in words, and a facet with one of its values.
 
 Done when the human has confirmed the question, scope, years, criteria and must-includes
 as you stated them back, and `init` holds the first four.
 
 ## 2. Seed
 
-`seed DIR --query "..." --query "..."` with several distinct phrasings, since other
-words surface other subfields, and `--id` for each must-include paper, which the lists
-then mark. Read one that S2 does not have by yourself, and name it in the summary.
+`seed DIR --query "..." --query "..."` with several distinct phrasings of 2 to 4 words:
+other words surface other subfields, and a long phrase finds next to nothing. Give
+`--id` for each must-include paper, which the lists then mark. Read one that S2 does not
+have by yourself, and name it in the summary.
 
 Then, and again after each trace, `dupes DIR` lists records that are, or may be, one
 work, so that you judge it once. `merge DIR` folds the certain ones; check each group
@@ -83,10 +82,9 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 ## 3. Triage
 
 `show DIR frontier` lists what nobody has judged, the most promising first: papers tied
-to the survey, and papers that read like those you graded 3 and up and unlike those you
-graded lower. Every batch of grades makes the order better, so read fifty or so from the
-top with `--top`, record all their grades in one call, and list again. The first list
-goes by the question, the target, the criteria, the searches and the must-includes.
+to the survey, or that read like those you graded 3 and up. Every batch of grades makes
+the order better, so read fifty or so from the top with `--top`, record all their grades
+in one call, and list again.
 
 Judge by title, and by abstract with `show DIR frontier --full`. The criteria, which every
 list shows, say what the question asks for, and a paper gets one grade, for how much it
@@ -120,18 +118,17 @@ its own reader and its own lane of the atlas.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list, that
 held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
-counts as never read, and the coverage says what that rests on. The more you have found,
-the fewer in a row are enough. The count stops at the first paper that you pass over, so
-grade the top of the list without gaps. Two flags do not wait for it: `--reviewed` when
-you read every title that is left and none matters, and `--early` when the human wants a
-small survey.
+counts as never read. The count stops at the first paper that you pass over, so grade the
+top of the list without gaps. Two flags do not wait for it: `--reviewed` when you read
+every title that is left and none matters, and `--early` when the human wants a small
+survey.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
-and `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every
-paper listed, the same again if it holds, until two lists in a row move none in or out of
-the survey. Then `init DIR --grades-hold` keeps the rest. That order does not know the
-scope, so find what a wider one lets in with `--title WORDS`. When only the wording
-changes, give `--grades-hold` along with it.
+and `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every paper
+listed, the same again if it holds, until two lists in a row move none in or out of the
+survey. Then `init DIR --grades-hold` keeps the rest. That order does not know the scope,
+so find what a wider one lets in with `--title WORDS`. When only the wording changes, give
+`--grades-hold` along with it.
 
 Done when the frontier is empty, no grade is in doubt, and a check-in that is due is over.
 
@@ -158,27 +155,26 @@ Other years put no grade in doubt, but the searches have to be made again.
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. What it finds is the next
-frontier. Go back to step 3 until `status DIR` says SATURATED. It does when two ways to
-find papers have run dry: no paper of grade 4 and up is left to trace, and since the last
-new one of these came in, new searches returned enough papers, known or not.
+frontier. Go back to step 3 until `status DIR` says SATURATED: no paper of grade 4 and up
+is left to trace, and enough papers that new searches returned, known or not, held no new
+one.
 
-- **Search again once nothing is left to trace**, as the `next:` line says: in words that
-  the papers of grade 4 and 5 use and no search had yet. Do it sooner when many papers
-  have no reference list, which publishers often withhold: a trace then finds only who
-  cites them.
+- **Search again once nothing is left to trace**, in words that the papers of grade 4 and
+  5 use and no search had yet. Do it sooner when many papers have no reference list, which
+  publishers often withhold: a trace then finds only who cites them.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
   you have a reason to leave out.
 - **Watch for drift**: a round whose new papers all belong to one downstream sub-field
-  that cites the topic but does not answer the question. List the cluster with
-  `show DIR frontier --title WORDS`. No paper of it bears on the answer, so none gets
-  more than a 3, and `trace` leaves them alone.
+  that cites the topic but does not answer the question. List it with
+  `show DIR frontier --title WORDS`, and give none more than a 3, so that `trace` leaves
+  them alone.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
 - **You may stop sooner** when the human wants a small survey, or when each step in
   `status` brings few new papers for what it looked at. Empty the frontier first, with
-  `set-aside DIR --early` if need be. Leave the "not saturated" that the coverage then
-  has, and say beside it why you stopped.
+  `set-aside DIR --early` if need be, and say beside the "not saturated" of the coverage
+  why you stopped.
 - When arXiv did not answer, run the command it prints later.
 
 ## 5. Read the core
@@ -195,11 +191,10 @@ the survey stays unread.
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
 disagree. Start all readers at once, one subagent per thread, each with the output of
 `brief DIR THREAD` word for word. `--focus` adds what matters most; a question in it needs
-a `--field` of `init DIR` as well, for the answer to have a place in the notes. Each
-reader also names what its papers build on and the survey may lack: bring it in with
-`seed DIR --title TITLE`, grade what is new, and judge again what it says was found
-before and left out. With a new 4 or 5 the search is open again, so go on from the
-`next:` line of `status DIR` before you write.
+a `--field` of `init DIR` as well, for the answer to have a place in the notes. Readers
+also name what the survey may lack: bring it in with `seed DIR --title TITLE`, grade what
+is new, and judge again what was found before and left out. After a new 4 or 5 go on from
+the `next:` line of `status DIR` before you write.
 
 If the question touches tools, systems or practice, start one more with
 `brief DIR --web`: citations never lead to documentation, blogs and benchmark suites. It

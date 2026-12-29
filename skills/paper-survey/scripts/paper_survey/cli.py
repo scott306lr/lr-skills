@@ -386,7 +386,10 @@ def parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="WORDS",
-        help="a search (repeatable)",
+        help=(
+            "a search of titles and abstracts; 2 to 4 words return papers up to the "
+            "limit, and a long phrase next to none (repeatable)"
+        ),
     )
     _ = p.add_argument(
         "--id",
