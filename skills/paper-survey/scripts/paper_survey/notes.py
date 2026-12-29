@@ -209,6 +209,10 @@ class Note:
         stated = self.frontmatter.get("pass", "")
         return int(stated) if stated in _ENUMS["pass"] else 0
 
+    @property
+    def is_counter(self) -> bool:
+        return self.frontmatter.get("counter", "").lower() == "true"
+
     def answer(self, name: str) -> str:
         """The answer to a field by exact name, else by one that is meant for it. Survey
         fields win over Interrogation."""
@@ -325,8 +329,8 @@ def _thread(survey: Survey, note: Note) -> str:
 # -- check ---------------------------------------------------------------------
 def problems(survey: Survey, notes: Collection[Note]) -> list[str]:
     """What is wrong: every pass is one and every thread one of the survey's; a note
-    that was read is complete, has a thread and has valid facets; no two notes are on
-    one work."""
+    that was read is complete, says how deeply, has a thread and has valid facets; no
+    two notes are on one work."""
     config = survey.config
     out: list[str] = []
     for note in notes:
@@ -334,11 +338,14 @@ def problems(survey: Survey, notes: Collection[Note]) -> list[str]:
         read = not _is_unread(survey, note)
         # What a note that was read must have, and what no note may get wrong.
         needed = [*config.facets, "thread"] if read else []
-        for name in dict.fromkeys(["pass", "thread", *needed]):
+        for name in dict.fromkeys(["pass", "thread", "counter", *needed]):
             value = stated.get(name, "")
             problem = edit_problem(config, name, value)
             if problem and (value or name in needed):
                 out.append(f"{where}: {problem}")
+        if read and stated.get("pass", "") in {"", "0"}:
+            how = "pass=2 when the full text was read, pass=1 when only the abstract"
+            out.append(f"{where}: it is filled in, but states no pass: {how}")
         if read and (blank := note.unanswered(config)):
             out.append(f"{where}: {_no_answer(blank)}")
     return out + shared(survey, notes)
@@ -451,7 +458,8 @@ def edit_problem(config: Config, field: str, value: str) -> str | None:
         allowed = tuple(config.threads)
     if field in config.facets:
         allowed = config.facets[field].values
-    if allowed and value not in allowed:
+    # YAML writes true as `True` too.
+    if allowed and (value.lower() if field == "counter" else value) not in allowed:
         return f"{field}={value or '(blank)'} not in {list(allowed)}"
     return None
 

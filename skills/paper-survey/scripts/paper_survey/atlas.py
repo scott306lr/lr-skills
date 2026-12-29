@@ -178,7 +178,7 @@ def _work(
         "arxiv": paper.arxiv if paper else "",
         "url": paper.url if paper else "",
         "pass": reading_pass,
-        "counter": stated.get("counter", "").lower() == "true",
+        "counter": note.is_counter,
         "background": note.thread in cfg.get("background_threads", []),
         "role": role,
         "facets": {name: stated.get(name, "") for name in config.facets},

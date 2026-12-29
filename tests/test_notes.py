@@ -411,6 +411,28 @@ def test_a_paper_read_from_its_abstract_is_done_and_named(read: Folder) -> None:
     assert "thread B has no note left" in read.run("brief", "B", code=1).err
 
 
+@pytest.mark.parametrize("stated", ["pass:", "pass: 0"])
+def test_a_note_that_was_read_says_how_deeply(read: Folder, stated: str) -> None:
+    complete(read)
+    note = read.note("k1")
+    rewrite(note, ("pass: 2\n", f"{stated}\n"))
+    out = read.run("check-notes", code=1).out
+    assert f"{note.stem}: it is filled in, but states no pass: pass=2 when" in out
+    assert "so nothing recorded" in out
+
+
+def test_a_counter_paper_is_marked_in_words_the_atlas_knows(read: Folder) -> None:
+    complete(read)
+    note = read.note("k1")
+    read.note("k2").unlink()
+    line = re.compile("^counter:.*$", re.MULTILINE)
+    for stated, code in (("yes", 1), ("True", 0), ("false", 0), ("", 0)):
+        text = line.sub(f"counter: {stated}", note.read_text(encoding="utf-8"))
+        _ = note.write_text(text, encoding="utf-8")
+        out = read.run("check-notes", code=code).out
+        assert ("counter=yes not in ['true', 'false']" in out) == bool(code)
+
+
 def test_a_reader_checks_their_own_notes_only(read: Folder) -> None:
     mine, other = read.note("k1").stem, read.note("k2")
     rewrite(other, ("thread: ", "thread: Z"))
