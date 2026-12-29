@@ -75,10 +75,6 @@ other words surface other subfields, and a long phrase finds next to nothing. Gi
 `--id` for each must-include paper, which the lists then mark. Read one that S2 does not
 have by yourself, and name it in the summary.
 
-Then, and again after each trace, `dupes DIR` lists records that are, or may be, one
-work, so that you judge it once. `merge DIR` folds the certain ones; check each group
-that is only alike, and fold a real one with `merge DIR ID ID`.
-
 ## 3. Triage
 
 `show DIR frontier` lists what nobody has judged, the most promising first: papers tied
@@ -132,7 +128,11 @@ survey. Then `init DIR --grades-hold` keeps the rest. That order does not know t
 so find what a wider one lets in with `--title WORDS`. When only the wording changes, give
 `--grades-hold` along with it.
 
-Done when the frontier is empty, no grade is in doubt, and a check-in that is due is over.
+Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work, but
+for the many look-alikes that are out of the survey. `merge DIR` folds the certain ones;
+check each group that is only alike, and fold a real one with `merge DIR ID ID`.
+
+Done when no grade is in doubt either, and a check-in that is due is over.
 
 ### Check in, twice
 
