@@ -7,7 +7,6 @@ nothing and adds nothing.
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING
 
 from paper_survey.s2 import S2, S2Error
@@ -20,12 +19,13 @@ if TYPE_CHECKING:
     from paper_survey.folder import Survey
 
 
-def _add_must_include(client: S2, survey: Survey, ident: str) -> int:
-    """Look a paper up and enter it. Returns the number of new papers."""
-    p = client.lookup(ident)
-    new = survey.add_named(ident, p)
-    found = (p.get("title") or "")[:70] if p else "not in S2"
-    warn(f"must-include {ident}: {found}")
+def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int:
+    """Look papers up and enter them. Returns the number of new papers."""
+    new = 0
+    for ident, p in zip(idents, client.lookup(idents), strict=True):
+        new += survey.add_named(ident, p)
+        found = (p.get("title") or "")[:70] if p else "not in S2"
+        warn(f"must-include {ident}: {found}")
     return new
 
 
@@ -48,21 +48,17 @@ def seed(
     limit: int,
     year: str | None,
 ) -> int:
-    """Enter papers. An id or query S2 refuses is reported and does not keep the others
-    from being asked for; when S2 stops answering, its S2Error goes to the caller."""
-    new = 0
+    """Enter papers. A query S2 refuses is reported and does not keep the others from
+    being asked for; when S2 stops answering, its S2Error goes to the caller."""
+    new = _add_must_includes(client, survey, ids)
     refused: list[str] = []
-    asked = [(f"id {i!r}", partial(_add_must_include, client, survey, i)) for i in ids]
     for query in queries:
-        run = partial(_run_query, client, survey, query, limit, year)
-        asked.append((f"search {query!r}", run))
-    for what, ask in asked:
         try:
-            new += ask()
+            new += _run_query(client, survey, query, limit, year)
         except S2Error as e:
             if e.code is None:
                 raise
-            refused.append(f"{what}: {e}")
+            refused.append(f"search {query!r}: {e}")
     say(f"seeded: +{new} new papers, {len(survey.papers)} found so far")
     absent = [i for i in ids if i in survey.must_include and not survey.must_include[i]]
     if absent:

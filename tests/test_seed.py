@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from paper_survey.s2 import ADDRESS
 
 from tests.support import Folder, Outside, commands_in, record, refusal
 
@@ -223,11 +224,39 @@ def test_a_key_that_s2_rejects_stops_the_run_at_once(
     assert not any("q2" in address for address in outside.asked)
 
 
-def test_an_id_s2_refuses_does_not_block_the_queries(
+def test_a_query_s2_refuses_does_not_block_the_others(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q2"] = [SEEDED]
+    outside.fails("q1", lambda: refusal(400))
+    done = folder.run("seed", "--query", "q1", "--query", "q2", code=1)
+    assert "refused: search 'q1': HTTP 400" in done.err
+    assert "a1" in folder.papers()
+
+
+def test_ids_that_mean_nothing_to_s2_do_not_block_the_queries(
     folder: Folder, outside: Outside
 ) -> None:
     outside.hits["q1"] = [SEEDED]
-    outside.fails("not an id", lambda: refusal(400))
-    done = folder.run("seed", "--id", "not an id", "--query", "q1", code=1)
-    assert "refused: id 'not an id': HTTP 400" in done.err
+    outside.fails(f"{ADDRESS}/paper/batch", lambda: refusal(400))
+    done = folder.run("seed", "--id", "not an id", "--query", "q1")
+    assert "not in S2: not an id" in done.out
     assert "a1" in folder.papers()
+
+
+def test_many_ids_are_one_request_and_each_is_asked_for_once(
+    folder: Folder, outside: Outside
+) -> None:
+    ids = [f"2601.0000{i}" for i in range(5)]
+    for i in (*ids[:3], ids[4]):
+        outside.papers[f"ARXIV:{i}"] = record(f"p{i[-1]}", f"Paper {i}", arxiv=i)
+    flags = [flag for i in ids for flag in ("--id", i)]
+    done = folder.run("seed", *flags[:-2])
+    assert "seeded: +3 new papers" in done.out
+    assert f"not in S2: {ids[3]}." in done.out
+    assert len(outside.asked) == 1
+
+    outside.papers[f"ARXIV:{ids[3]}"] = record("p3", "Paper that came late")
+    assert "seeded: +2 new papers" in folder.run("seed", *flags).out
+    assert set(folder.papers()) == {"p0", "p1", "p2", "p3", "p4"}
+    assert outside.posted == [f"ARXIV:{i}" for i in ids[3:]]

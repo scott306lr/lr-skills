@@ -37,7 +37,7 @@ from urllib.error import HTTPError
 from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 ADDRESS = "api.semanticscholar.org/graph/v1"
@@ -271,6 +271,12 @@ class _Request:
         return f"{name}.json"
 
 
+def _paper_request(ref: str) -> _Request:
+    """What asks for one paper by itself."""
+    path = f"/paper/{urllib.parse.quote(ref, safe=':/')}"
+    return _Request(path, {"fields": PAPER_FIELDS})
+
+
 def _cached_answer(path: Path) -> object | None:
     """The answer kept there, or None when there is none or only half of one, as a
     run that was killed could once leave behind."""
@@ -487,50 +493,53 @@ class S2:
                 break
         return out
 
-    def paper(self, pid: str) -> S2Paper:
-        path = f"/paper/{urllib.parse.quote(pid, safe=':/')}"
-        answer = self._answer(_Request(path, {"fields": PAPER_FIELDS}))
-        return cast("S2Paper", answer)
-
-    def lookup(self, ident: str) -> S2Paper | None:
-        """The record for an arXiv id, DOI or S2 id (see paper_ref), or None
-        when S2 has no such paper."""
-        try:
-            return self.paper(paper_ref(ident))
-        except S2Error as e:
-            if e.code == NOT_FOUND:
-                return None
-            raise
+    def lookup(self, idents: Sequence[str]) -> list[S2Paper | None]:
+        """The record for each arXiv id, DOI or S2 id (see paper_ref), None where S2
+        has no such paper. Each is kept as the answer about that id alone, so what is
+        asked for beside it next time does not matter."""
+        requests = {ident: _paper_request(paper_ref(ident)) for ident in idents}
+        found = {ident: self._kept(request) for ident, request in requests.items()}
+        missing = [ident for ident, record in found.items() if record is None]
+        refs = [paper_ref(ident) for ident in missing]
+        records = self._batch("/paper/batch", refs, PAPER_FIELDS, 500, self._ask)
+        for ident, record in zip(missing, records, strict=True):
+            if record:
+                self._keep(requests[ident], record)
+                found[ident] = record
+        return [cast("S2Paper | None", found[ident]) for ident in idents]
 
     def _batch(
-        self, path: str, ids: Sequence[str], fields: str, size: int
+        self,
+        path: str,
+        ids: Sequence[str],
+        fields: str,
+        size: int,
+        ask: Callable[[_Request], object],
     ) -> Iterator[object]:
-        """POST ids `size` at a time, yielding a record per id S2 knows."""
+        """POST ids `size` at a time, yielding for each its record, or None when S2
+        does not know it."""
         for i in range(0, len(ids), size):
-            body = {"ids": ids[i : i + size]}
+            some = ids[i : i + size]
             try:
-                answer = self._answer(_Request(path, {"fields": fields}, body))
+                answer = ask(_Request(path, {"fields": fields}, {"ids": some}))
             except S2Error as e:
                 if e.code != MALFORMED:
                     raise
                 # Of what we send only the ids vary, so S2 can make nothing of them,
                 # and will not the next time.
-                warn(f"  S2 took none of {len(body['ids'])} id(s): {e}")
-                continue
-            yield from filter(None, cast("list[object]", answer or []))
+                warn(f"  S2 took none of {len(some)} id(s): {e}")
+                answer = [None] * len(some)
+            yield from cast("list[object]", answer)
 
     def batch(self, ids: Sequence[str], fields: str = PAPER_FIELDS) -> list[S2Paper]:
         """Records for many papers at once; ids S2 does not know are dropped."""
-        return cast(
-            "list[S2Paper]", list(self._batch("/paper/batch", ids, fields, 500))
-        )
+        records = self._batch("/paper/batch", ids, fields, 500, self._answer)
+        return cast("list[S2Paper]", list(filter(None, records)))
 
     def author_batch(self, ids: Sequence[str]) -> list[S2Profile]:
         """Profiles for many author ids at once; unknown ids are dropped."""
-        return cast(
-            "list[S2Profile]",
-            list(self._batch("/author/batch", ids, AUTHOR_FIELDS, 1000)),
-        )
+        profiles = self._batch("/author/batch", ids, AUTHOR_FIELDS, 1000, self._answer)
+        return cast("list[S2Profile]", list(filter(None, profiles)))
 
     def match(self, title: str) -> S2Paper | None:
         """S2's single best title match, or None (S2 answers 404 for no match, and

@@ -120,29 +120,24 @@ def test_a_search_reads_as_many_pages_as_it_needs(outside: Outside) -> None:
 
 def test_a_lookup_finds_nothing_only_when_s2_says_so(outside: Outside) -> None:
     client = S2(outside.world())
-    assert client.lookup("2601.22484") is None
+    outside.papers["ARXIV:2601.00001"] = there = record("p1", "A paper")
+    assert client.lookup(["2601.22484", "2601.00001"]) == [None, there]
     outside.goes_down_for("ARXIV:2601.22484")
     with pytest.raises(S2Error):
-        _ = client.lookup("2601.22484")
+        _ = client.lookup(["2601.22484", "2601.00001"])
 
 
 def test_a_refusal_says_why(outside: Outside) -> None:
     outside.env["S2_API_KEY"] = KEY
-    outside.fails("p1", lambda: refusal(400))
-    outside.fails("p2", lambda: refusal(403))
+    outside.fails("x", lambda: refusal(400))
+    outside.fails("y", lambda: refusal(403))
     client = S2(outside.world())
     with pytest.raises(S2Error, match=r"HTTP 400 for https:.*: no") as stop:
-        _ = client.paper("p1")
+        _ = client.search("x", limit=1)
     assert stop.value.code == 400
     with pytest.raises(S2Error, match=r"rejected the API key from \$S2_") as stop:
-        _ = client.paper("p2")
+        _ = client.search("y", limit=1)
     assert stop.value.code is None  # as any other request would fare
-
-
-def test_an_id_is_encoded_in_the_address(outside: Outside) -> None:
-    with pytest.raises(S2Error, match="HTTP 404"):
-        _ = S2(outside.world()).paper("no such/id é#1")
-    assert "/paper/no%20such/id%20%C3%A9%231?" in outside.asked[0]
 
 
 def test_what_s2_does_not_know_is_nothing_and_no_failure(
@@ -373,6 +368,6 @@ def test_a_refusal_whose_text_is_cut_off_is_still_a_refusal(
 ) -> None:
     unreadable = io.BufferedWriter(io.BytesIO())  # read() raises an OSError
     error = HTTPError("", 400, "", email.message.Message(), unreadable)
-    outside.fails("p1", lambda: error)
+    outside.fails("x", lambda: error)
     with pytest.raises(S2Error, match="HTTP 400 for https://"):
-        _ = S2(outside.world()).paper("p1")
+        _ = S2(outside.world()).search("x", limit=1)

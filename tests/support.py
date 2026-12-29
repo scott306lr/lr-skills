@@ -71,6 +71,7 @@ class Outside:
         self._broken: dict[str, Iterator[Callable[[], Exception]]] = {}
         self._meanwhile: dict[str, Callable[[], object]] = {}
         self.asked: list[str] = []  # every address, in order
+        self.posted: list[str] = []  # the ids of the last request for many
         self.sent: Mapping[str, str] = {}  # the headers of the last request
         self.waits: list[float] = []
         self.clock: float = 1_800_000_000.0
@@ -169,12 +170,15 @@ class Outside:
     def _s2(self, path: str, asked: dict[str, str], data: bytes | None) -> object:
         if data:
             ids = cast("dict[str, list[str]]", json.loads(data))["ids"]
+            self.posted = ids
             if path == "/author/batch":
                 return [self.authors.get(i) for i in ids]
             fields = asked["fields"].split(",")
             ways = {field.partition(".")[0] for field in fields if "." in field}
             if ways:
                 return self._linked(ids, ways)
+            for i in ids:
+                self._check(i)
             return [self.papers.get(i) for i in ids]
         name = asked.get("query") or urllib.parse.unquote(path.removeprefix("/paper/"))
         self._check(name, name.partition("/")[0])
