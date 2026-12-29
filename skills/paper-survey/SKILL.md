@@ -31,12 +31,13 @@ you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
 **First run `check`.** It says whether the Semantic Scholar (S2) key works. If it does
 not, stop and tell the human what it said, with the path of the README it names: the
 section "Set up your Semantic Scholar key" there has the commands to run in their own
-terminal. Never ask for the key in the chat, where it would stay on record.
+terminal. Never ask for the key in the chat, where it would stay on record. If it says
+that S2 is busy, the key is fine: tell the human, and run it again in some minutes.
 
-S2 allows one request a second, so searches and traces take minutes; run a long one in
-the background. The program waits out a rate limit by itself. When it says `stopped`,
-S2 did not answer or refused the key: tell the human, and once `check` passes run the
-`next:` command, which goes on from there.
+S2 allows one request a second and refuses many when it is busy, so searches and traces
+may take minutes; run a long one in the background. The program waits out a refusal by
+itself. When it says `stopped`, S2 did not answer or refused the key: tell the human
+which, and once `check` passes run the `next:` command, which goes on from there.
 
 ## 1. Agree on the frame
 

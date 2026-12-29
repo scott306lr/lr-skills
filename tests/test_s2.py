@@ -82,6 +82,7 @@ def test_a_refusal_that_will_pass_holds_back_every_client(
     with pytest.raises(S2Error) as stop:
         _ = S2(outside.world()).search("x", limit=1)
     assert stop.value.code is None
+    assert f"in 8 tries, the last one [{code}] {what}" in str(stop.value)
     assert outside.waits == [pytest.approx(7)] * 7  # between eight tries
     # The README tells a reader of these words what to do.
     assert f"[{code}] {what}, next request in 7s (1/8)" in capsys.readouterr().err
@@ -308,6 +309,28 @@ def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
         _ = client.search("y", limit=1)
     assert KEY not in str(stop.value)
     assert (len(outside.asked), outside.waits) == (1, [])
+
+
+def test_check_tells_a_busy_s2_and_a_dead_line_from_a_bad_key(
+    outside: Outside, runner: Runner
+) -> None:
+    outside.env["S2_API_KEY"] = KEY
+    outside.fails(PROBE, lambda: refusal(429))
+    done = runner.run("check", code=1)
+    assert "It is busy, and nothing is wrong with your key" in done.err
+    assert "Run this again later." in done.err
+    assert "How to get a key" not in done.err
+    outside.goes_down_for(PROBE)
+    done = runner.run("check", code=1)
+    assert "See whether this machine is online" in done.err
+    assert "key" not in done.err
+
+
+def test_whom_s2_refuses_without_a_key_is_told_to_get_one(outside: Outside) -> None:
+    outside.fails("x", lambda: refusal(429))
+    with pytest.raises(S2Error, match="without a key") as stop:
+        _ = S2(outside.world()).search("x", limit=1)
+    assert "How to get a key" in str(stop.value)
 
 
 def test_check_fails_when_s2_refuses_the_key(outside: Outside, runner: Runner) -> None:

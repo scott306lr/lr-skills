@@ -111,7 +111,8 @@ Each survey is one folder of plain files:
 | the key contains characters that no key has, or has length N | paste it again: something else came along with it, or part of it is missing |
 | S2 rejected the API key (403) | the key was mistyped or is no longer valid: paste it again or request a new one |
 | rate-limited, or server error | wait; it slows down and tries again by itself |
-| stopped | it gave up waiting: try again later. What was done is kept |
+| did not answer in 8 tries, and it is busy | your key is fine: run the same again later, and it goes on from what was done |
+| did not answer in 8 tries, the last one a network error | see whether you are online, then run the same again |
 
 ## What it touches
 

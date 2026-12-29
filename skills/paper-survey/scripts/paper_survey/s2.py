@@ -8,16 +8,25 @@ Key resolution order:
      fails without a key)
 
 Responses are cached under <cache_dir>/<sha1>.json keyed by method+url+body,
-so re-runs never refetch. Delete the cache dir to force a refresh.
+so re-runs never refetch. When one request asks for many papers, what it says of
+each is kept as the answer to the request for that paper alone. Delete the cache
+dir to force a refresh.
 
 A key that cannot be right is never sent: the first answer that is not in the
 cache fails with what is wrong with it. No message ever holds the key.
 
-Rate: S2 gives a key 1 request per second across all endpoints and requires
-exponential backoff on 429 (semanticscholar.org/product/api, read 2026-11).
+Rate: S2 gives a key 1 request per second across all endpoints, and may throttle
+further "during periods of heavy use" (semanticscholar.org/product/api, read
+2026-12-29). That page and its tutorial ask for batch requests, and say nothing of
+backoff. The last release notes, of 2024-11, required it to be exponential:
+https://github.com/allenai/s2-folks/blob/d68255265f2bd65c1ba0f33e6f1da845cf9b6996/API_RELEASE_NOTES.md
 Every request, from every process on this machine, takes its turn at one
 gate file, and a 429 or a server error (5xx) holds the gate shut for the
 backoff, so concurrent runs share the one budget and back off together.
+
+Waiting does not prevent a 429. On 2026-12-29 S2 gave one to 10 of 17 requests that
+were 2 to 10 s apart, of every kind and without a Retry-After. So what counts is to
+send few: ask for many papers in one request wherever S2 can answer so.
 """
 
 from __future__ import annotations
@@ -419,6 +428,15 @@ class S2:
             msg += f": {e.read().decode(errors='replace')[:200]}"
         return S2Error(msg, code=e.code)
 
+    def _busy_advice(self) -> str:
+        """What to do when S2 refuses every request for now."""
+        if self._key:
+            return (
+                "It is busy, and nothing is wrong with your key: a wrong one gets a "
+                "403. Run this again later."
+            )
+        return f"It mostly is too busy for those without a key.{KEY_HELP}"
+
     def _kept(self, request: _Request) -> object | None:
         """The answer in the cache, or None when there is none."""
         if not self._cache_dir:
@@ -449,6 +467,7 @@ class S2:
             headers["Content-Type"] = "application/json"
         if self._key:
             headers["x-api-key"] = self._key
+        trouble, advice = "", ""
         for attempt in range(self._tries):
             self._at_gate()
             now = self._world.now()
@@ -460,9 +479,11 @@ class S2:
                     raise self._refusal(e, request.address) from e
                 what = "rate-limited" if e.code in BUSY else "server error"
                 trouble = f"[{e.code}] {what}"
+                advice = self._busy_advice()
                 backoff = retry_wait(attempt, e.headers.get("Retry-After"), now)
             except NO_ANSWER as e:
                 trouble = f"network error {e!r}"
+                advice = "See whether this machine is online, then run this again."
                 backoff = retry_wait(attempt, None, now)
             # hold the gate even after the last attempt: whoever asks next, this
             # process or another, starts no sooner
@@ -471,7 +492,10 @@ class S2:
                 f"  {trouble}, next request in {backoff:g}s",
                 f"({attempt + 1}/{self._tries})",
             )
-        msg = f"exhausted {self._tries} retries for https://{request.address}"
+        msg = (
+            f"Semantic Scholar did not answer in {self._tries} tries, the last one "
+            f"{trouble}. {advice}"
+        )
         raise S2Error(msg)
 
     def search(self, query: str, limit: int, year: str | None = None) -> list[S2Paper]:
