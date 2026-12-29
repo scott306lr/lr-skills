@@ -246,8 +246,7 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     if not shown:
         return 0
     if view == "survey":
-        choose = "names the ones to read: some of each thread, and the counter-papers"
-        say_next(survey, choose, "note", survey.dir, "ID")
+        say_next(survey, "names the ones to read", "note", survey.dir, "ID")
     elif view != "hubs":
         takes = f"takes '{LINE}' lines"
         if view == "frontier" and (

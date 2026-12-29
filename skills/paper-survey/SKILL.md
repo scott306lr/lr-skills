@@ -168,8 +168,9 @@ that others would have shown, if many were missing.
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
   when many papers have no reference list, as `trace` then finds only who cites them.
-- **Claim saturation only when `status` does**, and check it first: the top of
-  `show DIR hubs`, what the survey cites most, should be in it, or left out for a reason.
+- **Claim saturation only when `status` does**, after a second look at the core: judge by
+  abstract what `show DIR hubs --top 150`, the papers the survey cites most, has on the
+  question below grade 3.
 - **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
   topic but does not answer the question. Give none more than a 3, so that `trace` leaves
   them alone; `show DIR frontier --title WORDS` lists them.
@@ -183,20 +184,26 @@ that others would have shown, if many were missing.
 
 ## 5. Read the core
 
-`show DIR survey --to-read` ranks what nobody has read in depth: by grade, and within a
-grade by the ties to the rest of the survey. `--by` changes the order within a grade.
-Choose the top, and add what a ranking cannot judge: a central paper of every thread, and
-the strongest **counter-papers**, since a set of supporters only confirms itself.
+`show DIR survey --to-read` ranks what nobody has read in depth by grade, and within a
+grade by ties to the survey, which favor old papers. Choose from each, for every thread,
+down to the 4s:
+
+- **core papers**, first in their grade with `--by foundations`;
+- the **state of the art**: what recent comparisons and `web-sources.md` find best, and
+  those comparisons, above all by people with no method in them;
+- **new directions**, first in their grade with `--by recent`: papers that start
+  something;
+- the strongest **counter-papers**, since a set of supporters only confirms itself.
 
 `note DIR ID ID` makes a note for each. Start one subagent per thread, all at once, each
 with the output of `brief DIR THREAD` word for word: one who reads the 6 to 10 papers of a
 thread sees where they disagree. `--focus` adds what matters most; a question in it needs
 a `--field` of `init DIR` too. Readers also name what the survey may lack: bring it in
-with `seed DIR --title TITLE`, grade what is new, and judge again what was left out. After
-a new 4 or 5 go on from the `next:` line of `status DIR` before you write.
+with `seed DIR --title TITLE`, grade it, and judge again what was left out. After a new 4
+or 5 go on from the `next:` line of `status DIR` before you write.
 
-With a `web-sources.md`, give out `brief DIR --web` again then: it has what the papers
-claim held against today's docs.
+Once the core is read, with a `web-sources.md`, give out `brief DIR --web` again: it has
+what the papers claim held against today's docs.
 
 Done when `check-notes DIR` passes, which records what was read. If a reading changes the
 question, go back to step 3.
