@@ -17,12 +17,12 @@ What results rely on:
 - One entry point, `scripts/survey.py COMMAND DIR ...`, always in that order:
   - `check` the key works (no DIR); `init` create or extend the survey
   - `seed` search or add papers by id; `trace` follow citations
-  - `show DIR VIEW` where VIEW is frontier, discarded, keeps, hubs or core
+  - `show DIR VIEW` where VIEW is frontier, maybes, discarded, keeps, core or hubs
   - `triage` decisions from stdin; `discard-rest` the unread tail by rule
   - `status` counts, saturation, what needs attention, `--provenance`
   - `dupes` report; `merge` fold
   - `note` scaffold; `note-set` edit; `note-find` look up; `brief` one reader's prompt
-  - `check-notes` lint, then carry pass and thread into the store
+  - `check-notes` lint, then carry pass and thread into the survey
   - `atlas` build the page, with summary lists and research groups filled in for
     the user; `atlas-diff` compare two pages
   - `repos` live facts about code repos (no DIR)
@@ -33,7 +33,10 @@ What results rely on:
   my-claude-setup is private. The README's install commands already name that repo.
 
 # Next
-- Replace the nine scripts' own command lines with `survey.py`, and rewrite
-  `SKILL.md` around the new commands.
-- Trial as a stranger: install into an empty config, small real survey, a picture of
-  the map in the README, fix what hurts (waiting for `survey.py`).
+- Fix what the trial found in the map: works past the right edge that nobody sees, a
+  year taken from S2 with a month from arXiv, mistakes in `atlas.json` that pass
+  silently or end in a traceback, no credit to Semantic Scholar on the page.
+- Fix what the trial found in the commands and instructions: `check-notes` passing
+  with nothing read, a coverage block without the verdict, `--full` cutting the
+  abstract, no place for the scope, no rule for `maybe` or for a small survey.
+- Put a picture of the map in the README (waiting for the map).
