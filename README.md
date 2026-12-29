@@ -9,11 +9,11 @@ A chat answer names the papers a model remembers. This builds the citation graph
 from [Semantic Scholar](https://www.semanticscholar.org/), grades every paper by how much
 it matters to your question, and tells you what it did not read.
 
-![The map of a small survey: a timeline for each of two sub-topics with the citation links of one paper, that paper's details, and the open questions the survey found](docs/atlas.png)
+![The map of a survey on speculative decoding: a timeline with a lane for each of five sub-topics, the citation links of one selected paper, and beside it that paper's grade, problem, findings and the papers it builds on](docs/atlas.png)
 
-*The map of a small survey, which followed citations for two rounds and read six papers
-in depth. The picture is of an earlier version, which had no ranked list, no choice of
-importance and only the papers read in depth.*
+*The map of a survey on speculative decoding, which followed citations for two rounds and
+read 13 papers in depth. It opens at the papers of grade 4 and 5, here 60 of 170. The
+plain circles are papers that were graded and not read in depth.*
 
 ## Quickstart
 
@@ -58,7 +58,8 @@ page is detail.
 ## What happens in a survey
 
 1. **Frame.** You agree on the question, the scope, the years, what makes a paper matter
-   to you, and the papers that must be in.
+   to you, and the papers that must be in. Papers from other years stay out, but for those
+   you name.
 2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
    to 5 by title and abstract. From 3 up it is in the survey. What is tied to it by
    citations, or reads like it, comes first in the list, and after enough papers in a row
@@ -68,7 +69,8 @@ page is detail.
    the searches or any grade. It asks once more after the first round of citations and then
    runs to the end. For a survey without stops, say so when you start.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
-   and 3 repeat until neither citations nor new searches bring more of them.
+   and 3 repeat until neither citations nor new searches bring more of them. When a survey
+   stops before that, the summary says so.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a
    note for each paper.
 5. **Summarize.** You get the reading list, the state of the field, open questions,
@@ -88,9 +90,10 @@ Each survey is one folder of plain files:
 |---|---|
 | `SUMMARY.md` | the reading list and the state of the field |
 | `notes/` | one note per paper read in depth |
-| `atlas.html` | the interactive map, in a single file |
+| `web-sources.md` | what the web says, when your question is about tools or practice |
+| `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
-| `meta.json` | the question, the scope, your criteria, the sub-topics and the search history |
+| `meta.json` | the question, the scope, the years, your criteria, the sub-topics and the search history |
 | `.cache/` | answers from Semantic Scholar, so nothing is asked twice, and the last list that Claude saw |
 
 ## Your key
@@ -126,7 +129,8 @@ Each survey is one folder of plain files:
   pace.
 - Nothing is published unless you ask to share it. If you share a survey, credit Semantic
   Scholar, as [its license](https://www.semanticscholar.org/product/api/license)
-  requires. The map does so by itself.
+  requires. The map does so by itself. It also holds the abstracts of its papers, which
+  keep licences of their own, so mind that when you share it.
 
 ## License
 
