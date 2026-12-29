@@ -554,8 +554,9 @@ def parser() -> argparse.ArgumentParser:
         _trace,
         "follow the citations of the papers that matter most, both ways",
         (
-            f"Traces the papers of grade {TO_TRACE} and up that were not traced yet. "
-            "One run is one round."
+            f"Traces the papers of grade {TO_TRACE} and up that were not traced yet, "
+            "and asks Crossref and arXiv for the reference lists that S2 lacks, also "
+            "for those they did not answer for before. One run is one round."
         ),
     )
     _ = p.add_argument(
@@ -570,11 +571,11 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument(
         "--max-cite",
         type=int,
-        default=5000,
+        default=trace.MAX_CITE,
         metavar="N",
         help=(
             "pass over papers that more than N cite, as their citers are off-topic "
-            "(5000)"
+            f"({trace.MAX_CITE})"
         ),
     )
     _ = p.add_argument(

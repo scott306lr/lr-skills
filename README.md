@@ -99,7 +99,7 @@ Each survey is one folder of plain files:
 | `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
 | `meta.json` | the question, the scope, the years, your criteria, the sub-topics and the search history |
-| `.cache/` | answers from Semantic Scholar, so nothing is asked twice, and the last list that Claude saw |
+| `.cache/` | answers from Semantic Scholar, Crossref and arXiv, so nothing is asked twice, and the last list that Claude saw |
 
 ## Your key
 
@@ -124,14 +124,16 @@ Each survey is one folder of plain files:
 
 ## What it touches
 
-- It reads from Semantic Scholar and arXiv, and from GitHub and Hugging Face to check
-  code links. For GitHub it uses `GITHUB_TOKEN` or your `gh` login to github.com if there is
-  one.
+- It reads from Semantic Scholar and arXiv, from [Crossref](https://www.crossref.org/),
+  which has many reference lists that publishers withhold from Semantic Scholar, and from
+  GitHub and Hugging Face to check code links. Crossref gets the DOIs of the papers and the
+  name of this plugin. For GitHub it uses `GITHUB_TOKEN` or your `gh` login to github.com
+  if there is one.
 - Claude reads papers in full on arXiv or its mirror ar5iv. When your question is
   about tools or practice, it also reads documentation, blogs and forums on the web.
 - The map loads its fonts from Google each time it is opened.
-- It writes to the survey folder, and one small file in `~/.cache/s2` that keeps the
-  pace.
+- It writes to the survey folder, and two small files in `~/.cache/s2` and
+  `~/.cache/crossref` that keep the pace.
 - Nothing is published unless you ask to share it. If you share a survey, credit Semantic
   Scholar, as [its license](https://www.semanticscholar.org/product/api/license)
   requires. The map does so by itself. It also holds the abstracts of its papers, which

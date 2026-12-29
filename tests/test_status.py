@@ -430,8 +430,9 @@ def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> N
     ]
     folder.set_meta(traces=rounds)
     said = (
-        "0 of 1 papers of grade 4 and up traced both ways; 4 of the 10 traced in all "
-        "have no reference list, so nobody looked at what they cite"
+        "0 of 1 papers of grade 4 and up traced both ways; S2 has no "
+        "reference list for 7 of the 10 traced in all, and Crossref was not asked for "
+        "them yet"
     )
     out = folder.run("status", "--provenance").out
     assert f"  tracing: {said}\n" in out
@@ -456,19 +457,13 @@ def test_status_names_the_papers_without_a_reference_list_when_they_are_few(
 ) -> None:
     folder.enter(KEEP, grade=4)
     _ = folder.run("trace")
-    cite = "so nobody looked at what they cite"
-    assert f"{cite} ({KEEP['title']})\n" in folder.run("status").out
-    # A round from before their names were on record has only their number.
-    folder.enter(*(record(f"o{n}", f"Old {n}") for n in range(9)), grade=4, **TRACED)
-    before = {"round": 1, "sources": 9, "no_refs": 3}
-    folder.set_meta(traces=[before, *folder.meta()["traces"]])
+    cite = "1 of the 1 traced in all have no reference list, so nobody looked at what"
     out = folder.run("status", "--provenance").out
-    assert out.count(f"{cite} (among them {KEEP['title']})") == 2
+    assert out.count(f"{cite} they cite ({KEEP['title']})") == 2
     folder.enter(*(record(f"m{n}", f"More {n}") for n in range(8)), grade=4)
     _ = folder.run("trace")
-    assert f"12 of the 18 traced in all have no reference list, {cite}\n" in (
-        folder.run("status").out
-    )
+    said = "9 of the 9 traced in all have no reference list, so nobody looked at what"
+    assert f"{said} they cite\n" in folder.run("status").out
 
 
 def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> None:

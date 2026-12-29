@@ -40,7 +40,15 @@ from urllib.error import HTTPError
 
 from paper_survey.service import Service, UnansweredError
 from paper_survey.titles import same_title
-from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
+from paper_survey.world import (
+    NO_ANSWER,
+    PLUGIN,
+    World,
+    save_text,
+    saved_json,
+    say,
+    warn,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -79,6 +87,9 @@ MOST_CITATIONS = 9999
 # A count is from when S2 last sent the paper, so leave some room for what came since.
 # This also keeps a request to 250 ids, of the 500 allowed.
 _GROWTH = 10
+# So many records of papers or authors, without links, are not more than 10 MB. So when
+# S2 refuses no more than these, it is for their ids.
+_NOT_TOO_MUCH = 100
 # The links of one paper come in pages of at most so many.
 _PAGE = 1000
 
@@ -255,15 +266,6 @@ def _paper_request(ref: str) -> _Request:
     return _Request(path, {"fields": PAPER_FIELDS})
 
 
-def _cached_answer(path: Path) -> object | None:
-    """The answer kept there, or None when there is none or only half of one, as a
-    run that was killed could once leave behind."""
-    try:
-        return cast("object", json.loads(path.read_text(encoding="utf-8")))
-    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-
-
 # -- the links of many papers in one request --------------------------------
 def _page_request(links: Links, offset: int, limit: int) -> _Request:
     """What asks for links of one paper by itself, from `offset` on."""
@@ -382,7 +384,7 @@ class S2:
         """The answer in the cache, or None when there is none."""
         if not self._cache_dir:
             return None
-        return _cached_answer(self._cache_dir / request.file_name)
+        return saved_json(self._cache_dir / request.file_name)
 
     def _keep(self, request: _Request, answer: object) -> None:
         if self._cache_dir:
@@ -445,16 +447,34 @@ class S2:
         """The record for each arXiv id, DOI or S2 id (see paper_ref), None where S2
         has no such paper. Each is kept as the answer about that id alone, so what is
         asked for beside it next time does not matter."""
+        found = self._records(idents, again=True)
+        return [found.get(ident) for ident in idents]
+
+    def known(self, idents: Sequence[str]) -> dict[str, S2Paper]:
+        """The records of those of these papers that S2 has, by the id asked for. It is
+        not asked again for one that it does not have. So this is for ids that nobody
+        typed, of which some always lead nowhere."""
+        return self._records(idents, again=False)
+
+    def _records(self, idents: Sequence[str], *, again: bool) -> dict[str, S2Paper]:
+        """The records that S2 has of these. `again` asks also for those that it did not
+        have before, and does not keep that it has none."""
         requests = {ident: _paper_request(paper_ref(ident)) for ident in idents}
         found = {ident: self._kept(request) for ident, request in requests.items()}
-        missing = [ident for ident, record in found.items() if record is None]
+        missing = [
+            ident
+            for ident, record in found.items()
+            if record is None or (again and not record)
+        ]
         refs = [paper_ref(ident) for ident in missing]
         records = self._batch("/paper/batch", refs, PAPER_FIELDS, 500, self._ask)
         for ident, record in zip(missing, records, strict=True):
-            if record:
-                self._keep(requests[ident], record)
-                found[ident] = record
-        return [cast("S2Paper | None", found[ident]) for ident in idents]
+            found[ident] = record
+            if record or not again:
+                self._keep(requests[ident], record or {})
+        return {
+            ident: cast("S2Paper", record) for ident, record in found.items() if record
+        }
 
     def _batch(
         self,
@@ -473,6 +493,10 @@ class S2:
             except S2Error as e:
                 if e.code != MALFORMED:
                     raise
+                if len(some) > _NOT_TOO_MUCH:
+                    half = (len(some) + 1) // 2
+                    yield from self._batch(path, some, fields, half, ask)
+                    continue
                 # Of what we send only the ids vary, so S2 can make nothing of them,
                 # and will not the next time.
                 warn(f"  S2 took none of {len(some)} id(s): {e}")
@@ -584,7 +608,7 @@ def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:
     there, whatever request brought it. The same one may come up more than once, with
     different fields."""
     for path in sorted(cache_dir.glob("*.json")):
-        answer = _cached_answer(path)
+        answer = saved_json(path)
         rows = [answer]
         if isinstance(answer, list):
             rows = cast("list[object]", answer)

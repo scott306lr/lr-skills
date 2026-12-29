@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import math
+from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, cast
 from urllib.error import HTTPError
@@ -16,7 +17,8 @@ from urllib.error import HTTPError
 from paper_survey.world import NO_ANSWER, World, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Generator, Mapping
+    from typing import TextIO
 
 LONGEST_BACKOFF = 60
 _BUSY = (429, 503)
@@ -24,8 +26,8 @@ _SERVER_ERROR = 500  # and all above it
 
 
 class UnansweredError(Exception):
-    """The service did not answer in all the tries. The message says how the last one
-    ended."""
+    """The service gave no answer that can be used. The message says what came of the
+    last try."""
 
     def __init__(self, trouble: str, *, is_busy: bool) -> None:
         super().__init__(trouble)
@@ -60,13 +62,23 @@ def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
 class Service:
     """One web service. `name` is that of its folder in ~/.cache, which holds the gate.
     `turn` is how many seconds its requests are apart. `tries` is how often a request is
-    sent before it counts as unanswered; the wait doubles each time."""
+    sent before it counts as unanswered; the wait doubles each time. With `alone` a
+    request also waits until the one before it has its answer."""
 
-    def __init__(self, world: World, name: str, turn: float, tries: int) -> None:
+    def __init__(
+        self,
+        world: World,
+        name: str,
+        turn: float,
+        tries: int,
+        *,
+        alone: bool = False,
+    ) -> None:
         self._world: World = world
         self._name: str = name
         self._turn: float = turn
         self._tries: int = tries
+        self._alone: bool = alone
 
     def ask(
         self, address: str, data: bytes | None, headers: Mapping[str, str]
@@ -75,52 +87,74 @@ class Service:
         will change, and UnansweredError."""
         trouble, is_busy = "", False
         for attempt in range(self._tries):
-            self._at_gate()
-            now = self._world.now()
-            try:
-                text = self._world.fetch(address, data, headers)
-                return cast("object", json.loads(text.decode()))
-            except HTTPError as e:
-                if e.code not in _BUSY and e.code < _SERVER_ERROR:
-                    raise
-                what = "rate-limited" if e.code in _BUSY else "server error"
-                trouble, is_busy = f"[{e.code}] {what}", True
-                backoff = retry_wait(attempt, e.headers.get("Retry-After"), now)
-            except NO_ANSWER as e:
-                trouble, is_busy = f"network error {e!r}", False
-                backoff = retry_wait(attempt, None, now)
-            # hold the gate even after the last attempt: whoever asks next, this
-            # process or another, starts no sooner
-            self._at_gate(hold=backoff)
+            with self._turn_at_gate() as hold:
+                try:
+                    text = self._world.fetch(address, data, headers)
+                    return cast("object", json.loads(text.decode()))
+                except HTTPError as e:
+                    if e.code not in _BUSY and e.code < _SERVER_ERROR:
+                        raise
+                    what = "rate-limited" if e.code in _BUSY else "server error"
+                    trouble, is_busy = f"[{e.code}] {what}", True
+                    asked = e.headers.get("Retry-After")
+                except NO_ANSWER as e:
+                    trouble, is_busy, asked = f"network error {e!r}", False, None
+                backoff = retry_wait(attempt, asked, self._world.now())
+                # even after the last attempt: whoever asks next, this process or
+                # another, starts no sooner
+                hold(backoff)
             warn(
                 f"  {trouble}, next request in {backoff:g}s",
                 f"({attempt + 1}/{self._tries})",
             )
         raise UnansweredError(trouble, is_busy=is_busy)
 
-    def _at_gate(self, hold: float = 0.0) -> None:
-        """Take this request's turn at the shared gate: wait until the time in
-        the gate file, then move it one turn on. With `hold`, wait for nothing and
-        push the time at least `hold` seconds out instead (a 429's backoff),
-        which every waiting process then sits through."""
+    @contextmanager
+    def _turn_at_gate(self) -> Generator[Callable[[float], None]]:
+        """Take this request's turn: wait until the time in the gate file, then move it
+        one turn on. Gives a function that holds the gate shut for so many seconds, as
+        after a 429, which every waiting process then sits through."""
+        with self._locked_gate() as gate:
+            # a time far ahead is a stale or foreign value, not a wait to honour
+            most = LONGEST_BACKOFF + self._turn
+            wait = min(_time_in(gate) - self._world.now(), most)
+            if wait > 0:
+                self._world.wait(wait)
+            _put_time(gate, self._world.now() + self._turn)
+            if self._alone:
+                # before anyone who waits for this one to end gets to the gate
+                yield lambda seconds: self._put_off(gate, seconds)
+                return
+        yield self._hold_gate
+
+    def _hold_gate(self, seconds: float) -> None:
+        with self._locked_gate() as gate:
+            self._put_off(gate, seconds)
+
+    def _put_off(self, gate: TextIO, seconds: float) -> None:
+        """Push the time in the gate file at least so far out."""
+        _put_time(gate, max(_time_in(gate), self._world.now() + seconds))
+
+    @contextmanager
+    def _locked_gate(self) -> Generator[TextIO]:
+        """The gate file, which no other process reads or writes meanwhile."""
         gate = self._world.home / ".cache" / self._name / "next_request"
         gate.parent.mkdir(parents=True, exist_ok=True)
         with gate.open("a+", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)  # held while waiting: one turn at a time
-            _ = f.seek(0)
-            try:
-                next_ok = float(f.read() or 0)
-            except ValueError:
-                next_ok = 0.0
-            now = self._world.now()
-            if hold:
-                next_ok = max(next_ok, now + hold)
-            else:
-                # a time far ahead is a stale or foreign value, not a wait to honour
-                wait = min(next_ok - now, LONGEST_BACKOFF + self._turn)
-                if wait > 0:
-                    self._world.wait(wait)
-                next_ok = self._world.now() + self._turn
-            _ = f.seek(0)
-            _ = f.truncate()
-            _ = f.write(repr(next_ok))
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield f
+
+
+def _time_in(gate: TextIO) -> float:
+    _ = gate.seek(0)
+    try:
+        return float(gate.read() or 0)
+    except ValueError:
+        return 0.0
+
+
+def _put_time(gate: TextIO, time: float) -> None:
+    _ = gate.seek(0)
+    _ = gate.truncate()
+    _ = gate.write(repr(time))
+    gate.flush()  # so that it holds even if this run is killed while it has the lock

@@ -135,6 +135,32 @@ def test_a_lookup_finds_nothing_only_when_s2_says_so(outside: Outside) -> None:
         _ = client.lookup(["2601.22484", "2601.00001"])
 
 
+def test_an_id_that_nobody_typed_is_asked_for_once(
+    outside: Outside, tmp_path: Path
+) -> None:
+    client = S2(outside.world(), tmp_path)
+    outside.papers["DOI:10.1/there"] = there = record("p1", "A paper")
+    both = ["DOI:10.1/there", "DOI:10.1/lost"]
+    assert client.known(both) == {"DOI:10.1/there": there}
+    assert client.known(both[::-1]) == {"DOI:10.1/there": there}
+    assert len(outside.asked) == 1
+    # Who types it may know that S2 has it by now.
+    outside.papers["DOI:10.1/lost"] = found = record("p2", "Another paper")
+    assert client.lookup(both) == [there, found]
+    assert outside.posted == ["DOI:10.1/lost"]
+
+
+def test_a_request_for_too_much_is_made_in_parts(
+    outside: Outside, tmp_path: Path
+) -> None:
+    ids = [f"DOI:10.1/{n}" for n in range(301)]
+    outside.papers = {i: record(i, f"The paper {i}") for i in ids}
+    outside.fails(f"{ADDRESS}/paper/batch", lambda: refusal(400), times=2)
+    assert S2(outside.world(), tmp_path).known(ids) == outside.papers
+    # 301, then 151 of them, then these as 76 and 75, and the other 150.
+    assert len(outside.asked) == 5
+
+
 def test_a_refusal_says_why(outside: Outside) -> None:
     outside.env["S2_API_KEY"] = KEY
     outside.fails("x", lambda: refusal(400))

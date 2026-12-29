@@ -7,6 +7,7 @@ from collections import Counter
 from typing import TYPE_CHECKING
 
 from paper_survey.folder import (
+    BESIDE_S2,
     DEEP_READ,
     DIRECTIONS,
     IN_SURVEY,
@@ -153,6 +154,14 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     if untraced:
         left = f"{untraced} paper(s) {_WORTH_TRACING} not traced both ways"
         return f"not saturated: {left}", trace
+    unasked = sum(
+        not p.is_hub and "backward" in p.traced and p.reference_list is None
+        for p in sources
+    )
+    if unasked := min(unasked, survey.unlisted):
+        lists = f"S2 had no reference list for {unasked} traced paper(s)"
+        ask = next_step("asks Crossref for them", "trace", folder)
+        return f"not saturated: {lists}, and Crossref was not asked for them yet", ask
     if not any(p.traced for p in sources):
         smallest = min(sources, key=lambda p: p.cites)
         verdict = f"not saturated: very many papers cite each one {_WORTH_TRACING}, so"
@@ -195,12 +204,18 @@ def say_search(survey: Survey) -> None:
     say(next_line)
 
 
-def titles_in_brackets(papers: Collection[Paper], some: str = "") -> str:
-    """The titles of these papers in brackets, after the word `some`. "" when there are
-    none, or too many to look up one by one."""
+def titles_in_brackets(papers: Collection[Paper]) -> str:
+    """The titles of these papers in brackets. "" when there are none, or too many to
+    look up one by one."""
     if not 0 < len(papers) <= _FEW:
         return ""
-    return f" ({some}{'; '.join(p.title or p.id for p in papers)})"
+    return f" ({'; '.join(p.title or p.id for p in papers)})"
+
+
+def who_had(papers: Collection[Paper]) -> str:
+    """Of how many of these papers each service beside S2 had the reference list."""
+    counts = Counter(p.reference_list for p in papers)
+    return " and ".join(f"{name} had {counts[name]}" for name in BESIDE_S2)
 
 
 def _is_traced(p: Paper) -> bool:
@@ -217,21 +232,31 @@ def _traced(survey: Survey) -> str:
         f" ({hubs} passed over, as very many papers cite them)" if hubs else ""
     )
     lists = [p.reference_list for p in survey.papers.values() if "backward" in p.traced]
-    named = [p for p in survey.papers.values() if p.reference_list == "none"]
-    lost = len(named) + survey.unlisted
-    one_way = ""
+    lost = [p for p in survey.papers.values() if p.reference_list == "none"]
+    how = ""
+    beside = [p for p in survey.papers.values() if p.reference_list in BESIDE_S2]
+    if beside:
+        how += f"; of the reference lists that S2 lacks {who_had(beside)}"
+        if left_out := sum(p.left_out for p in beside):
+            how += f", but for {left_out} references that could not be looked up"
     if lost:
-        some = "among them " if survey.unlisted else ""
-        one_way = (
-            f"; {lost} of the {len(lists)} traced in all have no reference list, so "
-            f"nobody looked at what they cite{titles_in_brackets(named, some)}"
+        how += (
+            f"; {len(lost)} of the {len(lists)} traced in all have no reference list, "
+            f"so nobody looked at what they cite{titles_in_brackets(lost)}"
+        )
+    if unlisted := survey.unlisted:
+        how += (
+            f"; S2 has no reference list for {unlisted} of the {len(lists)} traced in "
+            "all, and Crossref was not asked for them yet"
         )
     if unanswered := lists.count("unanswered"):
-        one_way += f"; S2 has no reference list for {unanswered}, and arXiv did not "
-        one_way += "answer"
+        how += (
+            f"; S2 has no reference list for {unanswered}, and "
+            f"{' or '.join(BESIDE_S2)} did not answer"
+        )
     return (
         f"{traced} of {len(sources)} papers {_WORTH_TRACING} traced both ways"
-        f"{passed_over}{one_way}"
+        f"{passed_over}{how}"
     )
 
 

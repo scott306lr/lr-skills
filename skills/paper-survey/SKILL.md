@@ -172,8 +172,8 @@ Go back to step 3 until `status DIR` says SATURATED: no paper of grade 4 and up 
 trace, and enough papers that new searches returned held no new one.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
-  5 use and no search had yet. Do it sooner when many papers have no reference list, which
-  publishers often withhold: a trace then finds only who cites them.
+  5 use and no search had yet. Do it sooner when `trace` finds no reference list for many
+  papers, in S2, Crossref or arXiv: it then finds only who cites them.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
   you have a reason to leave out.
@@ -187,7 +187,7 @@ trace, and enough papers that new searches returned held no new one.
   `status` brings few new papers for what it looked at. Empty the frontier first, with
   `set-aside DIR --early` if need be, and say beside the "not saturated" of the coverage
   why you stopped.
-- When arXiv did not answer, run the command it prints later.
+- When Crossref or arXiv did not answer, run the command it prints later.
 
 ## 5. Read the core
 

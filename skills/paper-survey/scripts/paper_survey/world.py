@@ -7,6 +7,7 @@ has nothing else to fake.
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
 # Where the plugin is installed, and in it the skill.
 SKILL = Path(__file__).resolve().parents[2]
 PLUGIN = SKILL.parents[1]
+
+# How we name ourselves to services that ask automated clients to.
+USER_AGENT = "paper-survey (https://github.com/scott306lr/paper-survey)"
 
 # What it looks like when a site gives no answer that can be read: `fetch` raises the
 # first two, and reading what it returned raises the others. HTTPError, a refusal, is
@@ -120,3 +124,12 @@ def save_text(path: Path, text: str) -> None:
         _ = unfinished.replace(path)
     finally:
         unfinished.unlink(missing_ok=True)
+
+
+def saved_json(path: Path) -> object | None:
+    """What a file holds, or None when there is none or only half of one, as a run that
+    was killed could once leave behind."""
+    try:
+        return cast("object", json.loads(path.read_text(encoding="utf-8")))
+    except (FileNotFoundError, JSONDecodeError, UnicodeDecodeError):
+        return None

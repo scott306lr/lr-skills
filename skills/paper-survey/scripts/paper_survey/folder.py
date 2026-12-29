@@ -4,8 +4,8 @@
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
   meta.json      question, scope, years, target, criteria, seed queries, trace history,
                  config
-  .cache/        raw answers of S2 and arXiv (never refetched), the lock, and the
-                 last list that was shown
+  .cache/        raw answers of S2, Crossref and arXiv (never refetched), the lock, and
+                 the last list that was shown
   notes/         per-paper @citekey.md notes
   web-sources.md   what the web says, when the question has a practical side
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -71,7 +71,9 @@ DIRECTIONS: tuple[Direction, ...] = ("backward", "forward")
 Citation = tuple[str, str]  # (citing paper, cited paper)
 # What came of looking for the reference list of a paper: who had it, or that nobody
 # has, or that S2 has none and one who may have it did not answer.
-ListState = Literal["S2", "arXiv", "unanswered", "none"]
+ListState = Literal["S2", "Crossref", "arXiv", "unanswered", "none"]
+# Who is asked for the lists that S2 lacks.
+BESIDE_S2: tuple[ListState, ...] = ("Crossref", "arXiv")
 
 
 class SurveyError(Exception):
@@ -109,6 +111,7 @@ class Paper:
     traced: frozenset[Direction]
     # None when it was not traced backward, or by a version that did not say.
     reference_list: ListState | None
+    left_out: int  # entries of that list that led to no paper
     is_hub: bool  # a trace passed over it because too many papers cite it
     aliases: tuple[str, ...]  # other S2 ids of the same work, folded into this node
 
@@ -338,6 +341,7 @@ class Answer:
     # ids of cited papers that the survey has already.
     reference_list: ListState = "S2"
     held: Collection[str] = ()
+    left_out: int = 0  # entries of the list that led to no paper
 
 
 @dataclass(frozen=True)
@@ -397,8 +401,8 @@ class Duplicates:
 class Files:
     """The parts of the folder that other modules read and write."""
 
-    # Answers of S2 and arXiv, and the last list that was shown. Deleting it only costs
-    # refetching them and listing again.
+    # Answers of S2, Crossref and arXiv, and the last list that was shown. Deleting it
+    # only costs refetching them and listing again.
     cache: Path
     notes: Path
     web_sources: Path
@@ -447,6 +451,7 @@ _Node = TypedDict(
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
         "reference_list": "ListState | None",
+        "references_left_out": "int | None",
         "hub_skipped": "int | None",
         "aliases": "list[str] | None",
     },
@@ -566,8 +571,9 @@ class _Meta(TypedDict, total=False):
     facets: dict[str, list[str]]
     facet_rules: dict[str, str]
     threads: dict[str, _Thread]
-    # How many traced papers have no reference list and do not say so, as a version
-    # traced them that only counted them. Missing when there were none.
+    # How many traced papers do not say that S2 had no reference list for them, as a
+    # version traced them that only counted them, and did not ask Crossref. Missing when
+    # there were none.
     unlisted: int
 
 
@@ -590,7 +596,7 @@ _TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
     "backward": "traced_back",
     "forward": "traced_fwd",
 }
-_LISTS: tuple[ListState, ...] = ("S2", "arXiv")  # what is a list
+_LISTS: tuple[ListState, ...] = ("S2", *BESIDE_S2)  # what is a list
 # What `Paper.found_via` begins with when no search found it.
 _BY_NAME = ("id:", "title:")
 _SET_ASIDE = 1  # the grade that a rule gives
@@ -626,17 +632,14 @@ def _graded(r: _Record) -> _Record:
 
 
 def _count_unlisted(meta: _Meta) -> int:
-    """How many papers without a reference list the rounds counted in a folder from
-    before papers said so themselves. No other code knows of the old form."""
+    """How many papers the rounds counted that S2 had no reference list for, in a folder
+    from before papers said so themselves. arXiv had some of the lists, and Crossref was
+    asked for none. No other code knows of the old form."""
     rounds = cast("list[dict[str, int | None]]", meta.get("traces") or [])
     partial = cast("dict[str, dict[str, object]]", meta.get("trace_partial") or {})
     open_round = cast("dict[str, dict[str, bool]]", partial.get("finished") or {})
-    counted = sum(
-        (row.get("no_refs") or 0) - (row.get("arxiv_recovered") or 0) for row in rounds
-    )
-    return counted + sum(
-        bool(line.get("no_refs")) and not line.get("recovered")
-        for line in open_round.values()
+    return sum(row.get("no_refs") or 0 for row in rounds) + sum(
+        bool(line.get("no_refs")) for line in open_round.values()
     )
 
 
@@ -683,6 +686,7 @@ def _as_paper(r: _Record) -> Paper:
         round=r.get("round"),
         traced=frozenset(d for d, key in _TRACED_KEY.items() if r.get(key)),
         reference_list=r.get("reference_list"),
+        left_out=r.get("references_left_out") or 0,
         is_hub=bool(r.get("hub_skipped")),
         aliases=tuple(r.get("aliases") or ()),
     )
@@ -702,17 +706,28 @@ def _came_in(r: _Node) -> tuple[int, bool, int]:
     return before, number > 0, r.get("after_search") or 0
 
 
-def _of_one_work(lists: Collection[ListState | None]) -> ListState | None:
+# What a paper says of its reference list: `Paper.reference_list` and `Paper.left_out`.
+_ListNote = tuple["ListState | None", int]
+
+
+def _list_note(r: _Record) -> _ListNote:
+    return r.get("reference_list"), r.get("references_left_out") or 0
+
+
+def _put_list_note(r: _Record, note: _ListNote) -> None:
+    _ = r.pop("reference_list", None), r.pop("references_left_out", None)
+    state, left_out = note
+    if state:
+        r["reference_list"] = state
+    if left_out:
+        r["references_left_out"] = left_out
+
+
+def _of_one_work(notes: Iterable[_ListNote]) -> _ListNote:
     """What holds for a paper that was traced as several records. One list is enough to
     have looked at what it cites, and one that may turn up leaves it open."""
-    best_first: tuple[ListState | None, ...] = (
-        "S2",
-        "arXiv",
-        None,
-        "unanswered",
-        "none",
-    )
-    return min(lists, key=best_first.index, default=None)
+    best_first = (*_LISTS, None, "unanswered", "none")
+    return min(notes, key=lambda note: best_first.index(note[0]), default=(None, 0))
 
 
 def _as_trace(r: OpenRound, skipped: int = 0, hubs: int = 0) -> _Trace:
@@ -1100,12 +1115,8 @@ class _Contents:
                 if r.get(flag):
                     k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
-        lists: list[ListState | None] = [
-            r.get("reference_list") for r in records if r.get("traced_back")
-        ]
-        _ = k.pop("reference_list", None)
-        if state := _of_one_work(lists):
-            k["reference_list"] = state
+        lists = [_list_note(r) for r in records if r.get("traced_back")]
+        _put_list_note(k, _of_one_work(lists))
         # The work came in with its first record, and any may have been found since.
         first = min(records, key=_came_in)
         if first is not k:
@@ -1664,13 +1675,14 @@ class Survey:
             ledger.append((node, cast("Direction", way), line))
 
         backward = dict.fromkeys(s for s, way, _ in ledger if way == "backward")
+        sources = frozenset(
+            s for s, _, t in ledger if not t.get("again") or t.get("cited", 1)
+        )
         return OpenRound(
             number=len(self._contents.meta.get("traces") or []) + 1,
-            picked=len({source for source, _, t in ledger if t.get("picked")}),
+            picked=len({s for s, _, t in ledger if t.get("picked")} & sources),
             traced=frozenset((source, way) for source, way, _ in ledger),
-            sources=frozenset(
-                s for s, _, t in ledger if not t.get("again") or t.get("cited", 1)
-            ),
+            sources=sources,
             found=sum(t.get("found", 0) for t in lines),
             new=sum(t.get("new", 0) for t in lines),
             new_citations=progress["edges"],
@@ -1692,8 +1704,8 @@ class Survey:
         again = bool(r.get(_TRACED_KEY[direction]))
         r[_TRACED_KEY[direction]] = True
         via = "ref_of" if direction == "backward" else "cited_by"
-        if answer.reference_list == "arXiv":
-            via = f"arxiv_{via}"
+        if answer.reference_list != "S2":
+            via = f"{answer.reference_list.lower()}_{via}"
         origin = self._origin(direction, f"{via}:{node}", self.open_round.number)
         others, new = c.enter(answer.found, origin)
         held = (self._node(c, pid)["paperId"] for pid in answer.held)
@@ -1724,15 +1736,16 @@ class Survey:
     def _note_list(c: _Contents, r: _Record, answer: Answer, *, again: bool) -> None:
         """Let a paper say what came of its reference list. One that turned up stays,
         whatever a later trace gives."""
-        was, state = r.get("reference_list"), answer.reference_list
-        if again and was is None and state != "S2" and c.meta.get("unlisted"):
+        was = _list_note(r)
+        now: _ListNote = answer.reference_list, answer.left_out
+        if again and was[0] is None and now[0] != "S2" and c.meta.get("unlisted"):
             # Then it is one of these, as S2 gives the answer that it gave before.
             c.meta["unlisted"] = c.meta.get("unlisted", 0) - 1
-        if was and answer.source != r["paperId"]:
+        if was[0] and answer.source != r["paperId"]:
             # It was asked for as a paper of its own, and folded into this one since.
-            state = _of_one_work([was, state]) or state
-        if was not in _LISTS or state in _LISTS:
-            r["reference_list"] = state
+            now = _of_one_work([was, now])
+        if was[0] not in _LISTS or now[0] in _LISTS:
+            _put_list_note(r, now)
 
     def skip_hubs(self, sources: Iterable[str]) -> None:
         """Mark papers too widely cited to trace from, so that they do not count as
@@ -1791,14 +1804,25 @@ class Survey:
 
     @property
     def unlisted(self) -> int:
-        """How many of the traced papers have no reference list and do not say so, as
-        an older version traced them. They are among those whose `reference_list` is
-        None."""
+        """How many of the traced papers S2 had no reference list for when an older
+        version traced them, which did not ask Crossref. They are among those whose
+        `reference_list` is None."""
         silent = sum(
             "backward" in p.traced and p.reference_list is None
             for p in self._papers.values()
         )
         return min(self._contents.meta.get("unlisted", 0), silent)
+
+    @property
+    def open_lists(self) -> frozenset[str]:
+        """The ids of the traced papers whose reference list may still turn up. Someone
+        who may have it did not answer, or an older version did not ask everyone."""
+        is_open = ("unanswered", None) if self.unlisted else ("unanswered",)
+        return frozenset(
+            pid
+            for pid, p in self._papers.items()
+            if "backward" in p.traced and p.reference_list in is_open
+        )
 
     @property
     def to_repeat(self) -> Repeat:

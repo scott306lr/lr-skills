@@ -32,12 +32,19 @@ NOT_FOUND = 404
 # What Semantic Scholar returns at most to one request for the links of many papers.
 MOST_BYTES = 10_000_000
 MOST_CITATIONS = 9999
+CROSSREF = "api.crossref.org/works"
 
 
 def record(
-    pid: str, title: str, year: int = 2025, arxiv: str = "", cites: int = 10
+    pid: str,
+    title: str,
+    year: int = 2025,
+    arxiv: str = "",
+    cites: int = 10,
+    doi: str = "",
 ) -> Record:
     """A paper as Semantic Scholar sends it."""
+    ids = {"ArXiv": arxiv, "DOI": doi}
     return {
         "paperId": pid,
         "title": title,
@@ -48,13 +55,13 @@ def record(
             {"authorId": "2", "name": "Alan Turing"},
         ],
         "abstract": f"Abstract of {title}.",
-        "externalIds": {"ArXiv": arxiv} if arxiv else {},
+        "externalIds": {kind: ident for kind, ident in ids.items() if ident},
     }
 
 
 class Outside:
-    """Semantic Scholar, arXiv, GitHub and Hugging Face, and the clock. Fill in what
-    they hold, hand `world` to a command, then look at what it did."""
+    """Semantic Scholar, Crossref, arXiv, GitHub and Hugging Face, and the clock. Fill
+    in what they hold, hand `world` to a command, then look at what it did."""
 
     def __init__(self, home: Path) -> None:
         self.papers: dict[str, Record] = {}  # by any id S2 is asked for
@@ -65,6 +72,9 @@ class Outside:
         self.withheld: set[str] = set()  # papers whose links it counts and keeps back
         self.overcounted: set[str] = set()  # those with one link less than it counts
         self.authors: dict[str, Record] = {}  # by authorId
+        # What Crossref has: by DOI in lower case, the entries of the reference list, or
+        # None when the publisher sent none.
+        self.deposited: dict[str, list[dict[str, str]] | None] = {}
         self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
         self.sites: dict[str, Mapping[str, object]] = {}  # any other address
         self.garbled: set[str] = set()  # addresses that answer with something else
@@ -129,6 +139,10 @@ class Outside:
         if path.startswith("arxiv.org/html/"):
             page = self.pages.get(path.removeprefix("arxiv.org/html/"))
             return page.encode() if page else _missing(address)
+        if path == CROSSREF and path not in self.sites:
+            return json.dumps(
+                self._crossref(dict(urllib.parse.parse_qsl(query)))
+            ).encode()
         s2_path = path.removeprefix("api.semanticscholar.org/graph/v1")
         if s2_path == path:
             if path in self.garbled:
@@ -137,6 +151,18 @@ class Outside:
             return json.dumps(site).encode() if site else _missing(address)
         asked = dict(urllib.parse.parse_qsl(query))
         return json.dumps(self._s2(s2_path, asked, data)).encode()
+
+    def _crossref(self, asked: dict[str, str]) -> Record:
+        """The works of a request with so many filters, in an order of its own."""
+        filters = [each.partition(":") for each in asked["filter"].split(",")]
+        if any(kind != "doi" or doi[:3] != "10." for kind, _, doi in filters):
+            raise refusal(400)
+        items: list[Record] = []
+        for doi in sorted({doi.lower() for _, _, doi in filters} & {*self.deposited}):
+            entries = self.deposited[doi]
+            work: Record = {"DOI": doi.upper()}
+            items.append(work if entries is None else {**work, "reference": entries})
+        return {"status": "ok", "message": {"items": items[: int(asked["rows"])]}}
 
     def _linked(self, ids: list[str], ways: Collection[str]) -> list[Record | None]:
         """Papers with their links, as S2 sends them: at most so many citations in all,

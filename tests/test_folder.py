@@ -132,6 +132,8 @@ def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     threads = cast("Record", meta["threads"])
     threads["C"] = {"name": "Gamma", "sub": ""}
     cast("list[Record]", meta["fields"]).append({"name": "Cost", "help": ""})
+    # Its open round counted a paper that S2 has no reference list for.
+    meta["unlisted"] = 1
     assert cast("Record", cast("object", old.meta())) == meta
 
 
