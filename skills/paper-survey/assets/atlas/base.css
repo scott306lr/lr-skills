@@ -20,6 +20,7 @@
   --accent:#4FC3B2; --warn:#FF6B5E;
   --c0:#BB881A; --c1:#C253A3; --c2:#89890D; --c3:#6463D4; --c4:#C23D5D; --c5:#0986E4; --c6:#0E8C41; --c7:#9351BD; --c8:#C2460D; --c9:#0792B1; color-scheme:dark }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
 .wrap{max-width:1680px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
 header{display:grid;gap:8px}
@@ -40,7 +41,7 @@ input[type=search]{width:190px}
 label.tog{display:inline-flex;gap:6px;align-items:center;font-size:13px}
 .main{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 @media (min-width:1180px){.main{grid-template-columns:minmax(0,1fr) 400px;align-items:start}}
-.board{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0}
+.board{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0;overflow:hidden}
 .scroller{overflow-x:auto;overflow-y:hidden}
 .tlwrap{display:flex;align-items:flex-start}
 .tlwrap>.scroller{flex:1;min-width:0;overscroll-behavior-x:contain}
@@ -50,8 +51,13 @@ svg{display:block}
 .lane-name{font-family:var(--display);font-weight:700;font-size:13px}
 .lane-sub{font-size:11px;fill:var(--muted)}
 .tick{font-family:var(--mono);font-size:10.5px;fill:var(--muted)}
+.tick.now{fill:var(--accent)}
+.tlwrap{--lane:var(--surface)}
+.alt{--lane:color-mix(in srgb,var(--soft) 55%,var(--surface))}
+.lane{fill:var(--lane)}
+.beyond{display:flex;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--line)}
 .node{cursor:pointer}
-.node text{font-size:12px;fill:var(--ink)}
+.node text{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--lane);stroke-width:3px}
 .node text .badge{font-family:var(--mono);font-size:10px;fill:var(--muted)}
 .node.dim{opacity:.13}
 .node.hit text{font-weight:700}
@@ -59,7 +65,7 @@ svg{display:block}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);align-items:center}
 .legend svg{display:inline-block;vertical-align:middle}
 aside.detail{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:grid;gap:10px;min-width:0}
-@media (min-width:1180px){aside.detail{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);max-height:calc(100vh - 24px);overflow:auto}}
+@media (min-width:1180px){aside.detail{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);max-height:min(calc(100vh - 24px),max(var(--board,0px),480px));overflow:auto}}
 .eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .eyebrow .dot{width:9px;height:9px;border-radius:50%;background:var(--c)}
 .detail h2{font-family:var(--display);font-size:20px;line-height:1.2;margin:0;text-wrap:balance}

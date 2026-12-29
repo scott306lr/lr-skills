@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import json
 import shutil
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 import pytest
 
 from tests.support import SKILL
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 
 ASSETS = SKILL / "assets" / "atlas"
 
@@ -24,7 +28,7 @@ def script(pytester: pytest.Pytester) -> Script:
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node, to run JavaScript")
-    names = ("text.js",)
+    names = ("text.js", "layout.js")
     source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in names)
 
     def call(function: str, *args: object) -> object:
@@ -138,3 +142,114 @@ def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
 def test_names_are_shown_as_words(script: Script) -> None:
     assert script("words", "batch_evidence") == "batch evidence"
     assert script("words", "measured-serving") == "measured-serving"
+
+
+# -- the timeline --------------------------------------------------------------------
+class Place(TypedDict):
+    x: float
+    row: int
+    end: float
+
+
+class Tick(TypedDict):
+    x: float
+    text: str
+
+
+class Timeline(TypedDict):
+    width: int
+    place: dict[str, Place]
+    rows: dict[str, int]
+    ticks: list[Tick]
+    fold: float | None
+    today: float
+
+
+TODAY = 2026.96
+NEW, OLD = 2026.8, 1990.0
+BEFORE = 10  # px of a mark on the left of its place
+
+
+def work(key: str, year: float, lane: str = "A", width: int = 90) -> dict[str, object]:
+    return {"key": key, "lane": lane, "t": year, "before": BEFORE, "after": width}
+
+
+def many(number: int) -> list[dict[str, object]]:
+    """Works spread over eleven years, three lanes and labels of 40 to 160 px."""
+    return [
+        work(f"w{i}", 2016 + i * 0.618 % 1 * 10.8, "ABC"[i % 3], 40 + i * 37 % 121)
+        for i in range(number)
+    ]
+
+
+def drawn(script: Script, works: Sequence[object], room: int) -> Timeline:
+    return cast("Timeline", script("timeline", works, TODAY, room))
+
+
+def hidden(script: Script, plot: Timeline, left: float, room: int) -> object:
+    return script("outOfSight", list(plot["place"].values()), left, room)
+
+
+@pytest.mark.parametrize("room", [600, 776, 1200, 2000])
+def test_few_works_are_all_in_view(script: Script, room: int) -> None:
+    # The survey of the trial, whose two newest works were past the right edge.
+    years = {"su": 2023.8, "liu": 2024.5, "magic": 2024.6, "vllm": 2026.04, "tune": NEW}
+    plot = drawn(script, [work(key, year) for key, year in years.items()], room)
+    assert plot["width"] == room
+    assert hidden(script, plot, 0, room) == {"earlier": 0, "later": 0}
+    xs = [plot["place"][key]["x"] for key in years]
+    assert xs == sorted(xs)
+    assert xs[-1] < plot["today"] <= room
+    assert plot["fold"] is None
+
+
+def test_a_map_without_works_is_drawn(script: Script) -> None:
+    assert drawn(script, [], 776)["width"] == 776
+
+
+def test_a_narrow_window_opens_at_the_newest_works(script: Script) -> None:
+    room = 228
+    plot = drawn(script, [work("old", 2023.1), work("new", NEW)], room)
+    assert plot["width"] > room
+    newest_end = plot["width"] - room
+    assert hidden(script, plot, newest_end, room) == {"earlier": 1, "later": 0}
+    assert hidden(script, plot, 0, room) == {"earlier": 0, "later": 1}
+
+
+@pytest.mark.parametrize("number", [1, 40, 400])
+def test_no_label_covers_another(script: Script, number: int) -> None:
+    works = many(number)
+    plot = drawn(script, works, 776)
+    lane_of = {str(w["key"]): str(w["lane"]) for w in works}
+    ends: dict[tuple[str, int], float] = {}
+    for key, place in sorted(plot["place"].items(), key=lambda kv: kv[1]["x"]):
+        row = (lane_of[key], place["row"])
+        assert place["x"] - BEFORE >= ends.get(row, 0)
+        assert place["row"] < plot["rows"][lane_of[key]]
+        assert place["end"] <= plot["width"]
+        ends[row] = place["end"]
+
+
+def test_a_crowded_timeline_gets_wider_but_not_without_end(script: Script) -> None:
+    widths = [drawn(script, many(n), 776)["width"] for n in (10, 120, 800)]
+    assert widths[0] == 776 < widths[1] <= widths[2] == 1560
+    assert drawn(script, many(800), 2000)["width"] == 2000
+
+
+def test_a_long_past_is_folded(script: Script) -> None:
+    works = [work("old", OLD), work("mid", 2024.0), work("new", NEW)]
+    plot = drawn(script, works, 1000)
+    fold = plot["fold"]
+    assert fold is not None
+    assert plot["place"]["old"]["x"] < fold < plot["place"]["mid"]["x"]
+    assert fold < 1000 / 4
+    texts = [tick["text"] for tick in plot["ticks"]]
+    assert texts[0] == "1990"
+    assert texts[-2:] == ["2026", "H2"]
+
+
+def test_the_name_of_a_year_is_not_under_that_of_today(script: Script) -> None:
+    plot = cast("Timeline", script("timeline", [work("a", 2023.5)], 2026.03, 776))
+    last = plot["ticks"][-1]
+    assert last["x"] < plot["today"]
+    assert last["text"] == ""

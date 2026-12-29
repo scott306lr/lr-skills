@@ -38,11 +38,12 @@ function select(k, scroll){
     "<dt>Built upon by (" + ins.length + ')</dt><dd class="reflist">' + (ins.map(refChip).join("") || '<span class="hint">no citing works on this map yet</span>') + "</dd>" +
     "</dl>" +
     '<p class="hint">From notes/@' + esc(k) + ".md. Numbers are the authors' own, not reproduced.</p>";
+  $("#detail").scrollTop = 0;
   applyFilters();
   ON_SELECT.forEach(function(f){ f(k); });
   if (scroll){
     const sc = $("#scroller");
-    sc.scrollTo({left: Math.max(0, POS[k].x - PINW - sc.clientWidth / 2), behavior: "smooth"});
+    sc.scrollTo({left: POS[k].x - sc.clientWidth / 2, behavior: "smooth"});
     $(".board").scrollIntoView({behavior: "smooth", block: "nearest"});
   }
 }

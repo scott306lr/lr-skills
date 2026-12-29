@@ -653,11 +653,11 @@ def test_a_page_holds_every_style_and_module(two: Map) -> None:
     }
     styles = [name for name in places if name.endswith(".css")]
     modules = [name for name in places if name.endswith(".js")]
-    # The other styles add to the base. All but text.js, which knows nothing of
-    # the page, use what the core defines, and boot.js starts it.
+    # The other styles add to the base. All but text.js and layout.js, which know
+    # nothing of the page, use what the core defines, and boot.js starts it.
     assert min(styles, key=places.__getitem__) == "base.css"
     in_order = sorted(modules, key=places.__getitem__)
-    assert in_order[:2] == ["text.js", "core.js"]
+    assert in_order[:3] == ["text.js", "layout.js", "core.js"]
     assert in_order[-1] == "boot.js"
 
 
@@ -672,6 +672,14 @@ def test_every_page_credits_semantic_scholar(two: Map) -> None:
 def test_a_page_says_how_it_is_to_be_read(two: Map) -> None:
     _ = two.build()
     assert two.page().startswith('<!doctype html>\n<meta charset="utf-8">\n')
+
+
+def test_the_script_looks_only_for_what_the_page_has() -> None:
+    assets = SCRIPTS.parent / "assets" / "atlas"
+    text = "".join(path.read_text(encoding="utf-8") for path in assets.iterdir())
+    has = set(re.findall(r"""\bid(?:="|: ")([\w-]+)""", text))
+    sought = set(re.findall(r"""(?:"#|ById\(")([\w-]+)[" ]""", text))
+    assert {"tl", "earlier", "gsvg"} <= sought <= has
 
 
 def test_the_script_of_the_page_parses(two: Map, pytester: pytest.Pytester) -> None:

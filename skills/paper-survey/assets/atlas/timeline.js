@@ -1,17 +1,7 @@
 // ---------- timeline ----------
-const W = 1560, LEFT = 168, PINW = LEFT - 12, RIGHT = 24, ROWH = 22, LANEPAD = 14, TOP = 30;
-const years = DATA.papers.map(tval);
-const T1 = Math.max.apply(null, years.concat([DATA.today || 0])) + 0.15;
-const TS = Math.max(Math.floor(T1) - 3, Math.floor(Math.min.apply(null, years)));  // detailed window start
-const T0 = Math.min(Math.floor(Math.min.apply(null, years)), TS);
-const SPLIT = T0 < TS ? 0.17 : 0;
-function X(t){
-  const span = W - LEFT - RIGHT;
-  if (t < TS) return LEFT + span * SPLIT * (Math.max(t, T0) - T0) / Math.max(TS - T0, 1);
-  return LEFT + span * (SPLIT + (1 - SPLIT) * (t - TS) / (T1 - TS));
-}
+const ROWH = 22, LANEPAD = 14, TOP = 30;
 const ctx = document.createElement("canvas").getContext("2d");
-function textW(s, font){ ctx.font = font || "12px 'Atkinson Hyperlegible', system-ui, sans-serif"; return ctx.measureText(s).width; }
+function textW(s, font){ ctx.font = font; return ctx.measureText(s).width; }
 // Greedy word wrap of s into lines no wider than maxW at the given canvas font.
 function wrapText(s, font, maxW){
   const lines = [];
@@ -22,10 +12,16 @@ function wrapText(s, font, maxW){
   return lines;
 }
 const NAMEFONT = "700 13px 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif", SUBFONT = "11px 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif";
-let POS = {};
+const LABELFONT = "700 12px 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif", BADGEFONT = "10px 'IBM Plex Mono', ui-monospace, monospace";
+let POS = {};        // where each work is drawn: x, y, and the end of its label
+let beforeNewest = 0; // px between what is in view and the newest end
 const NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 
+const markRadius = function(p){ return shapeOf(p) === "dot" ? 5 : 6; };
+// How far the mark of a work reaches from its place, with its ring, and where its label starts.
+const markReach = function(p){ return markRadius(p) + (ringOf(p) ? 5 : 2); };
+const labelStart = function(p){ return markReach(p) + 5; };
 function shape(g, p, r){
   const c = tcol(p.thread), s = shapeOf(p);
   const stroke = p.counter ? "var(--warn)" : c;
@@ -39,25 +35,27 @@ function shape(g, p, r){
 }
 
 function build(){
-  const svg = $("#tl"), pinSvg = $("#tlpin"); svg.innerHTML = ""; pinSvg.innerHTML = ""; POS = {};
-  let y = TOP, WD = W;  // WD: drawn width, grown so the latest labels fit past the axis
-  const lanes = [], gLanes = el("g", {}, svg), gTicks = el("g", {}, svg), gLinks = el("g", {id: "links"}, svg), gNodes = el("g", {}, svg);
-  const gPin = el("g", {}, pinSvg);  // lane names: a fixed column (#tlpin) beside the scrolling plot
+  const svg = $("#tl"), pinSvg = $("#tlpin"), scroller = $("#scroller");
+  const pinW = window.innerWidth < 600 ? 112 : 156;  // the lane names: a fixed column (#tlpin) beside the scrolling plot
+  svg.innerHTML = ""; pinSvg.innerHTML = ""; pinSvg.setAttribute("width", pinW);
+  svg.setAttribute("width", 0);  // or the old plot would count as room
+  const plot = timeline(DATA.papers.map(function(p){
+    const badge = badgeOf(p) ? textW(badgeOf(p), BADGEFONT) + 5 : 0;
+    // A chosen work has a bold label, and must have the room for it.
+    return {key: p.key, lane: p.thread, t: tval(p), before: markReach(p), after: labelStart(p) + textW(p.short, LABELFONT) + badge};
+  }), DATA.today, scroller.clientWidth);
+  POS = plot.place;
+  let y = TOP;
+  const gLanes = el("g", {}, svg), gTicks = el("g", {}, svg); el("g", {id: "links"}, svg);
+  const gNodes = el("g", {}, svg), gPin = el("g", {}, pinSvg);
   ORDER.forEach(function(t, i){
-    const ps = DATA.papers.filter(function(p){ return p.thread === t; }).sort(function(a, b){ return tval(a) - tval(b); });
-    const rows = [];
-    ps.forEach(function(p){
-      const b = badgeOf(p);
-      const x = X(tval(p)), w = textW(p.short) + (b ? textW(b) + 6 : 0) + 22;
-      let r = rows.findIndex(function(end){ return end < x - 8; });
-      if (r < 0){ rows.push(0); r = rows.length - 1; }
-      rows[r] = x + w; POS[p.key] = {x: x, row: r}; WD = Math.max(WD, Math.ceil(x + w + RIGHT));
-    });
-    const nameL = wrapText(THREADS[t].name, NAMEFONT, PINW - 22), subL = wrapText(THREADS[t].sub, SUBFONT, PINW - 22).concat([ps.length + " works"]);
-    const h = Math.max(rows.length * ROWH + LANEPAD * 2, 3 * ROWH + LANEPAD * 2, 8 + nameL.length * 16 + subL.length * 15 + 12);
-    lanes.push(el("rect", {x: 0, y: y, width: W, height: h, fill: i % 2 ? "var(--soft)" : "var(--surface)", opacity: i % 2 ? .55 : 1}, gLanes));
-    el("rect", {x: 0, y: y, width: PINW, height: h, fill: "var(--surface)"}, gPin);
-    el("rect", {x: 0, y: y, width: PINW, height: h, fill: tcol(t), opacity: i % 2 ? .12 : .07}, gPin);
+    const ps = DATA.papers.filter(function(p){ return p.thread === t; });
+    const count = ps.length + (ps.length === 1 ? " work" : " works");
+    const nameL = wrapText(THREADS[t].name, NAMEFONT, pinW - 22), subL = wrapText(THREADS[t].sub, SUBFONT, pinW - 22).concat([count]);
+    const h = Math.max(Math.max(plot.rows[t], 3) * ROWH + LANEPAD * 2, 8 + nameL.length * 16 + subL.length * 15 + 12);
+    el("rect", {x: 0, y: y, width: plot.width, height: h, class: i % 2 ? "lane alt" : "lane"}, gLanes);
+    el("rect", {x: 0, y: y, width: pinW, height: h, fill: "var(--surface)"}, gPin);
+    el("rect", {x: 0, y: y, width: pinW, height: h, fill: tcol(t), opacity: i % 2 ? .12 : .07}, gPin);
     el("rect", {x: 0, y: y, width: 4, height: h, fill: tcol(t)}, gPin);
     let ty = y + 6;
     nameL.forEach(function(s){ ty += 16; el("text", {x: 14, y: ty, class: "lane-name", fill: tcol(t)}, gPin).textContent = s; });
@@ -65,42 +63,53 @@ function build(){
     ps.forEach(function(p){ POS[p.key].y = y + LANEPAD + POS[p.key].row * ROWH + ROWH / 2; });
     y += h;
   });
-  const H = y + 8;
-  lanes.forEach(function(r){ r.setAttribute("width", WD); });
-  // The plot's own label gutter (x < PINW) sits behind the fixed column, so the plot view starts at PINW.
-  svg.setAttribute("viewBox", PINW + " 0 " + (WD - PINW) + " " + H); svg.setAttribute("width", WD - PINW); svg.setAttribute("height", H);
-  el("rect", {x: 0, y: 0, width: PINW, height: TOP - 6, fill: "var(--surface)"}, gPin);
-  el("line", {x1: PINW - .5, x2: PINW - .5, y1: 0, y2: H, stroke: "var(--line)"}, gPin);
-  pinSvg.setAttribute("viewBox", "0 0 " + PINW + " " + H); pinSvg.setAttribute("width", PINW); pinSvg.setAttribute("height", H);
-  const ticks = [];
-  if (SPLIT){ for (let yr = T0; yr < TS; yr += Math.max(1, Math.ceil((TS - T0) / 3))) if (X(TS) - X(yr) > 90) ticks.push([yr, String(yr)]); }
-  for (let yr = TS; yr <= Math.floor(T1); yr++){ ticks.push([yr, String(yr)]); if (yr + .5 < T1) ticks.push([yr + .5, "H2"]); }
-  ticks.forEach(function(tk){
-    const x = X(tk[0]), half = tk[1] === "H2";
-    el("line", {x1: x, x2: x, y1: TOP - 6, y2: H - 8, stroke: "var(--line)", "stroke-width": half ? .6 : 1, "stroke-dasharray": half ? "2 4" : "none"}, gTicks);
-    el("text", {x: x + 3, y: TOP - 12, class: "tick"}, gTicks).textContent = tk[1];
+  const H = y;
+  svg.setAttribute("viewBox", "0 0 " + plot.width + " " + H); svg.setAttribute("width", plot.width); svg.setAttribute("height", H);
+  el("line", {x1: pinW - .5, x2: pinW - .5, y1: 0, y2: H, stroke: "var(--line)"}, gPin);
+  pinSvg.setAttribute("viewBox", "0 0 " + pinW + " " + H); pinSvg.setAttribute("height", H);
+  plot.ticks.forEach(function(tk){
+    el("line", {x1: tk.x, x2: tk.x, y1: TOP - 6, y2: H, stroke: "var(--line)", "stroke-width": tk.half ? .6 : 1, "stroke-dasharray": tk.half ? "2 4" : "none"}, gTicks);
+    el("text", {x: tk.x + 3, y: TOP - 12, class: "tick"}, gTicks).textContent = tk.text;
   });
-  if (SPLIT) el("text", {x: X(TS) - 8, y: TOP - 12, class: "tick", "text-anchor": "end"}, gTicks).textContent = "≀ compressed";
-  if (DATA.today){
-    const tx = X(DATA.today);
-    el("line", {x1: tx, x2: tx, y1: TOP - 6, y2: H - 8, stroke: "var(--accent)", "stroke-width": 1}, gTicks);
-    el("text", {x: tx - 3, y: TOP - 12, class: "tick", "text-anchor": "end", fill: "var(--accent)"}, gTicks).textContent = "today";
+  if (plot.fold != null) el("text", {x: plot.fold - 8, y: TOP - 12, class: "tick", "text-anchor": "end"}, gTicks).textContent = plot.fold > 200 ? "≀ compressed" : "≀";
+  if (plot.today != null){
+    el("line", {x1: plot.today, x2: plot.today, y1: TOP - 6, y2: H, stroke: "var(--accent)", "stroke-width": 1}, gTicks);
+    el("text", {x: plot.today - 3, y: TOP - 12, class: "tick now", "text-anchor": "end"}, gTicks).textContent = "today";
   }
   DATA.papers.forEach(function(p){
     const pos = POS[p.key];
-    const g = el("g", {class: "node", transform: "translate(" + pos.x + "," + pos.y + ")", tabindex: 0, role: "button", "data-k": p.key, "aria-label": p.title + " (" + p.year + ")"}, gNodes);
+    const g = el("g", {class: ORDER.indexOf(p.thread) % 2 ? "node alt" : "node", transform: "translate(" + pos.x + "," + pos.y + ")", tabindex: 0, role: "button", "data-k": p.key, "aria-label": p.title + " (" + p.year + ")"}, gNodes);
     el("title", {}, g).textContent = p.title + " — " + p.year + (p.approx ? " (month approximate)" : "");
-    shape(g, p, shapeOf(p) === "dot" ? 5 : 6);
-    const label = el("text", {x: 11, y: 4}, g);
+    shape(g, p, markRadius(p));
+    const label = el("text", {x: labelStart(p), y: 4}, g);
     label.appendChild(document.createTextNode(p.short));
     if (badgeOf(p)){ const t = el("tspan", {class: "badge", dx: 4}, label); t.textContent = badgeOf(p); }
     g.addEventListener("click", function(){ select(p.key); });
     g.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); select(p.key); } });
   });
   applyFilters();
+  // It opens at the newest works, and keeps its place when it is drawn again.
+  scroller.scrollLeft = scroller.scrollWidth - scroller.clientWidth - beforeNewest;
+  showBeyond();
+  markHeight($(".main"));
 }
-// The shadow on the lane-name column shows only while the plot is scrolled under it.
-$("#scroller").addEventListener("scroll", function(e){ $("#tlwrap").classList.toggle("scrolled", e.target.scrollLeft > 0); }, {passive: true});
+// Says how many works are out of sight, on buttons that go there; and the lane names
+// get a shadow while works are under them.
+function showBeyond(){
+  const scroller = $("#scroller"), scrolls = scroller.scrollWidth > scroller.clientWidth + 1;
+  const hidden = outOfSight(Object.values(POS), scroller.scrollLeft, scroller.clientWidth);
+  const say = function(button, n, text){ button.textContent = text; button.style.visibility = n ? "visible" : "hidden"; };
+  beforeNewest = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft;
+  $("#beyond").hidden = !scrolls;
+  say($("#earlier"), hidden.earlier, "← " + hidden.earlier + (hidden.earlier === 1 ? " earlier work" : " earlier works"));
+  say($("#later"), hidden.later, hidden.later + (hidden.later === 1 ? " later work →" : " later works →"));
+  $("#tlwrap").classList.toggle("scrolled", scroller.scrollLeft > 0);
+}
+$("#scroller").addEventListener("scroll", showBeyond, {passive: true});
+[["#earlier", -0.8], ["#later", 0.8]].forEach(function(b){
+  $(b[0]).onclick = function(){ const s = $("#scroller"); s.scrollBy({left: b[1] * s.clientWidth, behavior: "smooth"}); };
+});
+ON_RESIZE.push(build);
 
 function visible(p){
   if (!state.threads.has(p.thread)) return false;

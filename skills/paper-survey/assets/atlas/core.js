@@ -1,7 +1,7 @@
 // Atlas modules share one scope: atlas.py joins them, in the order of its MODULES,
 // into a single <script>. A module adds a view with addTab(), reacts to the shared
-// filters through ON_FILTER and to the selected work through ON_SELECT, and reads only
-// DATA. What can be worked out without the page is in text.js.
+// filters through ON_FILTER, to the selected work through ON_SELECT and to another width
+// of the window through ON_RESIZE, and reads only DATA. What can be worked out without the page is in text.js and layout.js.
 const P = Object.create(null); DATA.papers.forEach(function(p){ P[p.key] = p; });
 const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });
@@ -40,7 +40,14 @@ const state = {threads: new Set(ORDER), shape: new Set(), ringOnly: false, allLi
   sel: store.get(NSKEY + "sel") || DATA.initial || (DATA.papers[0] || {}).key, tab: store.get(NSKEY + "tab") || ""};
 if (!P[state.sel]) state.sel = DATA.initial || (DATA.papers[0] || {}).key;
 state.highlight = null;   // Set of work keys another view asked the timeline to mark
-const ON_FILTER = [], ON_SELECT = [];
+const ON_FILTER = [], ON_SELECT = [], ON_RESIZE = [];
+let drawnAt = window.innerWidth;
+window.addEventListener("resize", function(){
+  if (window.innerWidth === drawnAt) return;
+  drawnAt = window.innerWidth; ON_RESIZE.forEach(function(f){ f(); });
+});
+// Lets the panel beside a drawing be as tall as that (base.css).
+const markHeight = function(side){ side.style.setProperty("--board", side.querySelector(".board").offsetHeight + "px"); };
 
 // ---------- tab registry ----------
 // addTab(id, title, render[, mount]): render() returns the panel's HTML; mount(panel)
