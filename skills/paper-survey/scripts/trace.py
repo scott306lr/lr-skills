@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Trace the citation graph out from the keep-pile — the survey's expansion step.
+"""Trace the citation graph out from the keep-pile: the survey's expansion step.
 
   backward: papers the sources CITE      (their references → foundations)
   forward:  papers that CITE the sources (who built on them → latest progress)
@@ -10,7 +9,7 @@
 
 Prints a SATURATION metric: of the papers this trace surfaced, the fraction
 already in the graph. High saturation (new traces keep pointing back to papers
-you've already seen) is the signal to stop expanding — you've found the core.
+you've already seen) is the signal to stop expanding: you've found the core.
 
 New candidates land as pass 0 (untriaged) for the next Pass-1 sweep. Edges are
 recorded both ways so worksheet.py can rank candidates by how many keep-pile
@@ -22,45 +21,67 @@ arXiv HTML page (cached in DIR/.cache): arXiv ids found there resolve through
 /paper/batch, the other entries through a title match that must be >= 0.9
 similar. The summary counts the sources that had no references either way.
 """
+
 from __future__ import annotations
 
 import argparse
 import html
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, Protocol, TypedDict, cast
+from urllib.error import URLError
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import s2 as s2mod  # noqa: E402
-import store  # noqa: E402
+import store
+from s2 import S2, S2Error, S2Paper
+from world import World, say, warn
 
-
-ARXIV_HTML = "https://arxiv.org/html/{}"
-_BIBITEM = re.compile(r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.S)
+_BIBITEM = re.compile(
+    r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
+)
 _BIBBLOCK = re.compile(r'<span class="ltx_bibblock[^"]*">')
-_ARXIV_ID = re.compile(r"(?:arxiv[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", re.I)
+_ARXIV_ID = re.compile(
+    r"(?:arxiv[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", re.IGNORECASE
+)
+# arXiv asks automated clients for at most one request per 3 s.
+_ARXIV_PAUSE = 3
+# A title match is S2's guess: it counts from this similarity, and is not asked for
+# at all when the title is too short to tell papers apart.
+_SAME_TITLE = 0.9
+_TELLING_TITLE = 16
+_TITLES_SHOWN = 5
+# The mark a node carries once a direction was traced from it.
+_TRACED: dict[str, Literal["traced_back", "traced_fwd"]] = {
+    "backward": "traced_back",
+    "forward": "traced_fwd",
+}
 
 
-def fetch_arxiv_html(arxiv_id: str, cache: Path) -> str | None:
-    """The arXiv HTML rendering of a paper, cached on disk; None when arXiv has
+@dataclass(frozen=True)
+class Reference:
+    """One entry of a bibliography. What it does not state is ""."""
+
+    title: str
+    arxiv: str
+
+
+def fetch_arxiv_html(world: World, arxiv_id: str, cache: Path) -> str:
+    """The arXiv HTML rendering of a paper, cached on disk; "" when arXiv has
     none (no LaTeX source, or conversion failed) or the fetch fails."""
-    cp = cache / f"arxiv-html-{arxiv_id.replace('/', '_')}.html"
-    if cp.is_file():
-        return cp.read_text()
-    time.sleep(3)  # arXiv asks automated clients for at most one request per 3 s
-    req = urllib.request.Request(ARXIV_HTML.format(arxiv_id),
-                                 headers={"User-Agent": "paper-survey trace.py (stdlib urllib)"})
+    cached = cache / f"arxiv-html-{arxiv_id.replace('/', '_')}.html"
+    if cached.is_file():
+        return cached.read_text(encoding="utf-8")
+    world.wait(_ARXIV_PAUSE)
+    agent = {"User-Agent": "paper-survey trace.py (stdlib urllib)"}
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            page = resp.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError):
-        return None
-    if _BIBITEM.search(page):  # only a page with a bibliography; a stub may fill in later
+        answer = world.fetch(f"arxiv.org/html/{arxiv_id}", None, agent)
+    except (URLError, TimeoutError):
+        return ""
+    page = answer.decode("utf-8", errors="replace")
+    if _BIBITEM.search(page):  # a page without a bibliography may gain one later
         cache.mkdir(parents=True, exist_ok=True)
-        cp.write_text(page)
+        _ = cached.write_text(page, encoding="utf-8")
     return page
 
 
@@ -68,208 +89,308 @@ def _text(fragment: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
 
 
-def parse_bibliography(page: str) -> list[dict]:
-    """[{"title", "arxiv"}] for each LaTeXML bibliography entry. The title is the
-    `ltx_bib_title` block when the style marks one, else the second block
-    (authors, then title, in natbib styles); "arxiv" is None when absent."""
-    out = []
-    for item in _BIBITEM.findall(page):
-        blocks = _BIBBLOCK.split(item)[1:]
-        titled = [b for b in blocks if "ltx_bib_title" in b]
-        raw = titled[0] if titled else (blocks[1] if len(blocks) > 1 else "")
-        title = _text(raw).rstrip(" .,")
-        ax = _ARXIV_ID.search(item)
-        if title or ax:
-            out.append({"title": title, "arxiv": ax.group(1) if ax else None})
+def parse_bibliography(page: str) -> list[Reference]:
+    """The entries of a LaTeXML bibliography. The title is the `ltx_bib_title`
+    block when the style marks one, else the second block (authors, then title, in
+    natbib styles)."""
+    out: list[Reference] = []
+    for item in _BIBITEM.finditer(page):
+        entry = item.group(1)
+        blocks = _BIBBLOCK.split(entry)[1:]
+        titled = [b for b in blocks if "ltx_bib_title" in b] or blocks[1:]
+        title = _text(titled[0]).rstrip(" .,") if titled else ""
+        arxiv = _ARXIV_ID.search(entry)
+        if title or arxiv:
+            out.append(Reference(title, arxiv.group(1) if arxiv else ""))
     return out
 
 
-def arxiv_references(client, arxiv_id: str, cache: Path) -> list[dict] | None:
-    """S2 records for the bibliography of a paper's arXiv HTML page, or None
-    when there is no page. Entries that resolve to nothing are dropped."""
-    page = fetch_arxiv_html(arxiv_id, cache)
-    if page is None:
-        return None
-    bib = parse_bibliography(page)
-    ids = [f"ARXIV:{b['arxiv']}" for b in bib if b["arxiv"]]
-    found = list(client.batch(ids)) if ids else []
-    for b in bib:
-        if b["arxiv"] or len(store.norm_title(b["title"])) < 16:
+def arxiv_references(client: S2, page: str) -> list[S2Paper]:
+    """S2 records for the bibliography of an arXiv HTML page. Entries that resolve
+    to nothing are dropped."""
+    bibliography = parse_bibliography(page)
+    found = client.batch([f"ARXIV:{b.arxiv}" for b in bibliography if b.arxiv])
+    for b in bibliography:
+        if b.arxiv or len(store.norm_title(b.title)) < _TELLING_TITLE:
             continue
-        p = client.match(b["title"])
-        if p and store.title_similarity(p.get("title"), b["title"]) >= 0.9:
+        p = client.match(b.title)
+        if p and store.title_similarity(p.get("title"), b.title) >= _SAME_TITLE:
             found.append(p)
-    seen, out = set(), []
-    for p in found:
-        if p.get("paperId") and p["paperId"] not in seen:
-            seen.add(p["paperId"])
-            out.append(p)
-    return out
+    return list({p["paperId"]: p for p in found}.values())
 
 
-def main(argv: list[str]) -> int:
+Papers = dict[str, "_Node"]
+
+
+class _Node(TypedDict, total=False):
+    title: str | None
+    citationCount: int | None
+    externalIds: dict[str, str] | None
+    decision: str | None
+    traced_back: bool
+    traced_fwd: bool
+    hub_skipped: int
+
+
+class _Found(TypedDict, total=False):
+    """What tracing one direction of one source gave."""
+
+    found: int
+    new: int
+    no_refs: bool
+    recovered: bool
+
+
+class _Partial(TypedDict):
+    finished: dict[str, _Found]  # "SOURCE:DIRECTION" -> what it gave
+    edges: int
+
+
+class _History(TypedDict, total=False):
+    """The part of meta.json that trace.py writes."""
+
+    traces: list[dict[str, object]]
+    trace_partial: _Partial  # a round that S2 cut short
+
+
+class _Args(Protocol):
+    dir: str
+    direction: str
+    sources: list[str]
+    limit: int
+    force: bool
+    max_cite: int
+
+
+def main(argv: list[str], world: World) -> int:
     ap = argparse.ArgumentParser(description="backward/forward citation trace")
-    ap.add_argument("dir")
-    ap.add_argument("--direction", choices=["backward", "forward", "both"],
-                    default="both")
-    ap.add_argument("--from", dest="sources", nargs="*",
-                    help="explicit source paperIds; default = all keep-pile papers")
-    ap.add_argument("--limit", type=int, default=1000,
-                    help="max references/citations to pull per source paper")
-    ap.add_argument("--force", action="store_true",
-                    help="re-trace sources already traced (default: skip them)")
-    ap.add_argument("--max-cite", type=int, default=5000,
-                    help="skip tracing FROM any source above this citation count "
-                         "(generic canon explodes the graph with off-topic papers; "
-                         "consume hubs as down-weighted features instead). 0 disables.")
-    args = ap.parse_args(argv)
-
+    _ = ap.add_argument("dir")
+    _ = ap.add_argument("--direction", choices=[*_TRACED, "both"], default="both")
+    _ = ap.add_argument(
+        "--from",
+        dest="sources",
+        nargs="*",
+        default=[],
+        help="explicit source paperIds; default = all keep-pile papers",
+    )
+    _ = ap.add_argument(
+        "--limit",
+        type=int,
+        default=1000,
+        help="max references/citations to pull per source paper",
+    )
+    _ = ap.add_argument(
+        "--force",
+        action="store_true",
+        help="re-trace sources already traced (default: skip them)",
+    )
+    _ = ap.add_argument(
+        "--max-cite",
+        type=int,
+        default=5000,
+        help=(
+            "skip tracing FROM any source above this citation count (generic canon "
+            "explodes the graph with off-topic papers; consume hubs as down-weighted "
+            "features instead). 0 disables."
+        ),
+    )
+    args = cast("_Args", cast("object", ap.parse_args(argv)))
     d = Path(args.dir)
     if not store.papers_path(d).is_file():
-        print(f"{d} is not initialised", file=sys.stderr)
+        warn(f"{d} is not initialised")
         return 1
 
     papers = store.load_papers(d)
-    client = s2mod.S2(cache_dir=store.cache_dir(d))
-
+    raw = cast("dict[str, dict[str, object]]", papers)
+    nodes = cast("Papers", cast("object", papers))
     if args.sources:
         # Accept a full paperId or any unique id-prefix (convenience).
-        sources = []
+        named: dict[str, None] = {}
         for s in args.sources:
             pid, err = store.resolve_id(papers, s)
             if pid:
-                sources.append(pid)
+                named[pid] = None
             else:
-                print(f"warning: {err}, skipped", file=sys.stderr)
+                warn(f"warning: {err}, skipped")
+        sources = list(named)
     else:
         sources = sorted(store.keep_ids(papers))
     if not sources:
-        print("no source papers (keep-pile empty and no --from given). "
-              "Triage some papers to decision=keep first.", file=sys.stderr)
+        warn(
+            "no source papers (keep-pile empty and no --from given).",
+            "Triage some papers to decision=keep first.",
+        )
         return 1
 
-    dirs = ["backward", "forward"] if args.direction == "both" else [args.direction]
-    flag = {"backward": "traced_back", "forward": "traced_fwd"}
-    round_idx = len(store.load_meta(d).get("traces", [])) + 1  # this generation
-    print(f"tracing {args.direction} from {len(sources)} source paper(s)"
-          f"{'' if args.force else ' (skipping already-traced)'}…", file=sys.stderr)
-
-    # `finished` is this round's ledger: one entry per source and direction
-    # traced, with what it found. A run S2 stops answering saves it in meta, and
-    # the next run of the round starts from it, so each entry is traced and
-    # counted once whatever flags the next run is given.
     meta = store.load_meta(d)
-    finished: dict[str, dict] = dict((meta.get("trace_partial") or {}).get("finished", {}))
-    edges_added = (meta.get("trace_partial") or {}).get("edges", 0)
+    history = cast("_History", cast("object", meta))
+    partial = history.get("trace_partial")
+    round_number = len(history.get("traces", [])) + 1
+    # A run S2 stops answering saves this ledger, and the next run of the round starts
+    # from it, so each source and direction is traced and counted once whatever flags
+    # the next run is given.
+    finished = partial["finished"] if partial else {}
     new_edges: list[tuple[str, str]] = []
-    skipped = 0           # sources traced in an earlier round, nothing left to do
-    hub_skipped = 0       # sources skipped for exceeding --max-cite
-    stopped = None        # the S2Error that ended the run early
 
-    def take(src: str, direction: str, found: list[dict], via: str, **facts) -> None:
-        """Enter one finished direction of one source: its nodes, edges, ledger line."""
+    def take(src: str, direction: str, found: list[S2Paper], via: str) -> _Found:
+        """Enter one finished direction of one source. Returns its ledger line."""
         new = 0
-        for p in found:
-            node, is_new = store.upsert(papers, p, role=direction, discovered_via=via,
-                                        round=round_idx)
+        for p in cast("list[dict[str, object]]", cast("object", found)):
+            node, is_new = store.upsert(raw, p, direction, f"{via}:{src}", round_number)
             new += is_new
-            new_edges.append((src, node["paperId"]) if direction == "backward"
-                             else (node["paperId"], src))   # citing paper first
-        papers[src][flag[direction]] = True
-        finished[f"{src}:{direction}"] = {"found": len(found), "new": new, **facts}
+            pid = cast("str", node["paperId"])
+            new_edges.append((src, pid) if direction == "backward" else (pid, src))
+        nodes[src][_TRACED[direction]] = True
+        line = finished[f"{src}:{direction}"] = {"found": len(found), "new": new}
+        return line
 
+    def sources_traced() -> int:
+        return len({key.rpartition(":")[0] for key in finished})
+
+    client = S2(world, store.cache_dir(d))
+    ways = [w for w in _TRACED if args.direction in (w, "both")]
+    skipped = 0  # sources traced in an earlier round, nothing left to do
+    hub_skipped = 0  # sources skipped for exceeding --max-cite
+    stopped = None  # the S2Error that ended the run early
+    warn(
+        f"tracing {args.direction} from {len(sources)} source paper(s)"
+        + ("…" if args.force else " (skipping already-traced)…")
+    )
     for i, src in enumerate(sources, 1):
-        # Hub guard: never expand FROM generic canon — its huge citer pool is
+        # Hub guard: never expand FROM generic canon, whose huge citer pool is
         # off-topic and pollutes the graph. Consume hubs as down-weighted
         # features (worksheet IDF ranking) instead. (Inciteful degree-cap idiom.)
-        cites = papers[src].get("citationCount") or 0
+        node = nodes[src]
+        cites = node.get("citationCount") or 0
+        title = node.get("title") or src
         if args.max_cite and cites > args.max_cite and not args.force:
             hub_skipped += 1
-            papers[src]["hub_skipped"] = cites   # stats: not a pending source
-            print(f"  [{i}/{len(sources)}] SKIP hub ({cites}c > {args.max_cite}): "
-                  f"{(papers[src].get('title') or src)[:50]}  "
-                  f"(--force or --max-cite 0 to override)", file=sys.stderr)
+            node["hub_skipped"] = cites  # stats: not a pending source
+            warn(
+                f"  [{i}/{len(sources)}] SKIP hub ({cites}c > {args.max_cite}):",
+                f"{title[:50]}  (--force or --max-cite 0 to override)",
+            )
             continue
-        # Per-direction work list: a direction this round already finished is
-        # done; one an earlier round traced is skipped unless --force.
-        todo = [dr for dr in dirs if f"{src}:{dr}" not in finished
-                and (args.force or not papers[src].get(flag[dr]))]
+        # What this round already finished is done; what an earlier round traced
+        # is skipped unless --force.
+        todo = [
+            w
+            for w in ways
+            if f"{src}:{w}" not in finished and (args.force or not node.get(_TRACED[w]))
+        ]
         if not todo:
-            skipped += not any(f"{src}:{dr}" in finished for dr in dirs)
+            skipped += not any(f"{src}:{w}" in finished for w in ways)
             continue
-        title = (papers[src].get("title") or src)[:60]
-        print(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo)})", file=sys.stderr)
+        warn(f"  [{i}/{len(sources)}] {title[:60]}  ({'+'.join(todo)})")
         try:
             if "backward" in todo:
                 refs = list(client.references(src, limit=args.limit))
-                via, facts = "ref_of", {}
-                if not refs:
-                    ax = (papers[src].get("externalIds") or {}).get("ArXiv")
-                    fallback = arxiv_references(client, ax, store.cache_dir(d)) if ax else None
-                    facts = {"no_refs": True, "recovered": bool(fallback)}
-                    if fallback:
-                        refs, via = fallback, "arxiv_ref_of"
-                        print(f"      no S2 references; {len(refs)} from the arXiv HTML bibliography",
-                              file=sys.stderr)
-                take(src, "backward", refs, f"{via}:{src}", **facts)
+                arxiv = (node.get("externalIds") or {}).get("ArXiv")
+                if refs:
+                    _ = take(src, "backward", refs, "ref_of")
+                else:
+                    if arxiv:
+                        page = fetch_arxiv_html(world, arxiv, store.cache_dir(d))
+                        refs = arxiv_references(client, page)
+                    if refs:
+                        warn(
+                            f"      no S2 references; {len(refs)}",
+                            "from the arXiv HTML bibliography",
+                        )
+                    line = take(src, "backward", refs, "arxiv_ref_of")
+                    line["no_refs"], line["recovered"] = True, bool(refs)
             if "forward" in todo:
-                take(src, "forward", list(client.citations(src, limit=args.limit)),
-                     f"cited_by:{src}")
-        except s2mod.S2Error as e:
+                citers = list(client.citations(src, limit=args.limit))
+                _ = take(src, "forward", citers, "cited_by")
+        except S2Error as e:
             stopped = e
             break
 
-    store.save_papers(d, papers)   # also keeps the hub_skipped marks
-    edges_added += store.add_edges(d, new_edges)
+    store.save_papers(d, raw)  # also keeps the hub_skipped marks
+    edges_added = store.add_edges(d, new_edges)
+    edges_added += partial["edges"] if partial else 0
+    # Read again, since `store.py init` may have changed it in the meantime.
     meta = store.load_meta(d)
-    traced = len({k.rsplit(":", 1)[0] for k in finished})
+    history = cast("_History", cast("object", meta))
     if stopped:
-        meta["trace_partial"] = {"finished": finished, "edges": edges_added}
+        history["trace_partial"] = {"finished": finished, "edges": edges_added}
         store.save_meta(d, meta)
-        print(f"stopped: {stopped}", file=sys.stderr)
-        print(f"round {round_idx} is unfinished: {traced} source(s) traced so far. Re-run "
-              f"to resume; the round is recorded when a run gets through.")
+        warn(f"stopped: {stopped}")
+        say(
+            f"round {round_number} is unfinished: {sources_traced()} source(s)",
+            "traced so far. Re-run to resume; the round is recorded when a run gets",
+            "through.",
+        )
         return 1
-    if traced == 0:
+    if not finished:
         # Nothing was expanded, so this run is no discovery round: recording it
         # would let `stats` count an empty round toward saturation it never tested.
-        print(f"nothing traced: {skipped} source(s) already traced, {hub_skipped} "
-              f"hub-skipped (>{args.max_cite}c). No round recorded. Add new keeps, "
-              f"or --force / --max-cite 0 to re-expand.")
+        say(
+            f"nothing traced: {skipped} source(s) already traced, {hub_skipped}",
+            f"hub-skipped (>{args.max_cite}c). No round recorded. Add new keeps,",
+            "or --force / --max-cite 0 to re-expand.",
+        )
         return 0
 
-    discovered = sum(f["found"] for f in finished.values())
-    new_count = sum(f["new"] for f in finished.values())
-    no_refs = sum(bool(f.get("no_refs")) for f in finished.values())
-    unrecovered = [k.rsplit(":", 1)[0] for k, f in finished.items()
-                   if f.get("no_refs") and not f.get("recovered")]
-    saturation = round(1 - new_count / discovered, 3) if discovered else 1.0
-    meta.pop("trace_partial", None)
-    meta.setdefault("traces", []).append({
-        "round": round_idx, "direction": args.direction,
-        "sources": traced, "skipped": skipped,
-        "hub_skipped": hub_skipped, "discovered": discovered, "new": new_count,
-        "edges_added": edges_added, "saturation": saturation,
-        "no_refs": no_refs, "arxiv_recovered": no_refs - len(unrecovered),
-    })
+    discovered = sum(f.get("found", 0) for f in finished.values())
+    new = sum(f.get("new", 0) for f in finished.values())
+    no_refs = sum(f.get("no_refs", False) for f in finished.values())
+    lost = [
+        key.rpartition(":")[0]
+        for key, f in finished.items()
+        if f.get("no_refs") and not f.get("recovered")
+    ]
+    saturation = round(1 - new / discovered, 3) if discovered else 1.0
+    _ = history.pop("trace_partial", None)
+    history.setdefault("traces", []).append(
+        {
+            "round": round_number,
+            "direction": args.direction,
+            "sources": sources_traced(),
+            "skipped": skipped,
+            "hub_skipped": hub_skipped,
+            "discovered": discovered,
+            "new": new,
+            "edges_added": edges_added,
+            "saturation": saturation,
+            "no_refs": no_refs,
+            "arxiv_recovered": no_refs - len(lost),
+        }
+    )
     store.save_meta(d, meta)
 
-    hub_note = f", {hub_skipped} hub(s) skipped (>{args.max_cite}c)" if hub_skipped else ""
-    print(f"\ntrace done (round {round_idx}): {traced} "
-          f"source(s) traced, {skipped} already-traced{hub_note} — {discovered} "
-          f"refs/cites seen, {new_count} new papers, {edges_added} new edges")
+    hub_note = ""
+    if hub_skipped:
+        hub_note = f", {hub_skipped} hub(s) skipped (>{args.max_cite}c)"
+    say(
+        f"\ntrace done (round {round_number}): {sources_traced()}",
+        f"source(s) traced, {skipped} already-traced{hub_note} — {discovered}",
+        f"refs/cites seen, {new} new papers, {edges_added} new edges",
+    )
     if no_refs:
-        print(f"{no_refs} source(s) had no S2 references: {no_refs - len(unrecovered)} recovered "
-              f"from the arXiv HTML bibliography, {len(unrecovered)} still without backward edges"
-              + (": " + "; ".join((papers.get(s, {}).get("title") or s)[:50] for s in unrecovered[:5])
-                 + (" …" if len(unrecovered) > 5 else "") if unrecovered else ""))
-    print(f"raw-paper saturation = {saturation} (secondary — inflated by off-topic "
-          f"tails). The real stop signal is NEW KEEPS this round:")
-    print(f"next: triage → then `store.py stats {d}` shows new-keeps-by-round. "
-          f"STOP when a traced round adds 0 new keeps (Wohlin). "
-          f"`worksheet.py {d} --frontier` to triage the {len(store.frontier(papers))} untriaged.")
+        titles = [nodes.get(src, {}).get("title") or src for src in lost]
+        names = "; ".join(title[:50] for title in titles[:_TITLES_SHOWN])
+        say(
+            f"{no_refs} source(s) had no S2 references: {no_refs - len(lost)}",
+            "recovered from the arXiv HTML bibliography,",
+            f"{len(lost)} still without backward edges"
+            + (f": {names}" if lost else "")
+            + (" …" if len(lost) > _TITLES_SHOWN else ""),
+        )
+    # The rule of store.frontier, which worksheet.py --frontier lists. It has no types
+    # yet, so basedpyright refuses a call to it from here.
+    untriaged = sum(not r.get("pass") for r in raw.values())
+    say(
+        f"raw-paper saturation = {saturation} (secondary — inflated by",
+        "off-topic tails). The real stop signal is NEW KEEPS this round:",
+    )
+    say(
+        f"next: triage → then `store.py stats {d}` shows new-keeps-by-round.",
+        "STOP when a traced round adds 0 new keeps (Wohlin).",
+        f"`worksheet.py {d} --frontier` to triage the {untriaged} untriaged.",
+    )
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main(sys.argv[1:], World()))

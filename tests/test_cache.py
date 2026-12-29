@@ -41,3 +41,4 @@ def test_a_survey_goes_on_from_the_answers_it_holds(folder: Folder) -> None:
     folder.cache(MATCH, {"data": [record("me", MEDUSA)]})
     _ = folder.run("trace")
     assert folder.edges() == [("c1", "p1"), ("p1", "hy"), ("p1", "me")]
+    assert folder.outside.asked == []

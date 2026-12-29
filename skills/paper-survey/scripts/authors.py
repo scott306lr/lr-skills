@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Find the research groups behind the mapped works: co-author communities.
 
   python3 authors.py DIR                 # writes DIR/authors.json (atlas.py reads it)
@@ -44,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import atlas  # noqa: E402
 import s2 as s2mod  # noqa: E402
 import store  # noqa: E402
+from world import World  # noqa: E402
 
 MAX_ROUNDS = 50
 # A profile with this many papers per h-index point (and at least MERGE_MIN_PAPERS
@@ -125,14 +125,15 @@ def split_works(person: str, works: list[str], team: dict) -> list[list[str]]:
 
 def build(team: dict[str, list[str]], evidence: dict[str, list[str]], names: dict[str, str],
           profiles: dict[str, dict], thread_of: dict[str, str], key_of: dict[str, str],
-          info: dict[str, dict]) -> dict:
+          info: dict[str, dict], today: str) -> dict:
     """Groups and people for the mapped works.
       team      {work key: [person ids]}         the mapped works
       evidence  {paperId: [person ids]}          co-authorship that forms groups
                                                  (includes the mapped works)
       key_of    {paperId: work key}              which evidence papers are mapped
       info      {paperId: {title, year, decision, cites}}  for the other papers
-      profiles  {person id: S2 author record}    may be empty (offline)"""
+      profiles  {person id: S2 author record}    may be empty (offline)
+      today     the day to write down"""
     papers_of: dict[str, list[str]] = defaultdict(list)
     for pid, people in evidence.items():
         for a in people:
@@ -226,11 +227,11 @@ def build(team: dict[str, list[str]], evidence: dict[str, list[str]], names: dic
                      "split": (f"same name as S2 id {', '.join(split)}: one person split, or "
                                f"two people") if split else None}
     grouped = {k for g in groups for k in g["works"]}
-    return {"built": time.strftime("%Y-%m-%d"), "groups": groups, "people": people,
+    return {"built": today, "groups": groups, "people": people,
             "team": team, "ungrouped": sorted(set(team) - grouped)}
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], world: World) -> int:
     ap = argparse.ArgumentParser(description="co-author research groups of the mapped works")
     ap.add_argument("dir")
     ap.add_argument("--offline", action="store_true",
@@ -256,7 +257,7 @@ def main(argv: list[str]) -> int:
         return 1
     have = cached_authors(d, alias)
     missing = [pid for pid in key_of if pid not in have]
-    client = None if args.offline else s2mod.S2(cache_dir=store.cache_dir(d))
+    client = None if args.offline else s2mod.S2(world, store.cache_dir(d))
     if missing and client:
         for p in client.batch(missing, fields="paperId,authors"):
             if alias.get(p.get("paperId")) and p.get("authors"):
@@ -282,7 +283,8 @@ def main(argv: list[str]) -> int:
     profiles = {}
     if client and core_ids:
         profiles = {a["authorId"]: a for a in client.author_batch(core_ids) if a.get("authorId")}
-    data = build(team, evidence, names, profiles, thread_of, key_of, info)
+    today = time.strftime("%Y-%m-%d", time.localtime(world.now()))
+    data = build(team, evidence, names, profiles, thread_of, key_of, info, today)
     data["evidence"] = {"scope": args.evidence, "papers": len(evidence)}
     authors_path(d).write_text(json.dumps(data, indent=1, ensure_ascii=False))
     flagged = [p for p in data["people"].values() if p["merge"]]
@@ -307,4 +309,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main(sys.argv[1:], World()))

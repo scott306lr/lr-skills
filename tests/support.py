@@ -1,18 +1,29 @@
-"""What the tests stand on: a survey folder that is used the way a person uses it, by
-running scripts and reading the files."""
+"""What the tests stand on: a fake of everything outside, and a survey folder that is
+used the way a person uses it, by running scripts and reading the files."""
 
 from __future__ import annotations
 
+import io
+import itertools
 import json
 import sys
+import urllib.parse
+from importlib import import_module
 from pathlib import Path
-from typing import NamedTuple, TypedDict, cast
+from typing import TYPE_CHECKING, NamedTuple, NoReturn, TypedDict, cast
+from urllib.error import HTTPError, URLError
 
 import pytest
+from world import World
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping
+    from email.message import Message
 
 Record = dict[str, object]
 
 SCRIPTS = Path(__file__).parents[1] / "skills" / "paper-survey" / "scripts"
+KEY = "k" * 40
 
 
 def record(
@@ -33,32 +44,188 @@ def record(
     }
 
 
+class Outside:
+    """Semantic Scholar, arXiv and the clock. Fill in what they hold,
+    hand `world` to a script, then look at what it did."""
+
+    def __init__(self, home: Path) -> None:
+        self.papers: dict[str, Record] = {}  # by any id S2 is asked for
+        self.hits: dict[str, list[Record]] = {}  # by search query
+        self.titles: dict[str, Record] = {}  # S2's best match, by title asked for
+        self.references: dict[str, list[Record]] = {}  # by paperId
+        self.citations: dict[str, list[Record]] = {}
+        self.authors: dict[str, Record] = {}  # by authorId
+        self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
+        self._broken: dict[str, Iterator[Callable[[], Exception]]] = {}
+        self._meanwhile: dict[str, Callable[[], object]] = {}
+        self.asked: list[str] = []  # every address, in order
+        self.sent: Mapping[str, str] = {}  # the headers of the last request
+        self.waits: list[float] = []
+        self.clock: float = 1_800_000_000.0
+        self.env: dict[str, str] = {}
+        self.home: Path = home
+
+    def world(self) -> World:
+        return World(
+            env=self.env,
+            home=self.home,
+            fetch=self._fetch,
+            now=lambda: self.clock,
+            wait=self._wait,
+        )
+
+    def fails(
+        self, what: str, error: Callable[[], Exception], times: int = 1_000
+    ) -> None:
+        """Make requests for `what` (a query, an id, "ID/citations" or an address)
+        fail with `error`, that many times."""
+        self._broken[what] = itertools.repeat(error, times)
+
+    def goes_down_for(self, *names: str) -> None:
+        for name in names:
+            self.fails(name, lambda: URLError("down"))
+
+    def meanwhile(self, name: str, act: Callable[[], object]) -> None:
+        """Do something else while the first request for `name` is under way."""
+        self._meanwhile[name] = act
+
+    def recovers(self) -> None:
+        self._broken.clear()
+
+    def _wait(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        self.clock += seconds
+
+    def _check(self, *names: str) -> None:
+        for name in names:
+            _ = self._meanwhile.pop(name, lambda: None)()
+            error = next(self._broken.get(name, iter(())), None)
+            if error:
+                raise error()
+
+    def _fetch(
+        self, address: str, data: bytes | None, headers: Mapping[str, str]
+    ) -> bytes:
+        self.asked.append(address)
+        self.sent = headers
+        path, _, query = address.partition("?")
+        self._check(path)
+        if path.startswith("arxiv.org/html/"):
+            page = self.pages.get(path.removeprefix("arxiv.org/html/"))
+            return page.encode() if page else _missing(address)
+        s2_path = path.removeprefix("api.semanticscholar.org/graph/v1")
+        asked = dict(urllib.parse.parse_qsl(query))
+        return json.dumps(self._s2(s2_path, asked, data)).encode()
+
+    def _s2(self, path: str, asked: dict[str, str], data: bytes | None) -> object:
+        if data:
+            body = cast("dict[str, list[str]]", json.loads(data))
+            known = self.papers if path == "/paper/batch" else self.authors
+            return [known.get(i) for i in body["ids"]]
+        name = asked.get("query") or urllib.parse.unquote(path.removeprefix("/paper/"))
+        self._check(name, name.partition("/")[0])
+        if path == "/paper/search":
+            return _part(self.hits.get(name, []), asked)
+        if path == "/paper/search/match":
+            found = self.titles.get(name)
+            return {"data": [found]} if found else _missing(path)
+        pid, _, links = name.rpartition("/")
+        if links == "references":
+            cited = [{"citedPaper": p} for p in self.references.get(pid, [])]
+            return _part(cited, asked)
+        if links == "citations":
+            citing = [{"citingPaper": p} for p in self.citations.get(pid, [])]
+            return _part(citing, asked)
+        return self.papers.get(name) or _missing(path)
+
+
+def _part(
+    rows: list[Record] | list[dict[str, Record]], asked: dict[str, str]
+) -> Record:
+    start = int(asked["offset"])
+    end = start + int(asked["limit"])
+    page: Record = {"data": rows[start:end]}
+    if end < len(rows):
+        page["next"] = end
+    return page
+
+
+def _missing(address: str) -> NoReturn:
+    raise refusal(404, address=address)
+
+
+def refusal(code: int, retry_after: str = "", address: str = "x") -> HTTPError:
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    return HTTPError(
+        address, code, "no", cast("Message", cast("object", headers)), io.BytesIO(b"no")
+    )
+
+
 class Result(NamedTuple):
     out: str
     err: str
 
 
+_Ended = tuple[int, Result]  # the exit code, and what was printed
+# The scripts that reach the network take the world to reach it through.
+NETWORKED = ("authors", "s2", "seed", "trace")
+
+
+def _expect(code: int, command: str, ended: _Ended) -> Result:
+    if ended[0] != code:
+        pytest.fail(f"{command} ended with {ended[0]}: {ended[1]}")
+    return ended[1]
+
+
 class Runner:
-    """Runs a script as its command line would, in a process of its own. A test
-    fails when its script does, unless it says which exit `code` it expects.
+    """Runs a script as its command line would: in a process of its own, or here
+    if it must be handed a fake of the outside. A test fails when its script does,
+    unless it says which exit `code` it expects.
 
     The current directory is an empty one of the test's own, for the test and the
     script alike."""
 
-    def __init__(self, pytester: pytest.Pytester) -> None:
+    def __init__(
+        self,
+        outside: Outside,
+        capsys: pytest.CaptureFixture[str],
+        pytester: pytest.Pytester,
+    ) -> None:
+        self.outside: Outside = outside
+        self._capsys: pytest.CaptureFixture[str] = capsys
         self._pytester: pytest.Pytester = pytester
 
     def run(self, script: str, *argv: object, stdin: str = "", code: int = 0) -> Result:
+        if script not in NETWORKED:
+            return self.run_apart(
+                SCRIPTS / f"{script}.py", *argv, stdin=stdin, code=code
+            )
         args = [str(a) for a in argv]
+        return _expect(code, f"{script}.py {args}", self._run_here(script, args))
+
+    def run_apart(
+        self, *argv: object, stdin: str = "", code: int = 0, **env: object
+    ) -> Result:
+        """`python3 ARGV...` in a process of its own, with these settings."""
         # pytest's own process runner: the lint rules refuse subprocess.run for a
         # command that is not a literal.
-        done = self._pytester.run(
-            sys.executable, SCRIPTS / f"{script}.py", *args, stdin=stdin.encode()
-        )
+        command = [f"{name}={value}" for name, value in env.items()]
+        command += [sys.executable, *map(str, argv)]
+        done = self._pytester.run("/usr/bin/env", *command, stdin=stdin.encode())
         result = Result("\n".join(done.outlines), "\n".join(done.errlines))
-        if done.ret != code:
-            pytest.fail(f"{script}.py {args} ended with {done.ret}: {result}")
-        return result
+        return _expect(code, f"{command}", (int(done.ret), result))
+
+    def _run_here(self, script: str, args: list[str]) -> _Ended:
+        main = cast(
+            "Callable[[list[str], World], int]", vars(import_module(script))["main"]
+        )
+        _ = self._capsys.readouterr()
+        try:
+            ended = main(args, self.outside.world())
+        except SystemExit as e:  # argparse refusing the arguments
+            ended = int(e.code or 0)
+        printed = self._capsys.readouterr()
+        return ended, Result(printed.out, printed.err)
 
 
 # A line of papers.jsonl, of what the tests look at. Not a class, since `pass` is
@@ -67,16 +234,38 @@ Node = TypedDict(
     "Node",
     {
         "paperId": str,
+        "title": str,
         "decision": str | None,
         "relevance": int | None,
         "pass": int,
         "thread": str | None,
+        "round": int,
+        "discovered_via": str,
         "aliases": list[str],
         "triage_rule": str,
         "traced_back": bool,
         "traced_fwd": bool,
+        "hub_skipped": int,
+        "added": str,
     },
 )
+
+
+class Trace(TypedDict):
+    round: int
+    hub_skipped: int
+    sources: int
+    skipped: int
+    discovered: int
+    new: int
+    edges_added: int
+    saturation: float
+    no_refs: int
+    arxiv_recovered: int
+
+
+class Partial(TypedDict):
+    finished: dict[str, dict[str, int]]
 
 
 class Meta(TypedDict):
@@ -85,9 +274,12 @@ class Meta(TypedDict):
     created: str
     target: str
     seed_queries: list[str]
+    must_include: dict[str, str | None]
     fields: list[dict[str, str]]
     facets: dict[str, list[str]]
     threads: dict[str, dict[str, object]]
+    traces: list[Trace]
+    trace_partial: Partial
     auto_rules: list[dict[str, object]]
 
 
@@ -97,6 +289,7 @@ class Folder:
 
     def __init__(self, path: Path, runner: Runner) -> None:
         self.dir: Path = path
+        self.outside: Outside = runner.outside
         self._runner: Runner = runner
 
     def run(self, script: str, *argv: object, stdin: str = "", code: int = 0) -> Result:

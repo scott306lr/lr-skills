@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import pytest
 from authors import label_propagation
 
 from tests.support import Folder, record
+
+if TYPE_CHECKING:
+    from tests.support import Outside
 
 NAMES = {
     "a": "Ada Lovelace",
@@ -41,6 +44,7 @@ class Group(TypedDict):
 class Person(TypedDict):
     group: int
     core: bool
+    affiliations: list[str]
     merge: str | None
     split: str | None
 
@@ -133,6 +137,18 @@ def test_a_name_that_may_hide_two_people_is_flagged(field: Folder) -> None:
     assert "split into 2 co-author sets" in (people["e"]["merge"] or "")
     assert "same name as S2 id c" in (people["e"]["split"] or "")
     assert people["b"]["merge"] is None
+
+
+def test_s2_is_asked_for_the_authors_the_cache_does_not_have(
+    field: Folder, outside: Outside
+) -> None:
+    field.cache("others.json", [paper(p, who) for p, who in OTHERS.items()])
+    outside.papers = {p: paper(p, who) for p, who in MAPPED.items()}
+    outside.authors["a"] = {"authorId": "a", "affiliations": ["Analytical Engines"]}
+    _ = field.run("authors")
+    assert len(outside.asked) == 2  # the papers on the map, then the authors
+    assert groups(field)["people"]["a"]["affiliations"] == ["Analytical Engines"]
+    assert groups(field)["built"] == "2027-01-15"
 
 
 def test_only_the_mapped_papers_can_be_the_evidence(field: Folder) -> None:

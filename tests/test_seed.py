@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+from tests.support import Folder, Outside, record, refusal
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.support import Runner
+
+NEURON = record("m1", "When can one neuron fix repetition loops")
+SEEDED = record("a1", "First seeded paper with a long title")
+
+
+def test_a_query_enters_what_it_finds(folder: Folder, outside: Outside) -> None:
+    outside.hits["mixture of experts"] = [SEEDED]
+    done = folder.run("seed", "--query", "mixture of experts")
+    assert "seeded: +1 new papers, 1 total in graph" in done.out
+    paper = folder.papers()["a1"]
+    assert (paper["title"], paper["decision"]) == (SEEDED["title"], None)
+    assert (paper["round"], paper["discovered_via"]) == (0, "search:mixture of experts")
+    assert "mixture of experts" in folder.meta()["seed_queries"]
+
+
+def test_a_paper_is_stored_as_s2_sent_it_with_its_triage_still_open(
+    folder: Folder, outside: Outside
+) -> None:
+    kept: dict[str, object] = {
+        "paperId": "a1",
+        "title": "A paper",
+        "year": 2025,
+        "venue": "ICML",
+        "citationCount": 10,
+        "referenceCount": 20,
+        "influentialCitationCount": 3,
+        "externalIds": {"DOI": "10.1/x"},
+        "url": "https://s2/a1",
+        "abstract": "Long.",
+        "tldr": {"text": "Short."},
+    }
+    authors = [{"authorId": "1", "name": "Ada Lovelace"}]
+    outside.hits["q1"] = [{**kept, "authors": authors, "publicationVenue": {}}]
+    _ = folder.run("seed", "--query", "q1")
+    (paper,) = folder.papers().values()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d", paper["added"])
+    assert paper == {
+        **kept,
+        "authors": ["Ada Lovelace"],
+        "relevance": None,
+        "decision": None,
+        "pass": 0,
+        "thread": None,
+        "role": "seed",
+        "discovered_via": "search:q1",
+        "round": 0,
+        "added": paper["added"],
+    }
+
+
+def test_a_record_merged_by_hand_does_not_come_back(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(record("a1", "The final title"), record("a2", "A working title"))
+    _ = folder.store("merge", "a1", "a2")
+    outside.hits["q1"] = [record("a2", "A working title")]
+    done = folder.run("seed", "--query", "q1")
+    assert "+0 new papers, 1 total" in done.out
+    assert folder.papers()["a1"]["title"] == "The final title"
+
+
+def test_seeding_again_keeps_the_triage(folder: Folder, outside: Outside) -> None:
+    outside.hits["q1"] = [SEEDED]
+    _ = folder.run("seed", "--query", "q1")
+    _ = folder.store("set", "a1", "--decision", "keep")
+    outside.hits["q2"] = [record("a1", "First seeded paper, retitled")]
+    done = folder.run("seed", "--query", "q2")
+    assert "+0 new papers, 1 total" in done.out
+    paper = folder.papers()["a1"]
+    assert (paper["title"], paper["decision"]) == (
+        "First seeded paper, retitled",
+        "keep",
+    )
+
+
+def test_two_records_of_one_arxiv_paper_are_one_paper(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q1"] = [
+        record("p1", "Fast Thing One For Everybody", arxiv="2401.00001"),
+        record("p2", "Fast Thing One (v2 retitled)", arxiv="2401.00001"),
+    ]
+    done = folder.run("seed", "--query", "q1")
+    assert "2 hits, 1 new" in done.err
+    papers = folder.papers()
+    assert list(papers) == ["p1"]
+    assert papers["p1"]["aliases"] == ["p2"]
+
+
+def test_a_long_title_and_year_mark_one_paper_but_a_short_title_does_not(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q1"] = [
+        record("p1", "Harder Tasks Need More Experts: Dynamic Routing"),
+        record("p2", "Harder tasks need more experts - dynamic routing"),
+        record("s1", "Mixture-of-Experts"),
+        record("s2", "Mixture of Experts"),
+    ]
+    _ = folder.run("seed", "--query", "q1")
+    assert set(folder.papers()) == {"p1", "s1", "s2"}
+
+
+def test_an_id_records_the_paper_and_names_one_s2_lacks(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.papers["ARXIV:2606.13705"] = NEURON
+    done = folder.run("seed", "--id", "2606.13705", "--id", "2601.22484")
+    assert "not in S2: 2601.22484" in done.out
+    assert folder.meta()["must_include"] == {"2606.13705": "m1", "2601.22484": None}
+    assert "m1" in folder.papers()
+
+
+def test_a_search_can_be_narrowed_to_years(folder: Folder, outside: Outside) -> None:
+    outside.hits["q1"] = [SEEDED]
+    _ = folder.run("seed", "--query", "q1", "--year", "2019-", "--limit", 7)
+    (address,) = outside.asked
+    assert "&limit=7&" in address
+    assert address.endswith("&year=2019-")
+
+
+def test_a_query_or_an_id_is_needed(folder: Folder) -> None:
+    done = folder.run("seed", code=2)
+    assert "--query" in done.err
+
+
+def test_a_folder_that_is_no_survey_is_refused(
+    tmp_path: Path, runner: Runner, outside: Outside
+) -> None:
+    done = Folder(tmp_path / "nothing", runner).run("seed", "--query", "q1", code=1)
+    assert "is not initialised" in done.err
+    assert outside.asked == []
+
+
+# -- S2 stops answering part-way: what is done is kept, and the rest is named --------
+def test_a_stopped_run_keeps_what_it_has_and_names_the_rest(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits = {"q1": [SEEDED], "q3": [record("a3", "Third seeded paper")]}
+    outside.goes_down_for("q2")
+    queries = ("--query", "q1", "--query", "q2", "--query", "q3")
+    done = folder.run("seed", *queries, "--limit", "30", "--year", "2019-", code=1)
+    assert set(folder.papers()) == {"a1"}
+    rest = f"seed.py {folder.dir} --query q2 --query q3 --limit 30 --year 2019-"
+    assert rest in done.err
+    assert "q2" not in folder.meta()["seed_queries"]
+
+
+def test_a_run_stopped_on_an_id_leaves_it_and_the_queries(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.goes_down_for("ARXIV:2606.13705")
+    done = folder.run("seed", "--id", "2606.13705", "--query", "q1", code=1)
+    assert "--id 2606.13705 --query q1 --limit 40" in done.err
+    assert "2606.13705" not in folder.meta().get("must_include", {})
+
+
+def test_an_id_s2_refuses_does_not_block_the_queries(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q1"] = [SEEDED]
+    outside.fails("not an id", lambda: refusal(400))
+    done = folder.run("seed", "--id", "not an id", "--query", "q1", code=1)
+    assert "refused: --id 'not an id': HTTP 400" in done.err
+    assert "a1" in folder.papers()

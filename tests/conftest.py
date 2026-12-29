@@ -4,15 +4,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.support import Folder, Runner
+from tests.support import Folder, Outside, Runner
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 @pytest.fixture
-def runner(pytester: pytest.Pytester) -> Runner:
-    return Runner(pytester)
+def outside(tmp_path: Path) -> Outside:
+    return Outside(home=tmp_path / "home")
+
+
+@pytest.fixture
+def runner(
+    outside: Outside, capsys: pytest.CaptureFixture[str], pytester: pytest.Pytester
+) -> Runner:
+    return Runner(outside, capsys, pytester)
 
 
 @pytest.fixture
