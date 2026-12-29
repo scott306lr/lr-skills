@@ -12,9 +12,9 @@ This is for developers and is not part of the skill.
 ## Run it
 
 ```sh
-uv run python -m evals quick                 # 15 small train reviews, half a minute
-uv run python -m evals full                  # the 91 train reviews, 16 to 18 minutes
-uv run python -m evals full --order program  # without the other orders
+uv run python -m evals quick                 # 15 small train reviews, a minute
+uv run python -m evals full                  # the 91 train reviews
+uv run python -m evals full --order program  # without the other orders, 17 minutes
 uv run python -m evals compare OLD.json NEW.json
 uv run python -m evals folder DIR            # your own survey, which is only read
 
@@ -34,8 +34,9 @@ drive that version and to have its `STOP_RULE`. Branch `evals-75f7108` of the ga
 this for `75f7108`, with the folder as it was at `cfe4602`. Its results still compare with
 those made here.
 
-**Do not run `full --split test` again.** It was run once, at `be9af5f`, for the final
-numbers, and is spent for this design: a later design chosen by it would need new data.
+**Do not run `full --split test` again.** It was used twice: at `be9af5f` for the final
+numbers of that version, and once more for [the choice of the text
+model](#the-choice-of-the-text-model). It is spent, and a later choice needs new data.
 
 ## How the order is measured
 
@@ -59,8 +60,9 @@ The other orders are chance, the citation count, and two models of ASReview, a w
 used screening tool: its default in version 3.3 (ELAS u5, a linear SVM on TF-IDF) and the
 one that stands in for version 1 (ELAS u3, naive Bayes). `test_orders.py` holds both to
 the scores that ASReview itself gives. They read titles and abstracts, as
-the program does, but no citations. ELAS u5 was tuned on this train split, and the order
-of the program was chosen on it from about 24, so both look better here than they are.
+the program does, but no citations. ELAS u5 was tuned on this train split, and the program
+has its settings and an order chosen there from about 24, so both look better on it than
+they are.
 
 ## The data
 
@@ -80,31 +82,80 @@ all records. `--records all` measures on all records; those that are cut have no
 
 ## The order: final numbers
 
-The test split, whose 23 reviews (33,001 papers, 597 included) no choice was made on.
-Median over the reviews with its 95% interval (bootstrap over reviews), 5 starts:
+The test split, 23 reviews (33,001 papers, 597 included). No setting was chosen on it,
+but it had a say in whether the program takes the SVM or stays with naive Bayes, so it may
+favor the program a little. Median over the reviews with its 95% interval (bootstrap over
+reviews), 5 starts:
 
 | order | read to 95% | recall@10 | recall@20 | ATD |
 | --- | ---: | ---: | ---: | ---: |
 | program at `75f7108`, before this work | 81.8 [71.6, 86.7] | 34.7 [26.7, 44.2] | 46.7 [40.0, 59.4] | 29.7 [23.1, 32.3] |
-| program at `be9af5f` | 22.9 [12.0, 40.7] | 77.1 [65.0, 90.9] | 89.5 [82.7, 100.0] | 8.0 [5.1, 10.4] |
+| program at `be9af5f`, with naive Bayes | 22.9 [12.0, 40.7] | 77.1 [65.0, 90.9] | 89.5 [82.7, 100.0] | 8.0 [5.1, 10.4] |
+| program with the SVM | 24.2 [12.3, 35.9] | 77.1 [58.3, 91.4] | 92.4 [81.7, 100.0] | 7.6 [4.3, 10.8] |
 | ASReview SVM | 20.6 [18.3, 32.0] | 66.7 [53.1, 91.4] | 93.3 [83.6, 97.1] | 8.5 [3.9, 11.1] |
 | ASReview NB | 29.3 [16.0, 37.7] | 62.8 [56.7, 83.9] | 83.6 [80.0, 96.7] | 10.8 [5.8, 12.1] |
 
-- Reading to 95% fell by 43.4 [27.7, 51.9], and in 22 of the 23 reviews. In the 6 on
-  computer science it fell from 85.1 to 15.6.
-- The program reads about as much as ASReview: 2.5 [-0.2, 4.4] more than the SVM, with
-  less in 8 reviews and more in 15, and 0.1 [-1.8, 3.4] less than naive Bayes.
-- Who stops by the rule of the program reads 65.2 [56.6, 66.8] and finds all in the median
-  review, and 93.8 in the worst.
+- Since `75f7108` reading to 95% fell by 45.1 [29.1, 55.5], and in each of the 23 reviews.
+  In the 6 on computer science it fell from 85.1 to 14.8.
+- The program reads about as much as ASReview: 1.2 [-2.1, 2.2] more than its SVM, with
+  less in 9 reviews and more in 14, and 1.6 [0.6, 3.9] less than its naive Bayes.
+- Who stops by the rule of the program reads 64.1 [54.3, 66.5] and finds all in the median
+  review, and 91.7 in the worst.
+
+The line with the SVM comes from the trial, which had the SVM of scikit-learn in the
+program. The program at `57bb73a` has one in plain Python, and was not run on the test split.
+On the train split it gives the order of the trial: 377 of the 455 runs find every included
+paper at the same place, and in no review does *read to 95%* or ATD differ by more than 0.4.
+
+## The choice of the text model
+
+The program learns from the titles and abstracts of the graded papers. It did so with naive
+Bayes before `57bb73a`, and does now with a linear SVM that has the settings of ELAS u5, but
+counts single words and no pairs. The rule for the choice was written down before the runs.
+It goes by the median of the change in each review, in *read to 95%* and in ATD. On the
+test split neither could be worse, with the open records or with all of them, and one had to
+be better. On the train split one had to be clearly better and none clearly worse.
+
+The change from naive Bayes to the SVM, where less is better, and in how many reviews it was
+for the better and for the worse. The runs with all records took too long, so before any of
+them had a result they were cut to the reviews of at most 5000 records, with 2 starts:
+
+| reviews | n | read to 95% | ATD |
+| --- | ---: | ---: | ---: |
+| train, open records | 91 | -0.6 [-1.0, 0.0] 52:37 | -0.1 [-0.3, -0.0] 56:34 |
+| train, all records | 70 | -0.0 [-0.6, 0.7] 35:35 | -0.1 [-0.2, 0.1] 40:30 |
+| test, open records | 23 | -0.8 [-3.1, 1.1] 14:9 | -0.3 [-0.7, 0.1] 13:10 |
+| test, all records | 17 | -1.7 [-4.0, 0.2] 11:6 | -0.2 [-0.8, 0.6] 10:7 |
+
+- So the rule was met. The median of the open test reviews themselves went the other way in
+  *read to 95%*, from 22.9 to 24.2, as it is another review that lies in the middle now.
+- The gain is small. It goes the same way in nearly every set, but is clear only in ATD on
+  the open records of the train split, on which ELAS u5 was tuned, and in neither test set.
+- Early on nothing is gained: recall@10 on the open records of the test split got better in
+  4 reviews and worse in 10, with a median of 0.0 [-2.2, 0.0].
+- Word pairs, which ELAS u5 has too, were not clearly better than single words: -0.3
+  [-0.7, 0.0] in reading to 95% and 0.0 [-0.1, 0.1] in ATD on the open records of the train
+  split. They take three times as long.
+- The price is time. `show DIR frontier` takes 1.3 to 2.0 s for 5200 papers on Python 3.10,
+  where it took 0.9 to 1.1.
+- With only one kind of example, as before the first grade, the SVM alone does as well as
+  naive Bayes: on the 15 quick reviews, from no known papers and the title as question, the
+  change is 0.0 [-4.1, 2.2] in reading to 95% and 0.3 [-0.4, 0.5] in ATD, and from three
+  included papers -1.2 [-5.4, 1.1] and -0.0 [-0.8, 0.2].
+
+The trial is not in the repo. It had `LinearSVC` of scikit-learn in the place of
+`paper_survey.words`, fitted as `elas_u5` in `orders.py` is but on single words, and naive
+Bayes while there was one kind of example. For the runs with all records `evals` left out
+the reviews of more than 5000 of them.
 
 ## The order on the train split
 
-The program at `f6e3f71`, measured in the same way. The tool also prints the middle half
+The program at `57bb73a`, measured in the same way. The tool also prints the middle half
 of the reviews, and all pairs.
 
 | order | read to 95% | WSS@95 | recall@10 | recall@20 | ATD |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| program | 23.7 [19.6, 27.8] | 71.3 [67.2, 75.4] | 73.3 [64.4, 80.0] | 91.9 [88.8, 95.1] | 7.9 [6.4, 9.5] |
+| program | 22.0 [19.1, 27.6] | 73.0 [67.4, 75.9] | 73.3 [66.7, 79.7] | 92.3 [88.6, 95.8] | 7.8 [5.9, 9.6] |
 | program at `95ee261`, by links | 76.4 [64.6, 83.1] | 18.6 [11.9, 30.4] | 41.9 [33.2, 52.3] | 60.0 [47.6, 66.2] | 26.4 [22.4, 30.7] |
 | random | 93.2 [91.6, 93.7] | 1.8 [1.3, 3.4] | 9.8 [9.1, 10.5] | 20.7 [20.0, 21.2] | 49.7 [49.1, 50.4] |
 | citation count | 81.6 [76.9, 85.0] | 13.4 [10.0, 18.1] | 10.8 [9.4, 15.0] | 25.9 [22.2, 30.0] | 40.4 [38.6, 43.9] |
@@ -116,42 +167,42 @@ Read to 95%:
 
 | reviews | n | program | random | citation count | ASReview SVM | ASReview NB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| all reviews | 91 | 23.7 [19.6, 27.8] | 93.2 [91.6, 93.7] | 81.6 [76.9, 85.0] | 22.1 [18.1, 26.9] | 24.5 [21.0, 28.8] |
-| no included paper linked to another | 10 | 35.2 [5.8, 78.4] | 80.8 [64.0, 87.7] | 75.9 [66.7, 88.3] | 28.4 [9.6, 76.9] | 29.7 [6.7, 74.5] |
-| less than half of them linked | 28 | 32.6 [22.7, 53.0] | 93.7 [92.0, 95.1] | 81.7 [77.9, 89.1] | 28.0 [20.1, 41.5] | 34.9 [24.8, 50.0] |
-| half or more linked | 53 | 19.9 [15.1, 24.2] | 93.5 [90.4, 94.0] | 82.0 [74.9, 86.7] | 18.1 [14.5, 23.2] | 22.3 [16.7, 26.0] |
-| Health Sciences | 43 | 20.6 [18.6, 24.5] | 93.5 [92.3, 94.2] | 80.7 [74.9, 88.2] | 20.5 [17.2, 25.8] | 23.4 [19.3, 28.8] |
-| Social Sciences | 24 | 29.2 [23.7, 52.2] | 93.3 [88.1, 94.5] | 83.3 [70.5, 90.8] | 36.2 [21.7, 41.8] | 35.6 [25.1, 49.9] |
-| Physical Sciences | 15 | 12.6 [9.9, 32.4] | 87.9 [86.1, 94.9] | 78.9 [71.7, 84.2] | 12.2 [9.6, 26.9] | 16.7 [9.0, 27.1] |
-| Life Sciences | 9 | 32.6 [5.8, 40.8] | 93.5 [84.1, 95.1] | 82.0 [68.8, 86.9] | 17.2 [5.4, 72.3] | 24.3 [5.0, 72.6] |
-| field Computer Science | 9 | 25.1 [5.4, 43.4] | 87.4 [83.3, 94.9] | 80.8 [71.7, 96.0] | 22.1 [9.6, 38.0] | 26.8 [6.7, 45.3] |
+| all reviews | 91 | 22.0 [19.1, 27.6] | 93.2 [91.6, 93.7] | 81.6 [76.9, 85.0] | 22.1 [18.1, 26.9] | 24.5 [21.0, 28.8] |
+| no included paper linked to another | 10 | 30.8 [7.8, 62.6] | 80.8 [64.0, 87.7] | 75.9 [66.7, 88.3] | 28.4 [9.6, 76.9] | 29.7 [6.7, 74.5] |
+| less than half of them linked | 28 | 31.1 [21.4, 46.0] | 93.7 [92.0, 95.1] | 81.7 [77.9, 89.1] | 28.0 [20.1, 41.5] | 34.9 [24.8, 50.0] |
+| half or more linked | 53 | 19.4 [16.0, 22.6] | 93.5 [90.4, 94.0] | 82.0 [74.9, 86.7] | 18.1 [14.5, 23.2] | 22.3 [16.7, 26.0] |
+| Health Sciences | 43 | 20.2 [17.7, 23.1] | 93.5 [92.3, 94.2] | 80.7 [74.9, 88.2] | 20.5 [17.2, 25.8] | 23.4 [19.3, 28.8] |
+| Social Sciences | 24 | 29.9 [22.5, 45.6] | 93.3 [88.1, 94.5] | 83.3 [70.5, 90.8] | 36.2 [21.7, 41.8] | 35.6 [25.1, 49.9] |
+| Physical Sciences | 15 | 13.2 [9.5, 29.0] | 87.9 [86.1, 94.9] | 78.9 [71.7, 84.2] | 12.2 [9.6, 26.9] | 16.7 [9.0, 27.1] |
+| Life Sciences | 9 | 31.7 [6.5, 44.4] | 93.5 [84.1, 95.1] | 82.0 [68.8, 86.9] | 17.2 [5.4, 72.3] | 24.3 [5.0, 72.6] |
+| field Computer Science | 9 | 25.0 [4.7, 34.2] | 87.4 [83.3, 94.9] | 80.8 [71.7, 96.0] | 22.1 [9.6, 38.0] | 26.8 [6.7, 45.3] |
 
 ATD:
 
 | reviews | n | program | random | citation count | ASReview SVM | ASReview NB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| all reviews | 91 | 7.9 [6.4, 9.5] | 49.7 [49.1, 50.4] | 40.4 [38.6, 43.9] | 7.8 [6.3, 9.4] | 7.9 [7.3, 10.4] |
-| no included paper linked to another | 10 | 15.8 [4.1, 31.9] | 49.5 [45.0, 57.4] | 52.3 [44.8, 58.9] | 12.7 [6.5, 32.5] | 16.3 [4.6, 34.7] |
-| less than half of them linked | 28 | 11.3 [8.0, 16.2] | 49.6 [48.0, 51.8] | 37.6 [32.1, 46.3] | 11.6 [7.7, 14.3] | 12.0 [8.8, 15.3] |
-| half or more linked | 53 | 6.3 [4.8, 7.9] | 49.7 [49.3, 50.4] | 39.3 [38.3, 42.8] | 6.3 [5.0, 7.8] | 7.3 [5.7, 9.3] |
-| Health Sciences | 43 | 6.8 [5.8, 8.6] | 49.6 [48.8, 50.3] | 39.2 [34.3, 42.8] | 7.2 [6.0, 8.5] | 7.6 [6.9, 10.1] |
-| Social Sciences | 24 | 11.1 [7.6, 17.3] | 49.4 [48.3, 52.3] | 44.2 [36.5, 53.3] | 11.4 [7.8, 14.5] | 13.3 [8.5, 15.5] |
-| Physical Sciences | 15 | 5.1 [3.2, 9.5] | 50.4 [48.8, 56.9] | 40.7 [37.7, 44.8] | 5.6 [3.9, 9.4] | 6.0 [4.3, 10.8] |
-| Life Sciences | 9 | 10.5 [3.6, 19.8] | 49.5 [46.6, 51.4] | 42.8 [27.2, 48.5] | 7.8 [3.3, 27.9] | 7.8 [3.7, 29.2] |
-| field Computer Science | 9 | 6.4 [3.0, 15.2] | 53.9 [48.8, 59.0] | 40.7 [32.2, 45.2] | 6.7 [3.9, 13.3] | 7.6 [5.9, 16.9] |
+| all reviews | 91 | 7.8 [5.9, 9.6] | 49.7 [49.1, 50.4] | 40.4 [38.6, 43.9] | 7.8 [6.3, 9.4] | 7.9 [7.3, 10.4] |
+| no included paper linked to another | 10 | 15.2 [5.5, 32.8] | 49.5 [45.0, 57.4] | 52.3 [44.8, 58.9] | 12.7 [6.5, 32.5] | 16.3 [4.6, 34.7] |
+| less than half of them linked | 28 | 10.8 [7.9, 15.0] | 49.6 [48.0, 51.8] | 37.6 [32.1, 46.3] | 11.6 [7.7, 14.3] | 12.0 [8.8, 15.3] |
+| half or more linked | 53 | 5.8 [4.9, 8.0] | 49.7 [49.3, 50.4] | 39.3 [38.3, 42.8] | 6.3 [5.0, 7.8] | 7.3 [5.7, 9.3] |
+| Health Sciences | 43 | 6.8 [5.7, 8.2] | 49.6 [48.8, 50.3] | 39.2 [34.3, 42.8] | 7.2 [6.0, 8.5] | 7.6 [6.9, 10.1] |
+| Social Sciences | 24 | 10.8 [7.1, 14.8] | 49.4 [48.3, 52.3] | 44.2 [36.5, 53.3] | 11.4 [7.8, 14.5] | 13.3 [8.5, 15.5] |
+| Physical Sciences | 15 | 5.5 [3.2, 9.2] | 50.4 [48.8, 56.9] | 40.7 [37.7, 44.8] | 5.6 [3.9, 9.4] | 6.0 [4.3, 10.8] |
+| Life Sciences | 9 | 12.3 [3.1, 20.6] | 49.5 [46.6, 51.4] | 42.8 [27.2, 48.5] | 7.8 [3.3, 27.9] | 7.8 [3.7, 29.2] |
+| field Computer Science | 9 | 5.8 [2.8, 13.6] | 53.9 [48.8, 59.0] | 40.7 [32.2, 45.2] | 6.7 [3.9, 13.3] | 7.6 [5.9, 16.9] |
 
 What this says:
 
-- The words of the graded papers close most of the gap to ASReview. The program reads
-  about as much as its two models until 95% are found: 1.6 [-0.2, 3.3] points more than
-  the SVM, and 0.5 [-0.4, 2.0] less than naive Bayes. By ATD it is a little behind the
-  SVM, 0.4 [0.2, 0.8], and a little ahead of naive Bayes, 0.6 [0.1, 1.1].
+- The words of the graded papers close the gap to ASReview. The program reads
+  about as much as the SVM until 95% are found, 0.2 [-0.7, 1.4] points more, and
+  1.4 [0.0, 3.1] less than naive Bayes. By ATD it is level with the SVM, 0.1 [-0.1, 0.4]
+  more, and a little ahead of naive Bayes, 0.8 [0.5, 1.4].
 - Links add little to words where every paper has an abstract, as here, and more where
   many have none. On *all* records of the 15 quick reviews the program reads
-  43.5 [34.9, 51.9] to 95% and has an ATD of 13.0, against 57.5 and 16.8 for the SVM and
-  55.4 and 18.9 for naive Bayes. It reads less than the SVM in 11 of the 15, by
-  6.6 [-0.1, 16.3]. When the order was chosen, words without links read 5.9 [0.8, 6.9]
-  more there.
+  39.5 [33.7, 50.8] to 95% and has an ATD of 12.9, against 57.5 and 16.8 for the SVM and
+  55.4 and 18.9 for naive Bayes. It reads less than the SVM in 10 of the 15, by
+  6.8 [-1.4, 18.7], and its ATD is less in 13, by 2.4 [0.4, 5.7]. When the order was
+  chosen, with naive Bayes, words without links read 5.9 [0.8, 6.9] more there.
 - Links alone find the first papers well and the last ones badly, as a paper without a
   link waits at the end. `95ee261` had that order. Words helped in every group of
   reviews, and by ATD most where less than half of the included papers are linked.
@@ -159,16 +210,16 @@ What this says:
 What the words changed, with the median change, and in how many reviews it was for the
 better and for the worse:
 
-| measure | n | 95ee261 | f6e3f71 | change |
+| measure | n | 95ee261 | 57bb73a | change |
 | --- | ---: | ---: | ---: | ---: |
-| read to 95% | 91 | 76.4 [64.6, 83.1] | 23.7 [19.6, 27.8] | -39.9 [-45.3, -33.7] 86:5 |
-| WSS@95 | 91 | 18.6 [11.9, 30.4] | 71.3 [67.2, 75.4] | 39.9 [33.7, 45.3] 86:5 |
-| recall@10 | 91 | 41.9 [33.2, 52.3] | 73.3 [64.4, 80.0] | 18.9 [14.0, 25.7] 80:4 |
-| recall@20 | 91 | 60.0 [47.6, 66.2] | 91.9 [88.8, 95.1] | 25.0 [21.3, 30.0] 82:3 |
-| ATD | 91 | 26.4 [22.4, 30.7] | 7.9 [6.4, 9.5] | -14.4 [-18.8, -11.2] 89:2 |
-| read to 95%, no included paper linked to another | 10 | 73.5 [51.1, 84.5] | 35.2 [5.8, 78.4] | -28.4 [-45.4, -4.7] 9:1 |
-| read to 95%, less than half of them linked | 28 | 91.2 [82.3, 94.1] | 32.6 [22.7, 53.0] | -46.1 [-64.6, -39.1] 27:1 |
-| read to 95%, half or more linked | 53 | 64.6 [51.7, 76.1] | 19.9 [15.1, 24.2] | -38.3 [-44.2, -27.1] 50:3 |
+| read to 95% | 91 | 76.4 [64.6, 83.1] | 22.0 [19.1, 27.6] | -41.4 [-47.4, -34.9] 86:5 |
+| WSS@95 | 91 | 18.6 [11.9, 30.4] | 73.0 [67.4, 75.9] | 41.4 [34.9, 47.4] 86:5 |
+| recall@10 | 91 | 41.9 [33.2, 52.3] | 73.3 [66.7, 79.7] | 20.0 [15.4, 25.9] 80:4 |
+| recall@20 | 91 | 60.0 [47.6, 66.2] | 92.3 [88.6, 95.8] | 26.7 [21.8, 31.8] 81:3 |
+| ATD | 91 | 26.4 [22.4, 30.7] | 7.8 [5.9, 9.6] | -14.8 [-19.8, -12.8] 90:1 |
+| read to 95%, no included paper linked to another | 10 | 73.5 [51.1, 84.5] | 30.8 [7.8, 62.6] | -27.1 [-49.3, -8.9] 9:1 |
+| read to 95%, less than half of them linked | 28 | 91.2 [82.3, 94.1] | 31.1 [21.4, 46.0] | -49.3 [-67.2, -39.1] 27:1 |
+| read to 95%, half or more linked | 53 | 64.6 [51.7, 76.1] | 19.4 [16.0, 22.6] | -37.1 [-45.0, -26.5] 50:3 |
 
 ## When to stop
 
@@ -178,23 +229,23 @@ on the same runs, each review with the mean over its starts:
 
 | stop after | read | found | a tenth find less than | the worst finds |
 | --- | ---: | ---: | ---: | ---: |
-| 50 in a row | 19.6 [18.3, 22.6] | 93.8 [89.8, 96.0] | 60.0 | 10.0 |
-| 100 in a row | 35.2 [30.5, 42.2] | 100.0 [96.9, 100.0] | 81.5 | 27.5 |
-| 200 in a row | 57.7 [46.6, 74.9] | 100.0 [100.0, 100.0] | 90.9 | 45.7 |
-| the program's rule | 61.6 [57.7, 67.1] | 100.0 [100.0, 100.0] | 96.7 | 85.9 |
+| 50 in a row | 20.5 [17.8, 26.6] | 93.8 [91.1, 96.2] | 65.7 | 5.0 |
+| 100 in a row | 33.9 [28.8, 42.2] | 100.0 [97.0, 100.0] | 80.6 | 40.0 |
+| 200 in a row | 55.9 [43.9, 75.2] | 100.0 [100.0, 100.0] | 92.6 | 57.5 |
+| the program's rule | 62.1 [57.7, 66.3] | 100.0 [100.0, 100.0] | 96.2 | 86.7 |
 
 - A fixed number in a row that is safe in one review misses much in another, as
   [Callaghan and Müller-Hansen 2020](https://doi.org/10.1186/s13643-020-01521-4) found
-  too. After 50 in a row a tenth of the reviews have less than 60% of their papers.
+  too. After 50 in a row a tenth of the reviews have less than 66% of their papers.
 - The rule of the program is their test, for 80% of the papers instead of 95%, and at
-  least 50 in a row. Every review here has 80% or more, and 92% of them have 95%. Of the
-  455 single runs 3 have less than 80%. The price is that 61.6% of the list is read, and
-  93.6% or more in a tenth of the reviews.
+  least 50 in a row. Every review here has 80% or more, and 93% of them have 95%. Of the
+  455 single runs one has less than 80%. The price is that 62.1% of the list is read, and
+  91.5% or more in a tenth of the reviews.
 - Their test for 95% reads 95.2% of the list, so it saves nothing here. The few papers
   that most reviews include cannot show that so little is missed.
-- 19 rules were tried on these reviews, so the one chosen may look better here than it is.
-  On all records of the 15 quick reviews it reads 57.5 [47.9, 59.1], finds
-  97.4 [97.3, 99.2], and 86.4 in the worst.
+- 19 rules were tried on these reviews, in the order with naive Bayes, so the one chosen
+  may look better here than it is. On all records of the 15 quick reviews it reads
+  56.7 [49.7, 60.5], finds 97.3 [95.9, 97.8], and 92.5 in the worst.
 
 ## The grades
 
