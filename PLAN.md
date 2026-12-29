@@ -3,10 +3,11 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-A stranger can install the plugin, set up their Semantic Scholar key from the
-README alone, and run a survey. We know it works when an install into an empty
-Claude config does this with a real key. Give up on a part of the redesign if it
-cannot keep the behavior the tests pin.
+Recommended, waiting for your yes: people other than the author install it from GitHub
+and finish a survey. We know it works when the tests pass there on Linux and macOS, the
+README's install commands work as written, and one other person has run a survey
+without help. Give up on macOS, and say so in the README, if it needs a second way of
+locking files.
 
 What results rely on:
 - Files in a survey folder keep their names and format, so existing surveys still open.
@@ -29,14 +30,13 @@ What results rely on:
 
 # Questions for you
 - Publish? Recommendation: a public GitHub repo `scott306lr/paper-survey`, then swap
-  the copy in my-toolkit for the plugin. Others cannot install it until then, since
-  my-claude-setup is private. The README's install commands already name that repo.
+  the copy in my-toolkit for the plugin. It blocks everything below. The README's
+  install commands already name that repo. The whole history goes with it, with your
+  git email in each commit; no key or token is in it.
 
 # Next
-- Fix what the trial found in the map: works past the right edge that nobody sees, a
-  year taken from S2 with a month from arXiv, mistakes in `atlas.json` that pass
-  silently or end in a traceback, no credit to Semantic Scholar on the page.
-- Fix what the trial found in the commands and instructions: `check-notes` passing
-  with nothing read, a coverage block without the verdict, `--full` cutting the
-  abstract, no place for the scope, no rule for `maybe` or for a small survey.
-- Put a picture of the map in the README (waiting for the map).
+- Push to GitHub, and mend what the first run of the tests on macOS shows (waiting for
+  the yes).
+- Install with the README's commands from GitHub, and try the key block in zsh, the
+  default shell of macOS (waiting for the push).
+- Replace the skill in my-toolkit with the plugin (waiting for the push).
