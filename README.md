@@ -60,7 +60,9 @@ page is detail.
 1. **Frame.** You agree on the question, the sub-topics that an answer has to cover, the
    scope, the years, what makes a paper matter to you, and the papers that must be in.
    Papers from other years stay out, but for those you name.
-2. **Search and triage.** Claude searches the question and each sub-topic, and grades
+2. **Search and triage.** Claude searches the question and each sub-topic. One more
+   search looks at every paper that has the key terms of the question in its title or
+   abstract, and brings the 1000 most cited and the 1000 newest of them. Claude grades
    each paper from 1 to 5 by title and abstract. From 3 up it is in the survey. What is
    tied to it by citations, or reads like it, comes first in the list, and after enough
    papers in a row that do not belong the rest may stay unread. The summary says how
@@ -82,10 +84,14 @@ page is detail.
    against today's documentation.
 5. **Summarize.** You get the reading list, the state of the art in each setting, with who
    measured it and whether the results compare, the core papers, the new directions that
-   need not win yet, open questions, and what stayed unread.
+   need not win yet, open questions, what stayed unread, and up to which day the survey
+   looked for new work.
 6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
    per sub-topic and in a ranked list, with the citation links, the research groups and
    what the web says. Cut it to the papers that matter most, or show them all.
+
+Weeks later you can ask Claude to bring the survey up to date. The search for the key terms,
+made again, brings what is new since, and only that has to be read.
 
 Claude gives the grades, and you correct them on the way and at the end. They rest on
 abstracts for most papers, so read the ones that matter to you yourself.
@@ -102,7 +108,7 @@ Each survey is one folder of plain files:
 | `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
 | `meta.json` | the question, the scope, the years, your criteria, the sub-topics and the search history |
-| `.cache/` | answers from Semantic Scholar, Crossref and arXiv, so nothing is asked twice, and the last list that Claude saw |
+| `.cache/` | answers from Semantic Scholar, Crossref and arXiv, so nothing is asked twice but what may be new, and the last list that Claude saw |
 
 ## Your key
 

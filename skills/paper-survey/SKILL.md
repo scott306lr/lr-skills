@@ -72,16 +72,20 @@ but the must-includes.
 
 ## 2. Seed
 
-`seed DIR --query "..." --query "..."` with 2 to 4 words each, as a long phrase finds next
-to nothing. Search every thread at least once, in the words of that sub-topic, and the
-question itself in several phrasings. Give `--id` for each must-include paper, which the
-lists then mark.
+`seed DIR --query "..." --query "..." --terms "NAME, NAME"` searches in two ways:
+- **10 to 12 queries** of 2 to 4 words: each thread in its own words, and the question in
+  several phrasings. Each has a word of the topic, as "shotgun surgery detection" brings
+  surgery.
+- **The key terms, once**, for the most cited and the newest papers that have one: every
+  name of the one thing that the question is about. If it joins two, `--and` takes the
+  second. Never the method, the kind of study or a word with other uses.
 
-If the question touches tools, systems or practice, start a subagent along with the first
-searches, on the output of `brief DIR --web`: citations never lead to documentation, blogs
-and issue threads. It writes `web-sources.md` and names papers that several sources
-rely on. Look these up with `seed --title` before the first check-in, to see that none is
-missing or graded too low. A web source is never graded or counted.
+`seed DIR --id ID` adds a must-include paper.
+
+If the question touches tools or practice, start a subagent with the first searches, on
+the output of `brief DIR --web`, for what no citation leads to. It writes `web-sources.md`
+and names papers that several sources rely on. Look these up with `seed --title` before
+the first check-in: none should be missing or graded too low.
 
 ## 3. Triage
 
@@ -163,9 +167,7 @@ then `triage`, then `seed`, and go on from the `next:` line.
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
-says SATURATED: the lists were read to where `set-aside` lets the rest go, no paper of grade
-4 and up is left to trace, and searches since the last new one found so many of them again
-that others would have shown, if many were missing.
+says SATURATED and not what is missing.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
