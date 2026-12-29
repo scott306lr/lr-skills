@@ -205,8 +205,8 @@ def _trace(args: _Args, world: World) -> int:
 
 
 def _show(args: _Args, world: World) -> int:
-    if args.by and args.view == "hubs":
-        args.usage.error("the hubs have an order of their own, so leave out --by")
+    if args.by and args.view in triage.OWN_ORDER:
+        args.usage.error(f"{args.view} has an order of its own, so leave out --by")
     only = triage.Filter(
         title=args.title,
         not_title=args.not_title,
@@ -396,7 +396,12 @@ def parser() -> argparse.ArgumentParser:
         "DIR VIEW [flags]",
         _show,
         f"list papers: {', '.join(triage.VIEWS)}",
-        "What matters most comes first: by grade, and within a grade as --by says.",
+        (
+            "The survey is listed by grade, and within a grade as --by says. In the "
+            "frontier and left-out a paper comes first when it is tied to the survey, "
+            "or reads like the papers you graded 3 and up and unlike those you graded "
+            "lower. The hubs come by how many papers in the survey cite them."
+        ),
     )
     _ = p.add_argument(
         "view",
@@ -416,8 +421,8 @@ def parser() -> argparse.ArgumentParser:
         "--by",
         choices=ORDERS,
         help=(
-            "the order within a grade: links, the closest ties to the survey first "
-            "(the default); foundations, those that most papers in the survey cite; "
+            "the order within a grade, for the survey: links, the closest ties to the "
+            "others first (the default); foundations, those that most of them cite; "
             "recent, the latest year"
         ),
     )

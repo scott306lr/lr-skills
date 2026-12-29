@@ -142,7 +142,8 @@ def test_linked_is_the_share_of_included_papers_with_a_link_to_one(
 
 @pytest.mark.parametrize("name", ["random", "citation count", PROGRAM])
 def test_equal_papers_are_read_by_chance(name: str, review: Review) -> None:
-    same = tuple(replace(p, cites=5) for p in review.corpus.papers)
+    alike = replace(review.corpus.papers[0], cites=5)
+    same = tuple(replace(alike, id=p.id) for p in review.corpus.papers)
     equal = replace(review, corpus=Corpus(same, ()))
     mean = sum(time_to_discovery(screen(equal, ORDERS[name], n)) for n in range(8)) / 8
     assert mean == pytest.approx(51, abs=8)  # of 8 x 7 ranks, two standard errors

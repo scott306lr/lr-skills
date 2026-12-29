@@ -105,9 +105,10 @@ class ProgramOrder:
         for citing, cited in corpus.citations:
             self._cited[citing].append(self._sent[cited])
             self._citing[cited].append(self._sent[citing])
-        _ = _run("init", self._dir, "--question", "What belongs in this review?")
+        # No question, as the data has none and the program would go by it.
+        _ = _run("init", self._dir)
         survey = Survey.open(Path(self._dir), _world())
-        _ = survey.add_search("the search of the review", list(self._sent.values()))
+        _ = survey.add_search("", list(self._sent.values()))
         # Records that the program takes for one work are one paper to it.
         self._node: dict[str, str] = {pid: survey.find(ids[pid]).id for pid in ids}
         self._unread: dict[str, list[str]] = {}

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
+from paper_survey.words import likeness
 from paper_survey.world import next_step
 
 if TYPE_CHECKING:
@@ -173,6 +174,8 @@ class Entry:
 
     paper: Paper
     tie: Connection
+    # From `by_promise`: its place, from 1, if the list went by how papers read alone.
+    by_words: int | None = None
 
 
 @dataclass(frozen=True)
@@ -550,6 +553,24 @@ def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
     )
 
 
+# -- the order of papers that are not in the survey --------------------------
+# Reciprocal rank fusion with the constant it was published with (Cormack et al. 2009,
+# doi 10.1145/1571941.1572114): places add up where scores would need a scale.
+_FUSION = 60
+
+
+def _text(p: Paper) -> str:
+    return f"{p.title} {p.abstract or p.tldr}"
+
+
+def _places(scores: Mapping[str, float]) -> dict[str, int]:
+    """The place of each by its score, the highest first. Equal ones share the last of
+    their places, so that where most have a score of nothing it lifts none of them."""
+    in_order = sorted(scores.values(), reverse=True)
+    last = {score: place for place, score in enumerate(in_order, 1)}
+    return {pid: last[score] for pid, score in scores.items()}
+
+
 @dataclass
 class _Contents:
     """What papers.jsonl, edges.jsonl and meta.json hold, to be changed in place."""
@@ -839,6 +860,34 @@ class Survey:
             return -(p.grade or 0), -first[order], -tie.weight, -year, p.id
 
         return sorted(papers, key=key)
+
+    def by_promise(self, papers: Collection[Paper]) -> list[Entry]:
+        """These papers, the one that most likely belongs in the survey first.
+
+        Two orders make this one, and a place near the top of either counts: the ties to
+        the papers in the survey (Connection.weight), and how the title and abstract
+        read. The second learns from the grades: like the papers in the survey, and
+        unlike those that someone read and left out. What the user asked for counts as
+        a paper in the survey, and so does one the user named until it has a grade. So
+        there is an order before the first grade. The scope does not count, since it
+        names what is out as well as what is in, and words alone do not tell which."""
+        config = self.config
+        asked = (config.question, config.target, *config.criteria, *self.queries)
+        named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
+        like = [_text(p) for p in (*self.graded(IN_SURVEY), *named.values())]
+        like.append(" ".join(asked))
+        unlike = [_text(p) for p in self.left_out if not p.is_set_aside_unread]
+        reads = likeness([_text(p) for p in papers], like, unlike)
+        ties = self.connections()
+        by_words = _places({p.id: r for p, r in zip(papers, reads, strict=True)})
+        by_tie = _places({p.id: ties[p.id].weight for p in papers})
+
+        def key(p: Paper) -> tuple[float, int, str]:
+            places = by_words[p.id], by_tie[p.id]
+            fused = sum(1 / (_FUSION + place) for place in places)
+            return -fused, -(p.year or 0), p.id
+
+        return [Entry(p, ties[p.id], by_words[p.id]) for p in sorted(papers, key=key)]
 
     # -- triage
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:

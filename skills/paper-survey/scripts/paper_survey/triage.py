@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from paper_survey import notes
 from paper_survey.folder import (
@@ -32,11 +32,29 @@ VIEWS: Mapping[View, str] = {
     "left-out": f"papers with a grade below {IN_SURVEY}, read or not",
     "hubs": "what the survey builds on, whatever its grade: the papers it cites most",
 }
-# The column that shows what an order goes by.
-_GOES_BY: Mapping[Order, str] = {
-    "links": "weight",
-    "foundations": "in-cites",
-    "recent": "year",
+
+
+class _GoesBy(NamedTuple):
+    """What an order goes by."""
+
+    what: str
+    column: str | None = None  # that shows it, when not every list has that one
+
+
+# The views that have one order, which is their own. The papers that are not in the
+# survey come as they are likely to belong there. Of those left out, the grade does not
+# count, as a rule may have given it to a paper that nobody read.
+_PROMISE = _GoesBy("words and weight together", "words")
+OWN_ORDER: Mapping[View, _GoesBy] = {
+    "frontier": _PROMISE,
+    "left-out": _PROMISE,
+    "hubs": _GoesBy("in-cites", "in-cites"),
+}
+# The others go by the grade first, and within a grade by this.
+_WITHIN_GRADE: Mapping[Order, _GoesBy] = {
+    "links": _GoesBy("weight"),
+    "foundations": _GoesBy("in-cites", "in-cites"),
+    "recent": _GoesBy("year"),
 }
 LINE = "ID GRADE [THREAD]"
 _OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
@@ -75,22 +93,22 @@ def _entries(survey: Survey, papers: Iterable[Paper]) -> list[Entry]:
 
 
 def _ranked(survey: Survey, view: View, order: Order) -> list[Entry]:
-    """All papers of a view. The hubs have an order of their own, as they are there to
-    find what the survey builds on and leaves out, which a low grade would hide."""
+    """All papers of a view. `order` is for the view that has none of its own. The hubs
+    have one, as they are there to find what the survey builds on and leaves out, which
+    a low grade would hide."""
     match view:
-        case "frontier":
-            papers = survey.frontier
         case "survey":
-            papers = survey.graded(IN_SURVEY)
-        case "left-out":
-            papers = survey.left_out
+            papers = survey.by_importance(survey.graded(IN_SURVEY), order)
+            return _entries(survey, papers)
         case "hubs":
             cited = _entries(survey, survey.papers.values())
             return sorted(
                 (e for e in cited if e.tie.citing),
                 key=lambda e: (-e.tie.citing, -e.tie.weight, e.paper.id),
             )
-    return _entries(survey, survey.by_importance(papers, order))
+        case "frontier" | "left-out":
+            papers = survey.frontier if view == "frontier" else survey.left_out
+            return survey.by_promise(papers)
 
 
 def _state(p: Paper) -> str:
@@ -104,10 +122,10 @@ def _mark(survey: Survey, p: Paper) -> str:
     return "[must-include] " if p in survey.must_include.values() else ""
 
 
-def _columns(goes_by: str = "weight") -> list[str]:
-    """The columns of a list, among which is what its order goes by."""
-    ties = ["conn", "weight", *(["in-cites"] if goes_by == "in-cites" else [])]
-    return ["id", *ties, "year", "cites", "state", "title"]
+def _columns(more: str | None = None) -> list[str]:
+    """The columns of a list, with one `more` if its order goes by that."""
+    extra = [more] if more else []
+    return ["id", "conn", "weight", *extra, "year", "cites", "state", "title"]
 
 
 def _legend(columns: Sequence[str]) -> str:
@@ -115,6 +133,11 @@ def _legend(columns: Sequence[str]) -> str:
     meanings = {
         "conn": "how many papers in the survey it cites or is cited by",
         "weight": "conn, with a tie worth less the more its cited paper is cited",
+        "words": (
+            "its place among all of these, before any filter, by how its title and "
+            "abstract alone read, against those you graded and the question; equal "
+            "ones share the last place"
+        ),
         "in-cites": "how many papers in the survey cite it",
         "state": "grade, reading pass (p0: nobody read it), thread",
     }
@@ -128,6 +151,7 @@ def _row(survey: Survey, entry: Entry, columns: Sequence[str]) -> str:
         "id": survey.short_id(p),
         "conn": str(tie.conn),
         "weight": f"{tie.weight:.2f}",
+        "words": str(entry.by_words),
         "in-cites": str(tie.citing),
         "year": str(p.year or "?"),
         "cites": str(p.cites),
@@ -148,12 +172,13 @@ def _block(survey: Survey, entry: Entry, rank: int) -> str:
     if p.arxiv:
         link = f"https://arxiv.org/abs/{p.arxiv}"
     influential = "?" if p.influential_cites is None else p.influential_cites
+    words = f", words {entry.by_words}" if entry.by_words else ""
     about = " ".join((p.abstract or p.tldr).split()) or "(no abstract)"
     return (
         f"### {rank}. {_mark(survey, p)}{p.title}\n"
         f"- {authors}, {p.year or '?'} · {p.venue or 'preprint'} · {p.cites} cites "
         f"({influential} influential) · conn {tie.conn} "
-        f"({tie.citing} cite it), weight {tie.weight:.2f}\n"
+        f"({tie.citing} cite it), weight {tie.weight:.2f}{words}\n"
         f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
         f"- {about}\n"
     )
@@ -165,10 +190,11 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
     shown = entries[: only.top]
     for name, text in survey.config.aims:
         say(f"# {name}: {text}")
-    goes_by = _GOES_BY["foundations" if view == "hubs" else order]
-    by = f"grade, then {goes_by}" if view in ("survey", "left-out") else goes_by
+    own = OWN_ORDER.get(view)
+    goes_by = own or _WITHIN_GRADE[order]
+    by = goes_by.what if own else f"grade, then {goes_by.what}"
     say(f"# {view} ({len(entries)}, {len(shown)} shown): {VIEWS[view]}, by {by}")
-    columns = _columns(goes_by)
+    columns = _columns(goes_by.column)
     if shown and not full:
         say(f"# {_legend(columns)}")
     for rank, entry in enumerate(shown, 1):

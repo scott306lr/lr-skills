@@ -72,8 +72,13 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 
 ## 3. Triage
 
-`show DIR frontier` lists what nobody has judged, those with the closest ties to the
-survey first. Judge by title, and with `--full` by abstract. The criteria, which every
+`show DIR frontier` lists what nobody has judged, the most promising first: papers tied
+to the survey, and papers that read like those you graded 3 and up and unlike those you
+graded lower. Every batch of grades makes the order better, so read fifty or so from the
+top with `--top`, record the grades, and list again. The first list goes by the question,
+the target, the criteria, the searches and the must-includes.
+
+Judge by title, and by abstract with `show DIR frontier --full`. The criteria, which every
 list shows, say what the question asks for, and a paper gets one grade, for how much it
 matters to that:
 
@@ -105,7 +110,7 @@ leave it at 0 or 1. Read every title that is left, then `discard-rest DIR --revi
 
 When the scope widens, give the new thread title words
 (`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the papers left out
-to judge again.
+to judge again, and prints the command that lists them, in the order of the frontier.
 
 Done when the frontier is empty.
 

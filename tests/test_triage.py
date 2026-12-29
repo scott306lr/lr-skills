@@ -66,11 +66,14 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--top", 1).out
     assert (
         out
-        == f"""# frontier (3, 1 shown): papers nobody has judged yet, by weight
-# id|conn|weight|year|cites|state|title   (conn: how many papers in the survey it \
-cites or is cited by; weight: conn, with a tie worth less the more its cited paper is \
-cited; state: grade, reading pass (p0: nobody read it), thread)
-c1|2|0.87|2025|10|- p0|Niche
+        == f"""# frontier (3, 1 shown): papers nobody has judged yet, by words and \
+weight together
+# id|conn|weight|words|year|cites|state|title   (conn: how many papers in the survey \
+it cites or is cited by; weight: conn, with a tie worth less the more its cited paper \
+is cited; words: its place among all of these, before any filter, by how its title and \
+abstract alone read, against those you graded and the question; equal ones share the \
+last place; state: grade, reading pass (p0: nobody read it), thread)
+c1|2|0.87|3|2025|10|- p0|Niche
 next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
 """
     )
@@ -111,7 +114,8 @@ def linked(folder: Folder) -> Folder:
 def test_the_frontier_ranks_rare_ties_to_the_survey_above_many(linked: Folder) -> None:
     assert linked.listed("frontier") == ["c1", "c2", "c0"]
     out = linked.run("show", "frontier").out
-    assert "c1|2|0.87|2025|10|- p0|Niche\nc2|3|0.26|2025|100000|- p0|Famous\n" in out
+    assert "c1|2|0.87|3|2025|10|- p0|Niche\n" in out
+    assert "c2|3|0.26|3|2025|100000|- p0|Famous\n" in out
 
 
 def test_the_frontier_shows_what_was_read_and_only_lacks_a_grade(
@@ -120,7 +124,8 @@ def test_the_frontier_shows_what_was_read_and_only_lacks_a_grade(
     folder.enter(record("a1", "Read in depth"), **{"pass": 2}, thread="A")
     _ = folder.run("discard-rest", "--reviewed")  # which spares it for that
     assert (
-        "a1|0|0.00|2025|10|- p2 A|Read in depth\n" in folder.run("show", "frontier").out
+        "a1|0|0.00|1|2025|10|- p2 A|Read in depth\n"
+        in folder.run("show", "frontier").out
     )
 
 
@@ -151,7 +156,7 @@ def test_how_often_a_paper_is_cited_does_not_lift_it(folder: Folder) -> None:
     assert folder.listed("survey") == ["b4", "a4"]
 
 
-def test_the_papers_left_out_are_ranked_and_searched_like_the_frontier(
+def test_the_papers_left_out_are_ranked_and_searched_by_title(
     folder: Folder,
 ) -> None:
     folder.enter(record("k1", "Speculative and in"), grade=4)
@@ -162,7 +167,7 @@ def test_the_papers_left_out_are_ranked_and_searched_like_the_frontier(
         grade=1,
     )
     folder.cite(("k1", "d3"))
-    assert folder.listed("left-out") == ["d3", "d1", "d2"]
+    assert folder.listed("left-out") == ["d3", "d2", "d1"]
     assert folder.listed("left-out", "--top", 1) == ["d3"]
     flags = ("--title", "speculative", "--not-title", "sampling")
     assert folder.listed("left-out", *flags) == ["d2"]
@@ -170,7 +175,7 @@ def test_the_papers_left_out_are_ranked_and_searched_like_the_frontier(
 
 def test_a_row_is_short_and_a_full_one_is_whole(folder: Folder) -> None:
     folder.enter(record("0123456789abcdef", "x" * 200))
-    row = f"\n01234567|0|0.00|2025|10|- p0|{'x' * 110}\n"
+    row = f"\n01234567|0|0.00|1|2025|10|- p0|{'x' * 110}\n"
     assert row in folder.run("show", "frontier").out
     assert f"### 1. {'x' * 200}\n" in folder.run("show", "frontier", "--full").out
 
@@ -200,7 +205,7 @@ def test_a_full_row_says_what_triage_needs(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--full").out
     row = """### 1. Niche
 - Lovelace et al., 2025 · preprint · 10 cites (? influential) · \
-conn 2 (2 cite it), weight 0.87
+conn 2 (2 cite it), weight 0.87, words 3
 - id c1 · - p0 · via search:q · https://arxiv.org/abs/2401.00001
 - Abstract of Niche.
 """
@@ -228,8 +233,108 @@ k2|1|0.26|1|2025|50|5 p1|Keep two
 """
     )
     assert linked.listed("hubs", "--min-conn", 2) == ["c2", "c1"]
-    done = linked.run("show", "hubs", "--by", "recent", code=2)
-    assert "the hubs have an order of their own" in done.err
+
+
+@pytest.mark.parametrize("view", ["frontier", "left-out", "hubs"])
+def test_only_the_survey_can_be_listed_in_several_orders(
+    linked: Folder, view: str
+) -> None:
+    done = linked.run("show", view, "--by", "recent", code=2)
+    assert f"{view} has an order of its own" in done.err
+
+
+# -- the order of what waits to be judged ---------------------------------------------
+LOOPS = "Repetition loops in text generation"
+VISION = "Image segmentation in radiology"
+OTHER = "Crop yields under drought"
+
+
+def unjudged(folder: Folder, **titles: str) -> None:
+    """Candidates by id, each with its title and no abstract."""
+    for pid, title in titles.items():
+        folder.enter({**record(pid, title), "abstract": None})
+
+
+def test_the_frontier_learns_from_what_was_graded(folder: Folder) -> None:
+    folder.enter(record("k1", "How repetition loops arise"), grade=3)
+    folder.enter(record("d1", "Radiology and its image data"), grade=2)
+    unjudged(folder, vision=VISION, other=OTHER, loops=LOOPS)
+    assert folder.listed("frontier") == ["loops", "other", "vision"]
+    _ = folder.judge("k1 2", "d1 3")
+    assert folder.listed("frontier") == ["vision", "other", "loops"]
+
+
+def test_an_abstract_counts_or_else_its_short_form(folder: Folder) -> None:
+    folder.enter(record("k1", LOOPS), grade=5)
+    untold = {**record("a1", "Untitled"), "abstract": None}
+    folder.enter(untold, {**untold, "paperId": "b1", "tldr": {"text": LOOPS}})
+    folder.enter({**untold, "paperId": "c1", "abstract": f"{LOOPS} and {LOOPS}"})
+    assert folder.listed("frontier")[-1] == "a1"
+
+
+def test_a_paper_nobody_read_teaches_nothing(folder: Folder) -> None:
+    folder.enter(record("k1", LOOPS), grade=5)
+    unjudged(folder, vision=VISION, other=OTHER)
+    before = folder.run("show", "frontier").out
+    folder.enter(record("s1", VISION), grade=1, **{"pass": 0})
+    assert folder.run("show", "frontier").out == before
+    folder.enter(record("r1", VISION), grade=1)
+    assert folder.listed("frontier") == ["other", "vision"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"question": "Why do models fall into repetition?"},
+        {"target": "a detector of loops"},
+        {"criteria": ["about repetition", "has code"]},
+        {"seed_queries": ["repetition loops"]},
+    ],
+)
+def test_before_the_first_grade_the_frontier_goes_by_what_was_asked(
+    folder: Folder, asked: Record
+) -> None:
+    unjudged(folder, vision=VISION, loops=LOOPS, other=OTHER)
+    folder.set_meta(question="")
+    folder.set_meta(**asked)
+    assert folder.listed("frontier")[0] == "loops"
+
+
+def test_the_scope_does_not_count_as_it_names_what_is_out_too(folder: Folder) -> None:
+    unjudged(folder, vision=VISION, loops=LOOPS, other=OTHER)
+    folder.set_meta(question="Repetition loops", scope=f"Out: {OTHER}")
+    assert folder.listed("frontier") == ["loops", "vision", "other"]
+
+
+def test_a_named_paper_is_an_example_until_it_has_a_grade(folder: Folder) -> None:
+    unjudged(folder, m1="Loops of repetition", vision=VISION, loops=LOOPS)
+    folder.set_meta(must_include={"2606.13705": "m1", "x": "m1", "2601.22484": None})
+    assert folder.listed("frontier") == ["m1", "loops", "vision"]
+    _ = folder.judge("m1 1")
+    assert folder.listed("frontier") == ["vision", "loops"]
+
+
+def test_the_papers_left_out_come_in_the_order_of_the_frontier(folder: Folder) -> None:
+    folder.enter(record("k1", "How repetition loops arise"), grade=3)
+    unjudged(folder, vision=VISION, other=OTHER, loops=LOOPS)
+    _ = folder.judge("vision 2", "other 2", "loops 1")
+    folder.enter(record("unread", LOOPS), grade=1, **{"pass": 0})
+    # Whatever the grade is, and first the one that nobody has judged by its title.
+    assert folder.listed("left-out", "--top", 2) == ["unread", "loops"]
+
+
+def test_ties_and_words_count_alike(folder: Folder) -> None:
+    keep = (record("k1", "How repetition loops arise"), record("k2", LOOPS))
+    folder.enter(*keep, grade=4)
+    folder.enter(record("d1", VISION), grade=1)
+    # The one with the closest ties reads worst, and the one that reads best has none.
+    unjudged(folder, y_tied=VISION, z_loops=f"{LOOPS} models")
+    middle = {"a": "Bridges", "b": "Rivers", "c": "Clouds", "d": "Stones"}
+    unjudged(folder, **middle)
+    folder.cite(("y_tied", "k1"), ("y_tied", "k2"), *((pid, "k1") for pid in middle))
+    listed = folder.listed("frontier")
+    assert set(listed[:2]) == {"y_tied", "z_loops"}
+    assert set(listed[2:]) == set(middle)
 
 
 # -- importance ----------------------------------------------------------------------
@@ -261,10 +366,6 @@ def test_the_grade_decides_and_then_the_order_asked_for(
 ) -> None:
     assert ranked.listed("survey", *order) == ["e5", *of_grade_4, "d3", "f3"]
     assert ranked.listed("survey", *order, "--min-grade", 4) == ["e5", *of_grade_4]
-    # The papers left out are in the same order.
-    lines = [f"{pid} 2" for pid in of_grade_4]
-    _ = ranked.judge(*lines, "e5 1")
-    assert ranked.listed("left-out", *order) == [*of_grade_4, "e5"]
 
 
 def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
@@ -533,7 +634,7 @@ def test_a_rule_leaves_what_someone_has_judged_or_read(folder: Folder) -> None:
     folder.enter(record("r1", "Read, not judged"), **{"pass": 1})
     folder.enter(record("n1", "New"))
     # A note says how deeply a paper was read, and not how much it matters.
-    assert folder.listed("frontier") == ["n1", "r1"]
+    assert set(folder.listed("frontier")) == {"n1", "r1"}
     _ = folder.run("discard-rest", "--max-conn", 1)
     assert grades(folder) == {"j1": 4, "r1": None, "n1": 1}
 
