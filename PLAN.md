@@ -3,14 +3,22 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-Recommended, waiting for your yes: people other than the author install it from GitHub
-and finish a survey. We know it works when the tests pass there on Linux and macOS, the
-README's install commands work as written, and one other person has run a survey
-without help. Give up on macOS, and say so in the README, if it needs a second way of
-locking files.
+A user can cover a field a little more widely, see which papers matter most, and steer
+the search after its first rounds; and we can show that the method is good. We know it
+works when, on reviews that experts screened and that we did not tune on, the new order
+finds 95% of the included papers after less reading than the order of `75f7108`; when
+the grades separate what experts included from what they left out; and when the map can
+be cut by importance. Give up on the text model if it does not beat links alone there.
+Then publish: the user has said yes to `scott306lr/paper-survey`, after this goal.
 
 What results rely on:
-- Files in a survey folder keep their names and format, so existing surveys still open.
+- One grade, 1 to 5, says how much a paper matters to the question. It replaces keep,
+  maybe and discard. 3 and up is in the survey; citations are followed from 4 and up.
+  Within a grade, links to the papers in the survey give the order. An old survey opens
+  with keep as 3 or more, maybe as 3 and discard as 2 or less.
+- The answer key is human: SYNERGY+ (CC0) for the order and the grades. Tune on its
+  train split only, and use the test split for the final numbers.
+- Files in a survey folder keep their names, and existing surveys still open.
 - Python 3.10+, standard library only, macOS and Linux. No top-level `bin/`:
   claude.ai and Cowork refuse to install a plugin that has one.
 - The key comes from `S2_API_KEY`, else `~/.config/s2/api_key`. Plugin `userConfig`
@@ -18,8 +26,7 @@ What results rely on:
 - One entry point, `scripts/survey.py COMMAND DIR ...`, always in that order:
   - `check` the key works (no DIR); `init` create or extend the survey
   - `seed` search or add papers by id; `trace` follow citations
-  - `show DIR VIEW` where VIEW is frontier, maybes, discarded, keeps, core or hubs
-  - `triage` decisions from stdin; `discard-rest` the unread tail by rule
+  - `show DIR VIEW` lists papers; `triage` grades from stdin; `discard-rest` the unread tail by rule
   - `status` counts, saturation, what needs attention, `--provenance`
   - `dupes` report; `merge` fold
   - `note` scaffold; `note-set` edit; `note-find` look up; `brief` one reader's prompt
@@ -29,14 +36,14 @@ What results rely on:
   - `repos` live facts about code repos (no DIR)
 
 # Questions for you
-- Publish? Recommendation: a public GitHub repo `scott306lr/paper-survey`, then swap
-  the copy in my-toolkit for the plugin. It blocks everything below. The README's
-  install commands already name that repo. The whole history goes with it, with your
-  git email in each commit; no key or token is in it.
+- None.
 
 # Next
-- Push to GitHub, and mend what the first run of the tests on macOS shows (waiting for
-  the yes).
-- Install with the README's commands from GitHub, and try the key block in zsh, the
-  default shell of macOS (waiting for the push).
-- Replace the skill in my-toolkit with the plugin (waiting for the push).
+- Measure the order of today on SYNERGY+, through the commands of the program.
+- Grades in place of decisions, criteria in the frame, and the order within a grade.
+- The map shows every paper in the survey, sized by importance and cut by grade
+  (waiting for the grades).
+- A text model that learns from the grades, in the order of what waits to be judged
+  (waiting for the first two).
+- A stop after the first search and the first trace, where the user steers; then grades
+  and whole surveys against human answers, and publishing (waiting for the rest).
