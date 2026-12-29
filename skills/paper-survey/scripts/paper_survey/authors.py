@@ -1,9 +1,9 @@
 """Find the research groups behind the mapped works: co-author communities.
 
 Works: those on the map (see works.py).
-Evidence: the papers whose co-authorship forms the groups, which is every paper of
-the survey, so a lab with one mapped work is still a lab if the survey holds its other
-papers. S2 is asked for the author ids of mapped works, where its cached answers lack
+Evidence: the papers whose co-authorship forms the groups, which is every paper that
+the search found, so a lab with one mapped work is still a lab if its other papers were
+left out. S2 is asked for the author ids of mapped works, where its cached answers lack
 them, and for the affiliations, h-index and paper count of core authors.
 
 Groups: label propagation over the co-author graph of the *core* authors
@@ -61,7 +61,7 @@ class OtherPapers(TypedDict):
 
     count: int
     grades: dict[str, int]  # how many there are of each, in words
-    top: list[OtherPaper]
+    top: list[OtherPaper]  # what matters most first
 
 
 class Group(TypedDict):
@@ -69,7 +69,7 @@ class Group(TypedDict):
     label: str
     members: list[str]  # core authors
     extended: list[str]  # one-paper co-authors
-    works: list[str]  # note keys
+    works: list[str]  # keys of works
     affiliations: list[str]
     other: OtherPapers
 
@@ -94,7 +94,7 @@ class Person(TypedDict, total=False):
 class Groups(TypedDict):
     groups: list[Group]
     people: dict[str, Person]
-    team: dict[str, list[str]]  # note key -> its authors
+    team: dict[str, list[str]]  # work key -> its authors
 
 
 # -- finding groups --------------------------------------------------------------
@@ -142,7 +142,7 @@ def _letters(name: str) -> list[str]:
 class CoAuthors:
     """Who wrote what: the input of the grouping. People are person ids."""
 
-    team: Mapping[str, list[str]]  # note key -> authors, for the mapped works
+    team: Mapping[str, list[str]]  # work key -> authors, for the mapped works
     evidence: Mapping[str, list[str]]  # paper id -> authors; includes the mapped works
     names: Mapping[str, str]
 
@@ -170,7 +170,7 @@ def build(
     unmapped: Mapping[str, OtherPaper],
 ) -> tuple[list[Group], dict[str, Person]]:
     """Groups and people for the mapped works. `profiles` may lack anyone; `unmapped`
-    are the evidence papers off the map."""
+    are the evidence papers off the map, the one that matters most first."""
     papers_of: dict[str, list[str]] = defaultdict(list)
     for pid, people in who.evidence.items():
         for a in people:
@@ -216,8 +216,8 @@ def build(
     for i, g in enumerate(order):
         first, *_ = ranked = sorted(members[g], key=rank)
         places = Counter(x for a in ranked for x in affiliations(a))
-        other = [unmapped[p] for p in papers[g] if p in unmapped]
-        other.sort(key=lambda p: -p["cites"])
+        theirs = set(papers[g])
+        other = [paper for pid, paper in unmapped.items() if pid in theirs]
         grades = Counter(p["grade"] or 0 for p in other)
         groups.append(
             {
@@ -365,18 +365,18 @@ def find_groups(
     # older ones the cache holds, and as long as the core stays the same it is in there.
     for profile in ask(client.author_batch, core):
         profiles[profile["authorId"] or ""] = profile
+    off_map = [survey.papers[pid] for pid in evidence if pid not in key_of]
     groups, people = build(
         who,
         profiles,
         {
-            pid: {
+            p.id: {
                 "title": p.title,
                 "year": p.year,
                 "grade": p.grade,
                 "cites": p.cites,
             }
-            for pid, p in survey.papers.items()
-            if pid in evidence and pid not in key_of
+            for p in survey.by_importance(off_map)
         },
     )
     return {"groups": groups, "people": people, "team": team}, "".join(trouble)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from urllib.error import URLError
 
 import pytest
@@ -85,6 +85,20 @@ def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     assert data["people"]["x1"]["group"] == group["id"]
     assert data["people"]["c"]["core"]
     assert set(data["people"]["x1"]) == {"name", "works", "group"}  # wrote one paper
+
+
+def test_the_other_papers_of_a_group_come_by_importance(field: Folder) -> None:
+    # The world cites o6 most. o7 has a lower grade than o1, and no tie to the survey.
+    famous, near = paper("o6", "c d"), paper("o7", "c d")
+    field.enter({**famous, "citationCount": 9_000}, grade=1)
+    field.enter(near, grade=2)
+    field.cite(("o1", "p1"))
+    everything = [paper(p, who) for p, who in (MAPPED | OTHERS).items()]
+    field.cache("all.json", [*everything, famous, near])
+    groups = atlas(field)["groups"]
+    (group,) = [g for g in groups if key(field, "p3") in g["works"]]
+    top = cast("list[dict[str, str]]", group["other"]["top"])
+    assert [other["title"][:2] for other in top][:2] == ["O7", "O1"]
 
 
 def test_a_name_that_may_hide_two_people_is_flagged(field: Folder) -> None:
