@@ -249,7 +249,7 @@ def test_notes_can_be_asked_for_by_the_start_of_an_id_all_or_none(
     assert len(list(notes.glob("@*.md"))) == 2
 
 
-# -- check and sync ------------------------------------------------------------------
+# -- check ---------------------------------------------------------------------------
 def test_check_wants_every_field_of_a_deep_read_answered(read: Folder) -> None:
     done = read.run("notes", "--check", code=1)
     assert "'Main result' is empty" in done.out
@@ -260,7 +260,7 @@ def test_check_wants_every_field_of_a_deep_read_answered(read: Folder) -> None:
 
 def test_check_wants_facets_to_have_a_value_of_the_survey(read: Folder) -> None:
     rewrite(read.note("k1"), ("guarantee: lossy", "guarantee: lossyish"))
-    assert "facet guarantee=lossyish" in read.run("notes", "--check", code=1).out
+    assert "guarantee=lossyish not in" in read.run("notes", "--check", code=1).out
 
 
 def test_check_finds_answers_in_the_ways_readers_write_them(read: Folder) -> None:
@@ -270,7 +270,7 @@ def test_check_finds_answers_in_the_ways_readers_write_them(read: Folder) -> Non
         ("- **Main result**: \n", "- **Main result (speed)?**\n  1.3x, and\n  2x\n"),
     )
     done = read.run("notes", "--check")
-    assert done.out == "ok: 1 note(s) at pass >= 2 are complete"
+    assert "ok: 1 note(s) at pass >= 2 are complete; 1 paper(s) updated" in done.out
 
 
 def test_check_finds_answers_wherever_they_were_written(read: Folder) -> None:
@@ -324,12 +324,14 @@ def test_check_knows_the_hint_a_field_had_before(noted: Folder) -> None:
     assert "'Setting' is empty" not in noted.run("notes", "--check", code=1).out
 
 
-def test_check_wants_a_pass_that_is_one(read: Folder) -> None:
-    rewrite(read.note("k1"), ("pass: 2", "pass: two"))
-    done = read.run("notes", "--check", code=1)
-    assert "pass=two not in ['0', '1', '2', '3']" in done.out
-    assert "synced 1 paper(s)" in read.run("notes", "--sync").out  # its thread
-    assert read.papers()["k1"]["pass"] == 1
+def test_check_wants_a_pass_and_a_thread_that_are_one_of_every_note(
+    noted: Folder,
+) -> None:
+    rewrite(noted.note("k2"), ("pass: 1", "pass: two"), ("thread: ", "thread: Z"))
+    out = noted.run("notes", "--check", code=1).out
+    assert "pass=two not in ['0', '1', '2', '3']" in out
+    assert "thread=Z not in ['A', 'B']" in out
+    assert "2 problem(s)" in out
 
 
 def test_check_wants_a_thread_of_the_survey(read: Folder) -> None:
@@ -347,53 +349,83 @@ def test_check_finds_two_notes_about_one_arxiv_paper(noted: Folder) -> None:
     _ = twin.write_text(noted.note("k1").read_text(encoding="utf-8"), encoding="utf-8")
     done = noted.run("notes", "--check", code=1)
     assert "arXiv 2402.00002 has 2 notes: @lovelace2025keep, @zz2024twin" in done.out
+    assert "papers" not in done.out
 
 
-def test_sync_copies_pass_and_thread_into_the_survey(read: Folder) -> None:
-    done = read.run("notes", "--sync")
-    assert "synced 1 paper(s)" in done.out
-    assert {p: n["pass"] for p, n in read.papers().items()} == {"k1": 2, "k2": 1}
-    assert read.papers()["k1"]["thread"] == "A"
+def test_check_says_when_two_notes_are_on_two_papers_of_one_work(
+    folder: Folder,
+) -> None:
+    folder.enter(EXPERTS, {**ROUTING, "externalIds": EXPERTS["externalIds"]})
+    _ = folder.run("notes", "--id", "k1", "--id", "k2")
+    done = folder.run("notes", "--check", code=1)
+    assert "has 2 notes: " in done.out
+    assert "the survey has it as 2 papers" in done.out
+    assert f"`store.py dupes {folder.dir} --merge` folds them" in done.out
+    _ = folder.store("dupes", "--merge")
+    assert "the survey has it" not in folder.run("notes", "--check", code=1).out
 
 
-def test_sync_moves_a_paper_to_the_thread_of_its_note_and_no_more(
+def complete(folder: Folder) -> None:
+    """Answer the last field of the first note."""
+    rewrite(folder.note("k1"), ("- **Main result**: \n", "- **Main result**: 2x\n"))
+
+
+def test_check_records_what_was_read(read: Folder) -> None:
+    before = read.papers()
+    done = read.run("notes", "--check", code=1)
+    assert "1 problem(s), so nothing recorded" in done.out
+    assert read.papers() == before
+    complete(read)
+    done = read.run("notes", "--check")
+    assert "1 paper(s) updated from their notes" in done.out
+    papers = read.papers()
+    assert [(papers[p]["pass"], papers[p]["thread"]) for p in ("k1", "k2")] == [
+        (2, "A"),
+        (1, None),
+    ]
+
+
+def test_a_note_that_takes_its_pass_back_does_so_in_the_survey(read: Folder) -> None:
+    complete(read)
+    _ = read.run("notes", "--check")
+    _ = read.notes("set", read.note("k1").stem, "pass=1")
+    _ = read.run("notes", "--check")
+    assert read.papers()["k1"]["pass"] == 1
+
+
+def test_check_moves_a_paper_to_the_thread_of_its_note_and_no_more(
     folder: Folder,
 ) -> None:
     folder.enter(EXPERTS, decision="keep", thread="B")
     _ = folder.run("notes")
     _ = folder.notes("set", folder.note("k1").stem, "thread=A", "decision=discard")
-    _ = folder.run("notes", "--sync")
+    _ = folder.run("notes", "--check")
     paper = folder.papers()["k1"]
     assert (paper["thread"], paper["decision"]) == ("A", "keep")
 
 
-def test_sync_never_undoes_what_the_survey_knows(noted: Folder) -> None:
-    _ = noted.store("set", "k2", "--pass", 2, "--thread", "B")
-    rewrite(noted.note("k1"), ("s2id: k1", "s2id: gone"))
-    before = noted.papers()
-    done = noted.run("notes", "--sync")
-    assert "synced 0 paper(s)" in done.out
-    assert noted.papers() == before
-    assert noted.papers()["k2"]["pass"] == 2
+@pytest.mark.parametrize("unread", ["pass:", "pass: 0"])
+def test_check_leaves_what_a_note_does_not_say(folder: Folder, unread: str) -> None:
+    folder.enter(ROUTING, decision="keep", thread="B", **{"pass": 2})
+    _ = folder.run("notes")
+    rewrite(folder.note("k2"), ("pass: 2", unread), ("thread: B", "thread:"))
+    stray = folder.dir / "notes" / "@stray2025note.md"
+    _ = stray.write_text("---\ns2id: gone\npass: 1\nthread: A\n---\n")
+    before = folder.papers()
+    assert "0 paper(s) updated" in folder.run("notes", "--check").out
+    assert folder.papers() == before
 
 
 def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
     read: Folder,
 ) -> None:
+    complete(read)
     _ = read.store("merge", "k2", "k1")
-    assert "synced 1 paper(s)" in read.run("notes", "--sync").out
+    out = read.run("notes", "--check", code=1).out
+    assert "paper k2 has 2 notes: " in out
+    read.note("k2").unlink()
+    _ = read.run("notes", "--check")
     assert {p: n["pass"] for p, n in read.papers().items()} == {"k2": 2}
-    assert "paper k2 has 2 notes: " in read.run("notes", "--check", code=1).out
-
-
-def test_the_own_note_of_a_paper_decides_its_thread_after_a_merge(
-    read: Folder,
-) -> None:
-    _ = read.notes("set", read.note("k2").stem, "thread=B", "pass=3")
-    _ = read.store("merge", "k1", "k2")
-    _ = read.run("notes", "--sync")
-    paper = read.papers()["k1"]
-    assert (paper["thread"], paper["pass"]) == ("A", 3)
 
 
 def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:

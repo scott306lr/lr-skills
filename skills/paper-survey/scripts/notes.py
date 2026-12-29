@@ -1,10 +1,10 @@
-"""Generate, check and sync per-paper deep-read notes.
+"""Generate and check per-paper deep-read notes.
 
   python3 notes.py DIR                 # one note per keep-pile paper (skips existing)
   python3 notes.py DIR --decision maybe
   python3 notes.py DIR --id PAPERID    # a specific paper
-  python3 notes.py DIR --check         # lint notes at pass >= 2 (exit 1 on problems)
-  python3 notes.py DIR --sync          # copy pass/thread from notes into papers.jsonl
+  python3 notes.py DIR --check         # lint notes (exit 1 on problems), then copy
+                                       # their pass/thread into papers.jsonl
   python3 notes.py set DIR KEY field=value ...    # edit one note's frontmatter
   python3 notes.py set DIR < edits.txt            # lines: KEY field=value ...
   python3 notes.py brief DIR --thread T [--focus "..."]   # a reader's filled brief
@@ -14,8 +14,8 @@ Writes notes/@<citekey>.md, mirroring the Obsidian pile note (Pass 1/2/3 +
 Interrogation) plus a `## Survey fields` block whose bullets are the survey's
 fields and frontmatter lines for its facets, each with a hint that carries the
 facet's rule. Never overwrites an existing note. Readers write into the note;
---sync carries their pass/thread back to the store so stats and the provenance
-footer agree.
+--check carries their pass/thread back to the store, once every note is in order, so
+stats and the provenance footer agree.
 
 `set` validates every edit first (facet values, thread ids, pass, decision,
 relevance) and writes nothing if any is bad. It touches only the frontmatter:
@@ -291,68 +291,77 @@ def mapped_notes(survey: Survey) -> list[Note]:
     return [note for note in read_notes(survey) if note.thread in threads]
 
 
-# -- check and sync ------------------------------------------------------------
+# -- check ---------------------------------------------------------------------
 def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
-    """What is missing or wrong: every note at pass >= 2 answers every survey field,
-    has valid facets and a known thread; every pass is one; no two notes are on one
-    work."""
+    """What is missing or wrong: every pass is one and every thread one of the survey's;
+    a note at pass >= 2 has a thread, answers every survey field and has valid facets;
+    no two notes are on one work."""
     config = survey.config
     out: list[str] = []
-    by_work: dict[str, list[str]] = {}
+    by_work: dict[str, list[tuple[str, str]]] = {}  # the notes, each with its paper
     for note in notes:
         where, stated = f"@{note.key}", note.frontmatter
         paper = survey.get(note.paper_id)
         if paper:
             arxiv = f"arXiv {paper.arxiv.lower()}" if paper.arxiv else ""
-            by_work.setdefault(arxiv or f"paper {paper.id}", []).append(where)
-        if problem := edit_problem(config, "pass", stated.get("pass") or "0"):
-            out.append(f"{where}: {problem}")
-        if note.reading_pass < DEEP_READ:
-            continue
-        out += [
-            f"{where}: survey field '{name}' is empty"
-            for name in survey_fields(config)
-            if not note.answer(name)
-        ]
-        for name, facet in config.facets.items():
+            work = arxiv or f"paper {paper.id}"
+            by_work.setdefault(work, []).append((where, paper.id))
+        deep = note.reading_pass >= DEEP_READ
+        # What a deep read must have, and what no note may get wrong.
+        needed = [*config.facets, "thread"] if deep else []
+        for name in dict.fromkeys(["pass", "thread", *needed]):
             value = stated.get(name, "")
-            if value not in facet.values:
-                out.append(
-                    f"{where}: facet {name}={value or '(blank)'} not in "
-                    + str(list(facet.values))
-                )
-        if config.threads and note.thread not in config.threads:
-            thread = note.thread or "(blank)"
-            out.append(f"{where}: thread={thread} not in {list(config.threads)}")
-    for work, keys in by_work.items():
-        if len(keys) > 1:
-            shared = f"{work} has {len(keys)} notes: {', '.join(keys)}"
-            out.append(f"{shared} (merge them; store.py dupes lists doubled papers)")
+            problem = edit_problem(config, name, value)
+            if problem and (value or name in needed):
+                out.append(f"{where}: {problem}")
+        if deep:
+            out += [
+                f"{where}: survey field '{name}' is empty"
+                for name in survey_fields(config)
+                if not note.answer(name)
+            ]
+    for work, about in by_work.items():
+        if len(about) > 1:
+            shared = (
+                f"{work} has {len(about)} notes: {', '.join(key for key, _ in about)} "
+                "(move what they say into one, and delete the others)"
+            )
+            papers = {pid for _, pid in about}
+            if len(papers) > 1:  # else the paper without a note gets one again
+                fold = f"`store.py dupes {survey.dir} --merge` folds them"
+                shared += f"; the survey has it as {len(papers)} papers, and {fold}"
+            out.append(shared)
     return out
 
 
 def check(survey: Survey) -> int:
+    """Say what is wrong with the notes. When nothing is, record the pass and thread
+    that each one states, so that the survey counts as read what a note shows. Pass 0
+    states nothing: a note made before its paper was judged still says so."""
     notes = read_notes(survey)
     wrong = problems(survey, notes)
     if wrong:
         say("\n".join(wrong))
+        say(f"{len(wrong)} problem(s), so nothing recorded. Mend them and check again")
         return 1
-    deep = sum(note.reading_pass >= DEEP_READ for note in notes)
-    say(f"ok: {deep} note(s) at pass >= 2 are complete")
-    return 0
-
-
-def sync(survey: Survey) -> int:
-    """Carry each note's pass and thread into the survey. Pass never goes down, so a
-    stale note cannot undo a read recorded elsewhere. On the thread, a paper's own
-    note has the last word over that of a paper merged into it."""
-    notes = sorted(read_notes(survey), key=lambda note: note.paper_id in survey.papers)
     changed = survey.triage(
-        (note.paper_id, Triage(None, None, note.reading_pass, note.thread or None))
-        for note in notes
-        if survey.get(note.paper_id)
+        (
+            (
+                note.paper_id,
+                Triage(
+                    reading_pass=note.reading_pass or None, thread=note.thread or None
+                ),
+            )
+            for note in notes
+            if survey.get(note.paper_id)
+        ),
+        may_lower_pass=True,
     )
-    say(f"synced {changed} paper(s) from notes into {survey.dir / 'papers.jsonl'}")
+    deep = sum(note.reading_pass >= DEEP_READ for note in notes)
+    say(
+        f"ok: {deep} note(s) at pass >= 2 are complete;",
+        f"{changed} paper(s) updated from their notes",
+    )
     return 0
 
 
@@ -448,7 +457,7 @@ def set_fields(survey: Survey, jobs: Iterable[tuple[str, str]]) -> int:
         save_text(path, set_frontmatter(path.read_text(encoding="utf-8"), edits))
     say(
         f"set {sum(map(len, planned.values()))} field(s) in {len(planned)} note(s);",
-        f"`notes.py {survey.dir} --sync` carries pass/thread to the store",
+        f"`notes.py {survey.dir} --check` carries pass/thread to the store",
     )
     return 0
 
@@ -587,11 +596,10 @@ def _chosen(survey: Survey, ids: Sequence[str], decision: Decision) -> list[Pape
 
 class _Args(Protocol):
     dir: str
-    # scaffold, --check, --sync
+    # scaffold, --check
     decision: Decision
     ids: list[str]
     check: bool
-    sync: bool
     # find
     text: list[str]
     # set
@@ -668,12 +676,9 @@ def _parser(command: str) -> argparse.ArgumentParser:
             ),
         )
         _ = ap.add_argument(
-            "--check", action="store_true", help="lint notes at pass >= 2"
-        )
-        _ = ap.add_argument(
-            "--sync",
+            "--check",
             action="store_true",
-            help="copy pass/thread from notes to the store",
+            help="lint the notes; when all are in order, copy their pass/thread",
         )
     return ap
 
@@ -692,8 +697,6 @@ def _run(command: str, args: _Args, world: World) -> int:
         return 0
     if args.check:
         return check(survey)
-    if args.sync:
-        return sync(survey)
     if not survey.papers:
         warn(f"{survey.dir} has no papers")
         return 1

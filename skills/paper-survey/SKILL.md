@@ -109,17 +109,17 @@ unsaturated means the question is too broad, so narrow it with the human.
 
 **5. Deep-read the core.** `worksheet.py DIR --core [--budget N]` shortlists
 keeps below pass 2 by centrality × relevance. Extend it by hand with the two
-things ranking can't judge: one central paper per sub-thread, and the
-strongest counter-papers (a supporters-only set is confirmation bias).
-Scaffold a note for each paper of that set with `notes.py DIR --id …`: a
-brief covers every scaffolded note of its thread, so the notes you scaffold
-are the papers that get read. Then fan out **one reader
-per sub-thread** (6–10 papers each), all dispatched in one message, each sent
-the output of `notes.py brief DIR --thread T [--focus "…"]` verbatim
-([`reader-prompt.md`](reader-prompt.md) is its template). Edit frontmatter
-with `notes.py set`, which validates facets and threads. Done when `notes.py
-DIR --check` passes; then `notes.py DIR --sync` copies each note's pass and
-thread into the store. A read that reframes the question loops back to step 2.
+things ranking can't judge: one central paper per sub-thread, and the strongest
+counter-papers (a supporters-only set is confirmation bias). Scaffold a note
+for each paper of that set with `notes.py DIR --id …`: a brief covers every
+scaffolded note of its thread, so the notes you scaffold are the papers that
+get read. Then fan out **one reader per sub-thread** (6–10 papers each), all
+dispatched in one message, each sent the output of `notes.py brief DIR --thread
+T [--focus "…"]` verbatim ([`reader-prompt.md`](reader-prompt.md) is its
+template). Edit frontmatter with `notes.py set`, which validates facets and
+threads. Done when `notes.py DIR --check` passes; it then copies each note's
+pass and thread into the store. A read that reframes the question loops back to
+step 2.
 
 **5b. Non-paper sources, when the question involves tooling, systems or
 practice.** The citation graph misses docs, engine flags, blogs, community
