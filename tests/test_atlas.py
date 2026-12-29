@@ -297,6 +297,30 @@ def test_a_paper_without_a_year_needs_a_date_from_the_config(two: Map) -> None:
     assert (works[two.k1]["year"], works[two.k1]["month"]) == (2020, 6)
 
 
+@pytest.mark.parametrize(
+    ("arxiv", "s2_year", "date"),
+    [
+        ("2601.11580", 2025, (2026, 1)),  # S2 has the year of something else
+        ("0704.0001", None, (2007, 4)),
+        ("math.GT/0309136", 2003, (2003, 9)),
+        ("hep-th/9901001", 1998, (1999, 1)),
+    ],
+)
+def test_year_and_month_both_come_from_an_arxiv_id(
+    two: Map, arxiv: str, s2_year: int | None, date: tuple[int, int]
+) -> None:
+    paper = {**record("k3", "A dated paper", arxiv=arxiv), "year": s2_year}
+    two.folder.enter(paper, decision="keep", thread="A")
+    _ = two.folder.run("note")
+    key = two.folder.note("k3").stem.removeprefix("@")
+    _ = two.build()
+    work = two.works()[key]
+    assert (work["year"], work["month"], work["approx"]) == (*date, False)
+    _ = two.build(dates={key: "2020-02"})
+    work = two.works()[key]
+    assert (work["year"], work["month"]) == (2020, 2)
+
+
 def test_the_config_has_the_last_word(two: Map) -> None:
     texts = ["Où <1>", "Eyebrow", "Lede", "Footer"]
     done = two.build(

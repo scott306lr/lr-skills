@@ -172,17 +172,25 @@ def short_label(title: str) -> str:
     return " ".join(out) or title[: _LABEL - 2]
 
 
+# 2601.11580, and math.GT/0309136 up to March 2007: year, month, number.
+_ARXIV_ID = re.compile(r"(?:[\w.-]+/)?(\d\d)(0[1-9]|1[0-2])(?:\.\d{4,5}|\d{3})")
+_ARXIV_BEGAN = 91
+
+
 def _date(note: Note, paper: Paper | None, stated: str) -> tuple[int, int, bool] | None:
-    """A work's year and month, and whether the month is a guess."""
+    """A work's year and month, and whether the month is a guess. A `stated` date comes
+    first, then that of the arXiv id: S2 has at times another year for the work, which
+    does not go with the month of the id."""
     if stated:
         year, _, month = stated.partition("-")
         return int(year), int(month or MID_YEAR), False
+    arxiv = _ARXIV_ID.match(paper.arxiv if paper else "")
+    if arxiv:
+        year, month = map(int, arxiv.groups())
+        return (1900 if year >= _ARXIV_BEGAN else 2000) + year, month, False
     written = re.match(r"\d{4}", note.frontmatter.get("date", ""))
     year = (paper and paper.year) or (written and int(written.group()))
-    if not year:
-        return None
-    arxiv = re.match(r"\d\d(0[1-9]|1[0-2])\.\d{4,5}", paper.arxiv if paper else "")
-    return (year, int(arxiv.group(1)), False) if arxiv else (year, MID_YEAR, True)
+    return (year, MID_YEAR, True) if year else None
 
 
 def _shortened(text: str, most: int) -> str:
