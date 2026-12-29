@@ -9,6 +9,7 @@ when it gets a grade to trace; and `show DIR frontier` gives the order.
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
-from paper_survey.folder import IN_SURVEY, TO_TRACE, Survey
+from paper_survey.folder import GRADES, IN_SURVEY, TO_TRACE, Survey
 from paper_survey.stopping import enough
 from paper_survey.world import World
 
@@ -38,6 +39,9 @@ _GRADES = {True: TO_TRACE, False: IN_SURVEY - 1}
 
 # After how many papers in a row that do not belong it lets the rest go unread.
 STOP_RULE = enough
+# The grade from which the citations of a paper are followed, and the one from which it
+# is in the survey.
+FOLLOWED, KEPT = TO_TRACE, IN_SURVEY
 
 
 def version() -> str:
@@ -158,6 +162,25 @@ def _sent(pid: str, p: Paper) -> S2Paper:
         "citationCount": p.cites,
     }
     return cast("S2Paper", cast("object", said))
+
+
+def grade_rules() -> str:
+    """What the skill tells Claude about the grades, word for word."""
+    skill = ROOT / "skills" / "paper-survey" / "SKILL.md"
+    return rules_in(skill.read_text(encoding="utf-8"))
+
+
+def rules_in(skill: str) -> str:
+    """The list of the grades, with the paragraphs before and after it. Without the
+    end of the last one when that leads on to something else, with a colon."""
+    paragraphs = skill.split("\n\n")
+    wanted = [str(grade) for grade in reversed(GRADES)]
+    for n, paragraph in enumerate(paragraphs):
+        if re.findall(r"^- \*\*(\d)\*\*", paragraph, re.MULTILINE) == wanted:
+            around = "\n\n".join(paragraphs[n - 1 : n + 2])
+            return re.sub(r"\s[^.]*:$", "", around)
+    msg = "SKILL.md has no list of the grades any more, from 5 to 1, as '- **5** ...'"
+    raise ValueError(msg)
 
 
 @contextmanager

@@ -1,0 +1,19 @@
+{
+  "grades": {
+    "Greca_2023": {
+      "question": "Which regression testing approaches are applicable in industrial practice?",
+      "scope": "Primary studies of software regression testing (selecting, prioritising, reducing or running tests after a change), 2016 to 2022.",
+      "criterion": "A paper matters when it proposes or evaluates a regression testing approach that is motivated by, or validated with, real industrial needs or systems."
+    },
+    "Clarinval_2021": {
+      "question": "How is traffic data within cities visualised?",
+      "scope": "Visualisation and visual analytics of road, public transport and other urban mobility data within a city. Out: traffic between cities, air and sea traffic, and prediction without visualisation.",
+      "criterion": "A paper matters when it presents or evaluates a visualisation of intra-city traffic data."
+    },
+    "van_Heugten_Breurkes_2022": {
+      "question": "Do practices of automated unit testing and of automated acceptance testing overlap?",
+      "scope": "Empirical research on automated unit testing or automated acceptance testing practices, with an industry focus.",
+      "criterion": "A paper matters when it studies, empirically, a testing practice used in unit testing or in acceptance testing, such as test-driven or behaviour-driven development."
+    }
+  }
+}

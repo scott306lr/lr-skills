@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from evals import program, synergy
+from evals import frames, grades, program, synergy
 from evals.report import Results, compare, report
 from evals.run import MOST_WORKERS, ORDERS, PROGRAM, measure
 
@@ -18,12 +18,14 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _QUICK_STARTS, _FULL_STARTS = 3, 5
+_GRADES = synergy.CACHE / "grades"
 
 
 class _Args(Protocol):
     command: str
     split: synergy.Split
     records: synergy.Records
+    review: str
     dir: Path
     old: Path
     new: Path
@@ -76,6 +78,11 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument(
         "--order", dest="compared", choices=list(ORDERS), default=PROGRAM
     )
+    p = commands.add_parser("sheet", help="papers of a review for Claude to grade")
+    _ = p.add_argument("review", choices=list(frames.GRADES))
+    _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where it goes")
+    p = commands.add_parser("grades", help="hold the grades against the experts")
+    _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where they are")
     return ap
 
 
@@ -83,12 +90,8 @@ def _read(path: Path) -> Results:
     return cast("Results", json.loads(path.read_text(encoding="utf-8")))
 
 
-def main(argv: Sequence[str]) -> int:
-    args = cast("_Args", cast("object", parser().parse_args(argv)))
-    if args.command == "compare":
-        text = compare(_read(args.old), _read(args.new), args.compared)
-        _ = sys.stdout.write(text + "\n")
-        return 0
+def _screen(args: _Args) -> str:
+    """Measure the order of the program on reviews, and keep the results."""
     names = args.order or list(ORDERS)
     if args.command == "folder":
         reviews = [program.read_survey(args.dir)]
@@ -107,7 +110,27 @@ def main(argv: Sequence[str]) -> int:
     out = args.out or synergy.CACHE / "results" / f"{slug}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     _ = out.write_text(json.dumps(results), encoding="utf-8")
-    _ = sys.stdout.write(f"{report(results, PROGRAM)}\n\nResults: {out}\n")
+    return f"{report(results, PROGRAM)}\n\nResults: {out}"
+
+
+def _draw(args: _Args) -> str:
+    [review] = synergy.Synergy().reviews("train", "open", [args.review])
+    path = grades.draw(review, frames.GRADES[args.review], args.dir)
+    return f"Sheet: {path}\nGrades go to: {args.dir / path.stem}.GRADER.txt"
+
+
+def main(argv: Sequence[str]) -> int:
+    args = cast("_Args", cast("object", parser().parse_args(argv)))
+    match args.command:
+        case "compare":
+            text = compare(_read(args.old), _read(args.new), args.compared)
+        case "sheet":
+            text = _draw(args)
+        case "grades":
+            text = grades.report(grades.read(args.dir))
+        case _:
+            text = _screen(args)
+    _ = sys.stdout.write(text + "\n")
     return 0
 
 
