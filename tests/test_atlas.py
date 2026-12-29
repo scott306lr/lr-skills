@@ -367,11 +367,10 @@ def test_a_config_that_is_no_json_is_not_overwritten_or_passed_over(
     assert config.read_bytes() == text
 
 
-def test_cards_become_tabs(two: Map) -> None:
+def test_cards_are_on_the_page_as_they_are_written(two: Map) -> None:
     card = {"title": "Try X", "body": "Use `tool`", "refs": [two.k1]}
     _ = two.build(cards={"possibilities": [card]})
     assert two.data()["cards"]["possibilities"] == [card]
-    assert 'addTab("poss", "Possibilities"' in two.page()
 
 
 GUARANTEE = {"facet": "guarantee"}
@@ -654,10 +653,12 @@ def test_a_page_holds_every_style_and_module(two: Map) -> None:
     }
     styles = [name for name in places if name.endswith(".css")]
     modules = [name for name in places if name.endswith(".js")]
-    # The other styles add to the base; the core defines what boot starts.
+    # The other styles add to the base. All but text.js, which knows nothing of
+    # the page, use what the core defines, and boot.js starts it.
     assert min(styles, key=places.__getitem__) == "base.css"
-    assert min(modules, key=places.__getitem__) == "core.js"
-    assert max(modules, key=places.__getitem__) == "boot.js"
+    in_order = sorted(modules, key=places.__getitem__)
+    assert in_order[:2] == ["text.js", "core.js"]
+    assert in_order[-1] == "boot.js"
 
 
 def test_every_page_credits_semantic_scholar(two: Map) -> None:

@@ -1,27 +1,21 @@
-// Atlas modules share one scope: atlas.py joins core.js, timeline.js, detail.js,
-// cards.js, groups.js and boot.js, in that order, into a single <script>. A
-// module adds a view with addTab(), reacts to the shared filters through
-// ON_FILTER and to the selected work through ON_SELECT, and reads only DATA.
-const P = {}; DATA.papers.forEach(function(p){ P[p.key] = p; });
+// Atlas modules share one scope: atlas.py joins them, in the order of its MODULES,
+// into a single <script>. A module adds a view with addTab(), reacts to the shared
+// filters through ON_FILTER and to the selected work through ON_SELECT, and reads only
+// DATA. What can be worked out without the page is in text.js.
+const P = Object.create(null); DATA.papers.forEach(function(p){ P[p.key] = p; });
 const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });
 const ORDER = DATA.threads.map(function(t){ return t.id; });
 const THREADS = {}; DATA.threads.forEach(function(t, i){ THREADS[t.id] = Object.assign({color: "var(--c" + (i % 10) + ")"}, t); });
-const SHAPE = DATA.shape || {facet: null, map: {}};
-const RING = DATA.ring || {facet: null, solid: [], dashed: []};
+const labelled = function(style){ return Object.assign({}, style, {label: style.label || words(style.facet)}); };
+const SHAPE = labelled(Object.assign({map: {}}, DATA.shape));
+const RING = labelled(Object.assign({solid: [], dashed: []}, DATA.ring));
 const CARDS = DATA.cards || {};
-const FILTERS = DATA.filters || [];
-const BADGE = DATA.badge || {facet: null, map: {}};
+const FILTERS = (DATA.filters || []).map(labelled);
+const BADGE = labelled(Object.assign({map: {}}, DATA.badge));
 const badgeOf = function(p){ return BADGE.facet ? (BADGE.map[p.facets[BADGE.facet]] || "") : ""; };
 
 const $ = function(s){ return document.querySelector(s); };
-const esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
-function md(s){
-  let h = esc(s);
-  h = h.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  h = h.replace(/(https?:\/\/[^\s)<,;]+[^\s)<,;.])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-  return h;
-}
 const tcol = function(t){ return (THREADS[t] || {color: "var(--muted)"}).color; };
 const tval = function(p){ return p.year + ((p.month || 6) - 0.5) / 12; };
 const shapeOf = function(p){ return SHAPE.facet ? (SHAPE.map[p.facets[SHAPE.facet]] || "circle") : "circle"; };
@@ -33,6 +27,8 @@ function refChip(k){
   const p = P[k]; if (!p) return "";
   return '<button class="ref" data-k="' + k + '" style="--c:' + tcol(p.thread) + '"><span class="sw"></span>' + esc(p.short) + ' <span class="meta">' + p.year + "</span></button>";
 }
+
+const md = function(s){ return rich(s, refChip); };
 
 const store = {
   get: function(k){ try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -71,12 +67,11 @@ $("#lede").textContent = DATA.lede || "";
   const bits = ["<span><b>" + DATA.papers.length + "</b> works on the map</span>",
                 "<span><b>" + DATA.edges.length + "</b> citation links among them</span>"];
   if (SHAPE.facet){
-    const counts = (SHAPE.values || []).map(function(v){
-      return "<b>" + m.filter(function(p){ return p.facets[SHAPE.facet] === v; }).length + "</b> " + esc(v);
-    });
+    const counts = (SHAPE.values || []).map(function(v){ return [m.filter(function(p){ return p.facets[SHAPE.facet] === v; }).length, v]; })
+      .filter(function(c){ return c[0]; }).map(function(c){ return "<b>" + c[0] + "</b> " + esc(words(c[1])); });
     bits.push("<span>" + counts.join(" · ") + "</span>");
   }
-  if (RING.facet) bits.push("<span><b>" + m.filter(function(p){ return ringOf(p); }).length + "</b> of " + m.length + " " + esc(RING.label || RING.facet) + "</span>");
+  if (RING.facet) bits.push("<span><b>" + m.filter(function(p){ return ringOf(p); }).length + "</b> of " + m.length + " " + esc(RING.label) + "</span>");
   $("#stats").innerHTML = bits.join("");
 })();
 
@@ -84,12 +79,12 @@ $("#lede").textContent = DATA.lede || "";
 // A facet filter: a checkbox menu filling the Set `chosen`; an empty Set means All.
 function multiSelect(host, label, values, chosen){
   host.innerHTML = '<details class="msel"><summary aria-label="Filter by ' + esc(label) + '">All</summary><div class="mopts">' +
-    values.map(function(v){ return '<label><input type="checkbox" value="' + esc(v) + '"> ' + esc(v) + "</label>"; }).join("") +
+    values.map(function(v){ return '<label><input type="checkbox" value="' + esc(v) + '"> ' + esc(words(v)) + "</label>"; }).join("") +
     '<button type="button" class="mclear">All</button></div></details>';
   const sum = host.querySelector("summary"), boxes = host.querySelectorAll("input");
   function update(){
     const on = values.filter(function(v){ return chosen.has(v); });
-    sum.textContent = on.length === 0 || on.length === values.length ? "All" : on.length <= 2 ? on.join(", ") : on.length + " of " + values.length;
+    sum.textContent = on.length === 0 || on.length === values.length ? "All" : on.length <= 2 ? on.map(words).join(", ") : on.length + " of " + values.length;
     applyFilters();
   }
   boxes.forEach(function(b){ b.onchange = function(){ b.checked ? chosen.add(b.value) : chosen.delete(b.value); update(); }; });
@@ -106,19 +101,19 @@ ORDER.forEach(function(t){
   $("#threadChips").appendChild(b);
 });
 if (SHAPE.facet){
-  $("#shapeLbl").textContent = SHAPE.label || SHAPE.facet;
-  multiSelect($("#shapeSel"), SHAPE.label || SHAPE.facet, SHAPE.values || [], state.shape);
+  $("#shapeLbl").textContent = SHAPE.label;
+  multiSelect($("#shapeSel"), SHAPE.label, SHAPE.values || [], state.shape);
 } else $("#shapeGroup").hidden = true;
 if (RING.facet){
-  $("#ringLbl").textContent = RING.label || RING.facet;
+  $("#ringLbl").textContent = RING.label;
   $("#ringOnly").onchange = function(e){ state.ringOnly = e.target.checked; applyFilters(); };
 } else $("#ringTog").hidden = true;
 FILTERS.forEach(function(f, i){
   const wrap = document.createElement("span"); wrap.className = "group";
-  wrap.innerHTML = '<span class="lbl">' + esc(f.label || f.facet) + '</span><span id="filter-' + i + '"></span>';
+  wrap.innerHTML = '<span class="lbl">' + esc(f.label) + '</span><span id="filter-' + i + '"></span>';
   $("#filterGroups").appendChild(wrap);
   state.filters[f.facet] = new Set();
-  multiSelect(wrap.lastChild, f.label || f.facet, f.values, state.filters[f.facet]);
+  multiSelect(wrap.lastChild, f.label, f.values, state.filters[f.facet]);
 });
 $("#allLinks").onchange = function(e){ state.allLinks = e.target.checked; drawLinks(); };
 $("#q").oninput = function(e){ state.q = e.target.value.trim().toLowerCase(); applyFilters(); };

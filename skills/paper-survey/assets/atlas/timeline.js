@@ -146,10 +146,11 @@ function drawLinks(){
     dot: '<circle r="4" fill="var(--muted)"/>',
   };
   const items = [];
-  if (SHAPE.facet) Object.keys(SHAPE.map).forEach(function(v){ items.push("<span>" + s(glyph[SHAPE.map[v]] || glyph.circle) + " " + esc(v) + "</span>"); });
+  if (SHAPE.facet) Object.keys(SHAPE.map).forEach(function(v){ items.push("<span>" + s(glyph[SHAPE.map[v]] || glyph.circle) + " " + esc(words(v)) + "</span>"); });
   items.push("<span>" + s('<circle r="5" fill="var(--surface)" stroke="var(--warn)" stroke-width="2"/>') + " counter-evidence</span>");
-  if (BADGE.facet) Object.keys(BADGE.map).forEach(function(v){ if (BADGE.map[v]) items.push('<span><code>' + esc(BADGE.map[v]) + "</code> " + esc(v) + "</span>"); });
-  if (RING.facet) items.push("<span>" + s('<circle r="4" fill="var(--muted)"/><circle r="8" fill="none" stroke="var(--accent)" stroke-width="1.4"/>') + " " + esc(RING.label || RING.facet) + (RING.dashed.length ? " (dashed: " + esc(RING.dashed.join(", ")) + ")" : "") + "</span>");
+  const signs = Object.keys(BADGE.map).filter(function(v){ return BADGE.map[v]; });
+  if (signs.length) items.push("<span>" + esc(BADGE.label) + ": " + signs.map(function(v){ return "<code>" + esc(BADGE.map[v]) + "</code> " + esc(words(v)); }).join(", ") + "</span>");
+  if (RING.facet) items.push("<span>" + s('<circle r="4" fill="var(--muted)"/><circle r="8" fill="none" stroke="var(--accent)" stroke-width="1.4"/>') + " " + esc(RING.label) + (RING.dashed.length ? " (dashed: " + esc(RING.dashed.map(words).join(", ")) + ")" : "") + "</span>");
   items.push('<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" stroke="var(--muted)" stroke-width="2"/></svg> builds on</span>');
   items.push('<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" stroke="var(--accent)" stroke-width="2"/></svg> built upon by</span>');
   $("#legend").innerHTML = items.join("");

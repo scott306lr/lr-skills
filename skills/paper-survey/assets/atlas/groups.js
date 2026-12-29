@@ -302,7 +302,7 @@ function ginfoHTML(){
   const tieList = function(m){ return Object.keys(m).sort(function(a, b){ return m[b] - m[a]; }).slice(0, 4).map(function(x){ return gchip(+x) + ' <span class="meta">×' + m[x] + "</span>"; }).join(" ") || '<span class="hint">none on this map</span>'; };
   const co = Object.keys(GEDGES.co).filter(function(k){ return k.split("-").map(Number).indexOf(g.id) >= 0; })
     .map(function(k){ const ab = k.split("-").map(Number); return [ab[0] === g.id ? ab[1] : ab[0], GEDGES.co[k]]; });
-  const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(v) + " " + c[v]; }).join(" · "); })() : "";
+  const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(words(v)) + " " + c[v]; }).join(" · "); })() : "";
   const cites = g.works.reduce(function(s, k){ return s + (P[k] ? P[k].cites : 0); }, 0);
   const other = g.other || {count: 0, decisions: {}, top: []};
   const byYear = g.works.slice().sort(function(a, b){ return tval(P[a]) - tval(P[b]); });
@@ -313,7 +313,7 @@ function ginfoHTML(){
     (years.length ? "<span><b>" + Math.min.apply(null, years) + (Math.max.apply(null, years) !== Math.min.apply(null, years) ? "–" + Math.max.apply(null, years) : "") + "</b> active</span>" : "") + "</div>" +
     '<button class="chip" id="gmark">' + (state.highlight && state.highlightOf === g.id ? "Clear timeline marks" : "Mark these works on the timeline") + "</button>" +
     "<dl><dt>Mapped works</dt><dd class=\"reflist\">" + byYear.map(refChip).join("") + "</dd>" +
-    (facet ? "<dt>" + esc(SHAPE.label || SHAPE.facet) + "</dt><dd>" + facet + "</dd>" : "") +
+    (facet ? "<dt>" + esc(SHAPE.label) + "</dt><dd>" + facet + "</dd>" : "") +
     "<dt>People (" + g.members.length + " core" + (g.extended.length ? ", +" + g.extended.length + " one-paper co-authors" : "") + ')</dt><dd><ul class="people">' + g.members.slice(0, 14).map(personLine).join("") + "</ul>" +
     (g.members.length > 14 ? '<span class="hint">+' + (g.members.length - 14) + " more</span>" : "") + "</dd>" +
     "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +

@@ -18,20 +18,20 @@ function select(k, scroll){
   state.sel = k; store.set(NSKEY + "sel", k);
   const p = P[k], th = THREADS[p.thread] || {name: p.thread};
   const pills = [];
-  if (SHAPE.facet && p.facets[SHAPE.facet]) pills.push('<span class="pill">' + esc(SHAPE.label || SHAPE.facet) + ": " + esc(p.facets[SHAPE.facet]) + "</span>");
-  if (RING.facet && p.facets[RING.facet]) pills.push('<span class="pill' + (ringOf(p) ? " ring" : "") + '">' + esc(RING.facet) + ": " + esc(p.facets[RING.facet]) + "</span>");
-  FILTERS.forEach(function(f){ if (p.facets[f.facet]) pills.push('<span class="pill">' + esc(f.label || f.facet) + ": " + esc(p.facets[f.facet]) + "</span>"); });
+  if (SHAPE.facet && p.facets[SHAPE.facet]) pills.push('<span class="pill">' + esc(SHAPE.label) + ": " + esc(words(p.facets[SHAPE.facet])) + "</span>");
+  if (RING.facet && p.facets[RING.facet]) pills.push('<span class="pill' + (ringOf(p) ? " ring" : "") + '">' + esc(RING.label) + ": " + esc(words(p.facets[RING.facet])) + "</span>");
+  FILTERS.forEach(function(f){ if (p.facets[f.facet]) pills.push('<span class="pill">' + esc(f.label) + ": " + esc(words(p.facets[f.facet])) + "</span>"); });
   if (p.counter) pills.push('<span class="pill warn">counter-evidence</span>');
   if (p.pass < 2 && !p.background) pills.push('<span class="pill warn">not deep-read</span>');
-  const link = p.arxiv ? '<a href="https://arxiv.org/abs/' + esc(p.arxiv) + '" target="_blank" rel="noopener">arXiv ' + esc(p.arxiv) + "</a>" : (p.url ? '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">source</a>' : "");
+  const source = p.arxiv ? link("https://arxiv.org/abs/" + p.arxiv, "arXiv " + p.arxiv) : p.url ? link(p.url, "source") : "";
   const byT = function(a, b){ return tval(P[a]) - tval(P[b]); };
   const ins = (IN[k] || []).slice().sort(byT), outs = (OUT[k] || []).slice().sort(byT);
   const rows = (p.role ? row("Role in the field", p.role) : "") + authorsRow(p) +
-    DATA.detail.map(function(f){ return row(f, p.fields[f]); }).join("");
+    DATA.detail.map(function(f){ return row(words(f), p.fields[f]); }).join("");
   $("#detail").innerHTML =
     '<div class="eyebrow" style="--c:' + tcol(p.thread) + '"><span class="dot"></span>' + esc(th.name) + " · " + p.year + (p.approx ? " (month approx.)" : "") + "</div>" +
     "<h2>" + esc(p.title) + "</h2>" +
-    '<div class="meta">' + esc(p.authors) + " · " + esc(p.venue || "preprint") + " · " + p.cites + " cites (S2)" + (link ? " · " + link : "") + "</div>" +
+    '<div class="meta">' + esc(p.authors) + " · " + esc(p.venue || "preprint") + " · " + p.cites + " cites (S2)" + (source ? " · " + source : "") + "</div>" +
     '<div class="pills">' + pills.join("") + "</div>" +
     "<dl>" + rows +
     "<dt>Builds on (" + outs.length + ')</dt><dd class="reflist">' + (outs.map(refChip).join("") || '<span class="hint">no cited works on this map</span>') + "</dd>" +

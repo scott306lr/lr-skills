@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 ASSETS = SKILL / "assets" / "atlas"
 STYLES = ["base.css", "groups.css"]
 MODULES = [
+    "text.js",
     "core.js",
     "timeline.js",
     "detail.js",
