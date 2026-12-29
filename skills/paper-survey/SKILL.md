@@ -6,10 +6,6 @@ disable-model-invocation: true
 
 # Paper survey
 
-Search for papers, judge each one, follow the citations of those you keep, and repeat
-until rounds bring in nothing worth keeping. Then read the core in depth and write the
-summary.
-
 **You find; the human reads.** The human sets the question, the scope and the papers
 that must be in, and corrects the result at the end. You make every keep, discard and
 relevance call yourself and run the loop to completion. In between, ask only when the
@@ -46,24 +42,35 @@ human, recommending an answer to each: the question in a line or two, what is in
 of scope, the must-include papers, and what the result is for. Scope found late costs a
 second survey, so do this however briefly they asked.
 
-`init DIR` records it: `--question`; `--target`, the system or experiment the survey
-serves, which every list then shows so that you judge papers against it; and what each
-note must answer, in words (`--field`) or by choice (`--facet`, with the rule for
-choosing). Run it again to add to it.
+`init DIR` records it, and adds to it when you run it again:
+
+```bash
+python3 .../survey.py init DIR --question "What keeps speculation fast in big batches?" \
+  --scope "In: LLM serving. Out: training, vision." --target "our vLLM server" \
+  --field "Batch result:speedup by batch size, with model and hardware" \
+  --facet "control=fixed,adaptive:whether the draft length changes at run time"
+```
+
+Judge papers against the scope and the target, the system or experiment the survey
+serves. Every note answers the fields in words, and a facet with one of its values.
 
 Done when the human has confirmed the question, scope and must-includes as you stated
-them back, and `init` holds them.
+them back, and `init` holds the first two.
 
 ## 2. Seed
 
 `seed DIR --query "..." --query "..."` with several distinct phrasings, since other
-words surface other subfields, and `--id` for each must-include paper. Read one that S2
-does not have by yourself, and name it in the summary.
+words surface other subfields, and `--id` for each must-include paper, which the lists
+then mark. Read one that S2 does not have by yourself, and name it in the summary.
+
+Then, and again after each trace, `dupes DIR` lists records that are, or may be, one
+work, so that you judge it once. `merge DIR` folds the certain ones; check each group
+that is only alike, and fold a real one with `merge DIR ID ID`.
 
 ## 3. Triage
 
-`show DIR frontier` lists what nobody has judged, best connected to the keeps first.
-Judge by title, and with `--full` by abstract. Record decisions in batches:
+`show DIR frontier` lists what nobody has judged, those with the closest ties to the
+keeps first. Judge by title, and with `--full` by abstract. Record decisions in batches:
 
 ```bash
 python3 .../survey.py triage DIR <<'END'
@@ -84,7 +91,8 @@ When the scope widens, give the new thread title words
 (`init DIR --thread-keywords ID=WORD,WORD`): `status` then points at the earlier discards
 to judge again.
 
-Done when the frontier is empty.
+Done when the frontier is empty. A `maybe` waits for a later round to settle it: keep or
+discard each one (`show DIR maybes`) before step 5.
 
 ## 4. Trace, and repeat
 
@@ -93,22 +101,19 @@ share, forward to who built on them. What it finds is the next frontier. Go back
 step 3 until `status DIR` says SATURATED.
 
 - **Claim saturation only when `status` does**, and check it first: the top of
-  `show DIR hubs` should be papers you kept or have a reason not to. When it
-  counts keeps that are not traced both ways, trace them, unless you left them out for
-  drift.
-- **Stalled** means no keep is left to trace before that. Seed with new phrasings, or
-  state the streak it reports instead of saturation.
+  `show DIR hubs`, what the keeps build on, should be papers you kept or have a reason
+  not to. Trace the keeps that `status` counts as not traced, unless you left them out
+  for drift.
 - **Watch for drift**: a round whose new keeps all belong to one downstream sub-field
   that cites the topic but does not answer the question. Trace only the keeps that do
   (`trace DIR --from ID ID`), and leave the cluster out with `--not-title`.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
+- **You may stop sooner** when the human wants a small survey, or when the search has
+  stalled and new phrasings bring nothing. Empty the frontier first, leave the "not
+  saturated" that the coverage then has, and say beside it why you stopped.
 - When arXiv did not answer, run the command it prints later. Papers it still lists as
   without references go into the summary.
-
-Then `dupes DIR` lists records that are, or may be, one work. `merge DIR` folds the
-certain ones; check each pair that is only alike, and fold a real one with
-`merge DIR ID ID`.
 
 ## 5. Read the core
 
@@ -119,7 +124,8 @@ of supporters only confirms itself. Most keeps stay unread.
 `note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
 disagree. Start all readers at once, one subagent per thread, each with the output of
-`brief DIR THREAD` word for word (`--focus` adds what matters most).
+`brief DIR THREAD` word for word. `--focus` adds what matters most; a question in it needs
+a `--field` of `init DIR` as well, for the answer to have a place in the notes.
 
 If the question touches tools, systems or practice, start one more with
 `brief DIR --web`: citations never lead to documentation, blogs and benchmark suites. It

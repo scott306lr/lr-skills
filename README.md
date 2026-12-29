@@ -76,7 +76,7 @@ Each survey is one folder of plain files:
 | `notes/` | one note per paper read in depth |
 | `atlas.html` | the interactive map, in a single file |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its verdict, and who cites whom |
-| `meta.json` | the question, the sub-topics and the search history |
+| `meta.json` | the question, the scope, the sub-topics and the search history |
 | `.cache/` | answers from Semantic Scholar, so nothing is asked twice |
 
 ## Your key
