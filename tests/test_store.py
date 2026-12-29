@@ -233,6 +233,20 @@ def test_set_many_never_lowers_a_pass_or_clears_a_thread(frontier: Folder) -> No
     assert frontier.papers()["aaaa1111"]["thread"] == "A"
 
 
+def test_set_can_take_a_pass_back(frontier: Folder) -> None:
+    _ = frontier.store("set", "aaaa1111", "--pass", 2)
+    _ = frontier.store("set", "aaaa1111", "--pass", 1)
+    assert passes(frontier)["aaaa1111"] == 1
+
+
+def test_lines_about_one_paper_count_one_after_the_other(frontier: Folder) -> None:
+    done = frontier.store("set-many", stdin="aaaa1 5 keep A\naaaa1 3 maybe\n")
+    assert "set 2 paper(s): keep=1, maybe=1" in done.out
+    paper = frontier.papers()["aaaa1111"]
+    assert (paper["relevance"], paper["decision"]) == (3, "maybe")
+    assert paper["thread"] == "A"
+
+
 def test_papers_are_kept_by_relevance_then_citations(folder: Folder) -> None:
     folder.enter(record("a", "Untriaged"), record("b", "Famous", cites=99))
     folder.enter(record("c", "Of little use"), relevance=2)

@@ -1,0 +1,136 @@
+"""The folders people already have: they open, and keep all that is in them."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from tests.support import Folder, record
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.support import Outside, Record, Runner
+
+# What the scripts write today, with "ours" for a key that none of them knows. The
+# second paper and the first round are as the first versions left them.
+PAPERS = """\
+{"paperId": "aaaa1111", "title": "Zoë\u2019s Experts: Routing at Scale, a Study", \
+"year": 2025, "authors": ["Zoë Ångström", "Alan Turing"], "venue": "ICML", \
+"citationCount": 12, "referenceCount": 30, "influentialCitationCount": 2, \
+"externalIds": {"ArXiv": "2501.00001", "DOI": "10.1/x"}, "url": "https://s2/a", \
+"abstract": "Long.", "tldr": {"text": "Short."}, "relevance": 5, "decision": "keep", \
+"pass": 2, "role": "seed", "thread": "A", "discovered_via": "search:q", "round": 0, \
+"added": "2026-01-02", "traced_back": true, "traced_fwd": true, \
+"aliases": ["eeee5555"], "ours": ["kept"]}
+{"paperId": "bbbb2222", "title": "An Older Paper", "decision": "keep", \
+"authors": [{"authorId": "7", "name": "Grace Hopper"}], "relevance": 3, "pass": 1}
+{"paperId": "cccc3333", "title": "Read by title", "year": 2024, "authors": [], \
+"citationCount": 3, "relevance": 1, "decision": "discard", "pass": 1, "round": 1, \
+"triage_rule": "discard-rest max_conn=1"}
+{"paperId": "dddd4444", "title": "On the edge", "year": 2026, "authors": ["A B"], \
+"citationCount": 0, "externalIds": null, "tldr": null, "relevance": null, \
+"decision": null, "pass": 0, "thread": null, "round": 1}
+"""
+EDGES = """\
+{"src": "aaaa1111", "dst": "bbbb2222", "rel": "cites", "ours": "kept"}
+{"src": "dddd4444", "dst": "aaaa1111", "rel": "cites"}
+{"src": "dddd4444", "dst": "bbbb2222", "rel": "cites"}
+"""
+META = """\
+{
+  "created": "2026-01-02",
+  "question": "Où ?",
+  "target": "Qwen",
+  "seed_queries": ["q"],
+  "must_include": {"2501.00001": "eeee5555", "2601.22484": null},
+  "fields": [{"name": "Setting", "help": "models", "ours": "kept"}],
+  "facets": {"guarantee": ["lossless", "lossy"]},
+  "facet_rules": {"guarantee": "Lossless is exact.", "gone": "Of no facet."},
+  "threads": {"A": {"name": "Alpha", "sub": "", "keywords": ["moe"], "ours": "kept"},
+              "B": {"name": "Beta"}},
+  "auto_rules": [{"date": "2026-01-03", "max_conn": 1, "all": false,
+                  "unless_title": null, "count": 1, "reviewed": false}],
+  "traces": [{"direction": "both", "sources": 1, "discovered": 4, "new": 1,
+              "saturation": 0.75}],
+  "trace_partial": {
+    "finished": {"bbbb2222:backward": {"found": 2, "new": 1, "no_refs": true,
+                                       "recovered": true}},
+    "edges": 2
+  },
+  "ours": {"kept": true}
+}
+"""
+
+
+@pytest.fixture
+def old(tmp_path: Path, runner: Runner) -> Folder:
+    folder = Folder(tmp_path / "old", runner)
+    folder.dir.mkdir()
+    for name, text in (("papers", PAPERS), ("edges", EDGES)):
+        _ = (folder.dir / f"{name}.jsonl").write_text(text, encoding="utf-8")
+    _ = (folder.dir / "meta.json").write_text(META, encoding="utf-8")
+    return folder
+
+
+def rows(folder: Folder, name: str) -> list[Record]:
+    text = (folder.dir / name).read_text(encoding="utf-8")
+    return [cast("Record", json.loads(line)) for line in text.splitlines()]
+
+
+def test_a_folder_people_already_have_opens(old: Folder) -> None:
+    out = old.store("stats", "--provenance").out
+    assert "papers: 4   edges: 3   frontier (pass 0): 1" in out
+    assert "new keeps by round: r0=1, r?=1" in out
+    assert "last trace: both from 1 src → 4 found, 1 new" in out
+    assert "2 paper(s) named by id; not in S2: 2601.22484." in out
+    assert "Rule-based discard (2026-01-03):** 1 frontier papers" in out
+    out = old.run("worksheet", "--frontier").out
+    assert out.startswith("# target: Qwen")
+    assert "↔2 keeps" in out
+    assert "2 note(s) created" in old.run("notes").out
+    note = old.note("bbbb2222").read_text(encoding="utf-8")
+    assert "authors: Grace Hopper\n" in note
+    assert "guarantee:   # one of: lossless | lossy. Lossless is exact.\n" in note
+
+
+def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
+    papers = {row["paperId"]: row for row in rows(old, "papers.jsonl")}
+    edges = rows(old, "edges.jsonl")
+    meta = cast("Record", json.loads(META))
+    _ = old.store("set", "dddd4444", "--thread", "B")
+    _ = old.store("init", "--thread", "C:Gamma", "--field", "Cost")
+    papers["dddd4444"]["thread"] = "B"
+    assert {row["paperId"]: row for row in rows(old, "papers.jsonl")} == papers
+    assert rows(old, "edges.jsonl") == edges
+    threads = cast("Record", meta["threads"])
+    threads["C"] = {"name": "Gamma", "sub": ""}
+    cast("list[Record]", meta["fields"]).append({"name": "Cost", "help": ""})
+    assert cast("Record", cast("object", old.meta())) == meta
+
+
+def test_a_new_name_for_a_thread_keeps_the_rest_of_it(old: Folder) -> None:
+    _ = old.store("init", "--thread", "A:Aleph")
+    thread = {"name": "Aleph", "sub": "", "keywords": ["moe"], "ours": "kept"}
+    assert old.meta()["threads"]["A"] == thread
+
+
+def test_the_rule_of_a_facet_can_be_taken_back(old: Folder) -> None:
+    _ = old.store("init", "--facet-rule", "guarantee=")
+    _ = old.run("notes", "--id", "aaaa1111")
+    note = old.note("aaaa1111").read_text(encoding="utf-8")
+    assert "guarantee:   # one of: lossless | lossy\n" in note
+
+
+def test_a_round_that_an_older_run_left_open_is_finished(
+    old: Folder, outside: Outside
+) -> None:
+    outside.citations["bbbb2222"] = [record("ffff6666", "Cites the older paper")]
+    done = old.run("trace")
+    assert "trace done (round 2): 1 source(s) traced, 1 already-traced" in done.out
+    assert "1 source(s) had no S2 references: 1 recovered" in done.out
+    last = old.meta()["traces"][-1]
+    assert (last["discovered"], last["new"], last["edges_added"]) == (3, 2, 3)
+    assert not any("bbbb2222/references" in address for address in outside.asked)
