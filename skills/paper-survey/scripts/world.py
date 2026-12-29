@@ -8,17 +8,27 @@ has nothing else to fake.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
+from http.client import HTTPException
+from json import JSONDecodeError
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from http.client import HTTPResponse
+
+
+# What it looks like when a site gives no answer that can be read: `fetch` raises the
+# first two, and reading what it returned raises the others. HTTPError, a refusal, is
+# an OSError too, so catch it first. Any other ValueError is a mistake of ours, such
+# as a header that cannot be sent, and asking again will not help.
+NO_ANSWER = (OSError, HTTPException, JSONDecodeError, UnicodeDecodeError)
 
 
 def _fetch(address: str, data: bytes | None, headers: Mapping[str, str]) -> bytes:
@@ -34,6 +44,19 @@ def _fetch(address: str, data: bytes | None, headers: Mapping[str, str]) -> byte
         return response.read()
 
 
+def _gh_token() -> str:
+    # env finds gh on the PATH, and fails like gh does when it is not installed.
+    asked = subprocess.run(
+        # Without a host gh picks its default one, which may be a company's own, and
+        # the token would then be sent to github.com.
+        ["/usr/bin/env", "gh", "auth", "token", "--hostname", "github.com"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return "" if asked.returncode else asked.stdout.strip()
+
+
 def _wait(seconds: float) -> None:
     # The one place that really waits. Nothing ever sets this event.
     _ = threading.Event().wait(seconds)
@@ -46,8 +69,10 @@ class World:
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)
     home: Path = field(default_factory=Path.home)
     # (address without "https://", body to POST or None to GET, headers) -> body.
-    # Raises OSError or http.client.HTTPException, as urllib does.
+    # Raises what NO_ANSWER names.
     fetch: Callable[[str, bytes | None, Mapping[str, str]], bytes] = _fetch
+    # The github.com token of a logged-in GitHub CLI, or "".
+    gh_token: Callable[[], str] = _gh_token
     now: Callable[[], float] = time.time
     wait: Callable[[float], None] = _wait
 

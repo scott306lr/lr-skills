@@ -45,8 +45,8 @@ def record(
 
 
 class Outside:
-    """Semantic Scholar, arXiv and the clock. Fill in what they hold,
-    hand `world` to a script, then look at what it did."""
+    """Semantic Scholar, arXiv, GitHub and Hugging Face, and the clock. Fill in what
+    they hold, hand `world` to a script, then look at what it did."""
 
     def __init__(self, home: Path) -> None:
         self.papers: dict[str, Record] = {}  # by any id S2 is asked for
@@ -56,6 +56,8 @@ class Outside:
         self.citations: dict[str, list[Record]] = {}
         self.authors: dict[str, Record] = {}  # by authorId
         self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
+        self.sites: dict[str, Mapping[str, object]] = {}  # any other address
+        self.garbled: set[str] = set()  # addresses that answer with something else
         self._broken: dict[str, Iterator[Callable[[], Exception]]] = {}
         self._meanwhile: dict[str, Callable[[], object]] = {}
         self.asked: list[str] = []  # every address, in order
@@ -64,12 +66,14 @@ class Outside:
         self.clock: float = 1_800_000_000.0
         self.env: dict[str, str] = {}
         self.home: Path = home
+        self.gh_login: str = ""
 
     def world(self) -> World:
         return World(
             env=self.env,
             home=self.home,
             fetch=self._fetch,
+            gh_token=lambda: self.gh_login,
             now=lambda: self.clock,
             wait=self._wait,
         )
@@ -114,6 +118,11 @@ class Outside:
             page = self.pages.get(path.removeprefix("arxiv.org/html/"))
             return page.encode() if page else _missing(address)
         s2_path = path.removeprefix("api.semanticscholar.org/graph/v1")
+        if s2_path == path:
+            if path in self.garbled:
+                return b"<html>Please wait"
+            site = self.sites.get(path)
+            return json.dumps(site).encode() if site else _missing(address)
         asked = dict(urllib.parse.parse_qsl(query))
         return json.dumps(self._s2(s2_path, asked, data)).encode()
 
@@ -168,7 +177,7 @@ class Result(NamedTuple):
 
 _Ended = tuple[int, Result]  # the exit code, and what was printed
 # The scripts that reach the network take the world to reach it through.
-NETWORKED = ("authors", "s2", "seed", "trace")
+NETWORKED = ("authors", "repos", "s2", "seed", "trace")
 
 
 def _expect(code: int, command: str, ended: _Ended) -> Result:

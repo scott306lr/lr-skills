@@ -71,6 +71,7 @@ def test_a_refusal_is_an_error_with_its_code_and_reason(site: Site) -> None:
     ("script", "argv", "problem"),
     [
         ("authors", ["nowhere"], "nowhere is not initialised"),
+        ("repos", [], "no repos given"),
         ("s2", ["check"], "FAIL: key from $S2_API_KEY has length 5"),
         ("seed", ["nowhere", "--query", "q"], "nowhere is not initialised"),
         ("trace", ["nowhere"], "nowhere is not initialised"),
@@ -82,6 +83,27 @@ def test_each_script_starts_with_the_real_world(
     # A key of this shape is never sent, whatever a script goes on to do.
     path = SCRIPTS / f"{script}.py"
     assert problem in runner.run_apart(path, *argv, code=1, S2_API_KEY="short").err
+
+
+@pytest.mark.parametrize(
+    ("gh", "token"),
+    [
+        ('echo "asked: $*"', "asked: auth token --hostname github.com"),
+        ("echo half; exit 1", ""),
+        (None, ""),
+    ],
+)
+def test_the_token_of_gh_is_the_one_for_github_com(
+    runner: Runner, tmp_path: Path, gh: str | None, token: str
+) -> None:
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    if gh:
+        _ = (bin_ / "gh").write_text(f"#!/bin/sh\n{gh}\n")
+        (bin_ / "gh").chmod(0o755)
+    ask = "from world import World; print(repr(World().gh_token()))"
+    done = runner.run_apart("-c", ask, PATH=bin_, PYTHONPATH=SCRIPTS)
+    assert done.out == repr(token)
 
 
 def test_the_key_file_is_looked_for_in_the_real_home(

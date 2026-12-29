@@ -98,7 +98,8 @@ Each survey is one folder of plain files:
 ## What it touches
 
 - It reads from Semantic Scholar and arXiv, and from GitHub and Hugging Face to check
-  code links. For GitHub it uses `GITHUB_TOKEN` or your `gh` login if there is one.
+  code links. For GitHub it uses `GITHUB_TOKEN` or your `gh` login to github.com if there is
+  one.
 - Claude reads papers in full on arXiv or its mirror ar5iv. When your question is
   about tools or practice, it also reads documentation, blogs and forums on the web.
 - The map loads its fonts from Google each time it is opened.
