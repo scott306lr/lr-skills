@@ -358,6 +358,7 @@ def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
 
 
 def test_a_hub_is_skipped_and_not_left_pending(folder: Folder) -> None:
+    folder.looked_wide()
     folder.enter(record("k1", "A paper everyone cites", cites=9000), grade=4)
     folder.set_meta(traces=[{"round": 1, "sources": 5}])
     done = folder.run("trace", "--max-cite", "400")
@@ -581,6 +582,7 @@ def test_a_title_s2_never_answered_for_does_not_count_as_absent(
 def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     folder: Folder, outside: Outside, error: Callable[[], Exception]
 ) -> None:
+    folder.looked_wide()
     folder.enter(SPECLA, grade=4)
     outside.pages["2607.16673"] = BIBLIOGRAPHY
     outside.titles[MEDUSA] = record("me", MEDUSA)

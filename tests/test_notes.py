@@ -368,6 +368,7 @@ def complete(folder: Folder) -> None:
 def test_check_fails_while_a_note_is_unread_and_records_the_others(
     read: Folder,
 ) -> None:
+    read.looked_wide()
     complete(read)
     _ = read.judge("k2 - B")
     out = read.run("check-notes", code=1).out

@@ -105,6 +105,21 @@ def came_in(wide: WideSearch) -> str:
     )
 
 
+def _new_work(survey: Survey) -> str:
+    """Up to which day the survey looked for what is new."""
+    if not (wide := survey.wide_search):
+        return "never looked for, as no search was made for all with the key terms"
+    years = f", from the years {wide.years}" if wide.years else ""
+    if not wide.total:
+        return (
+            f"looked for up to {wide.date}{years}, but no paper has {wide.terms.text}"
+        )
+    return (
+        f"looked for up to {wide.date}{years}, among the {wide.total} papers with "
+        f"{wide.terms.text}, {came_in(wide)}"
+    )
+
+
 def _step(step: Step) -> str:
     """A step of the search, with what it brought for what it looked at."""
     match step.what:
@@ -143,7 +158,10 @@ def _standing(survey: Survey) -> _Standing:
     papers have no reference list to follow. It does not matter which papers were traced
     in one round, so that tracing some more by hand proves nothing.
 
-    Both rest on the grades of what was found, so every paper has to be judged, or left
+    Before that it takes a search for all that holds the key terms. A query returns the
+    best 40 or so, which leaves out much of what is cited most and what is new.
+
+    All rest on the grades of what was found, so every paper has to be judged, or left
     by leave of the stop rule. A survey that left some unread early is not called
     saturated, though its next step is the same: the human chose to stop there."""
     folder = survey.dir
@@ -170,6 +188,18 @@ def _standing(survey: Survey) -> _Standing:
                 verdict, next_step("leaves the rest unread", "set-aside", folder)
             )
         return _Standing(verdict, next_step("lists them", "show", folder, "frontier"))
+    if survey.lacks_wide_search:
+        # Before the first trace, so that one round follows what both ways found.
+        made, wanted = survey.wide_search, _queries_again(survey)
+        lacks = "no search was made for all with the key terms"
+        if made:
+            lacks += " since the question or the years changed"
+        if not survey.papers:
+            wanted = ["--query", "..."]
+        wanted += made.terms.flags if made else ["--terms", "..."]
+        brings = "brings the most cited and the newest papers with these key terms"
+        wide = next_step(brings, "seed", folder, *wanted)
+        return _Standing(f"not saturated: {lacks}", wide)
     sources = survey.graded(TO_TRACE)
     if not sources:
         none = f"no paper {_WORTH_TRACING} to trace from"
@@ -202,11 +232,7 @@ def _standing(survey: Survey) -> _Standing:
             if check.enough
             else f"so few cannot show that fewer than {share} are missing"
         )
-        repeat = survey.to_repeat
-        if repeat.queries:
-            wanted = [part for query in repeat.queries for part in ("--query", query)]
-            if repeat.limit:
-                wanted += ["--limit", str(repeat.limit)]
+        if wanted := _queries_again(survey):
             repeats = "makes the searches again that were for other years"
             return _Standing(stands, next_step(repeats, "seed", folder, *wanted))
         checks = "looks where no citation leads, in words not used yet"
@@ -226,6 +252,15 @@ def _standing(survey: Survey) -> _Standing:
     coverage = "gives the coverage for the summary"
     told = next_step(coverage, "status", folder, "--provenance")
     return _Standing(done, told, has_ended=True)
+
+
+def _queries_again(survey: Survey) -> list[str]:
+    """What `seed` takes to make the queries again that were for other years."""
+    repeat = survey.to_repeat
+    wanted = [part for query in repeat.queries for part in ("--query", query)]
+    if repeat.queries and repeat.limit:
+        wanted += ["--limit", str(repeat.limit)]
+    return wanted
 
 
 def say_search(survey: Survey) -> None:
@@ -333,6 +368,7 @@ def _provenance(survey: Survey) -> str:
         f"- **Steps, each with its new papers {_WORTH_TRACING}:**",
         *(f"  - {_step(step)}" for step in survey.steps),
         f"- **Tracing:** {_traced(survey)}.",
+        f"- **New work:** {_new_work(survey)}.",
         f"- **Saturation:** {_standing(survey).verdict}.",
         f"- **Grades:** {by_grade(p.grade for p in survey.inside)}.",
         f"- **Graded by title alone:** {_by_title(survey)}.",
@@ -414,6 +450,7 @@ def status(survey: Survey, *, provenance: bool) -> int:
         for step in steps:
             say(f"    {_step(step)}")
         say(f"  tracing: {_traced(survey)}")
+    say(f"  new work: {_new_work(survey)}")
     stands = _standing(survey)
     say(f"  search: {stands.verdict}")
     absent, dropped = _must_include(survey)
@@ -427,5 +464,12 @@ def status(survey: Survey, *, provenance: bool) -> int:
             f"  must-include left out: {', '.join(dropped)}. Judge it again, or say in",
             "the summary why it is out.",
         )
-    say(f"\n{_provenance(survey)}" if provenance else stands.next_line)
+    if provenance:
+        say(f"\n{_provenance(survey)}")
+        return 0
+    say(stands.next_line)
+    # Also when the rule has not ended the search, as a human may have done so before.
+    if wide := survey.to_bring_up_to_date:
+        since = f"brings what is new since {wide.date}"
+        say(next_step(since, "seed", survey.dir, *wide.terms.flags))
     return 0

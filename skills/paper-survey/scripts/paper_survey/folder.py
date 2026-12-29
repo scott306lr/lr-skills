@@ -1885,6 +1885,22 @@ class Survey:
         made = self._contents.wide_searches()
         return _as_wide_search(made[-1]["wide"], made[-1]["years"]) if made else None
 
+    @property
+    def lacks_wide_search(self) -> bool:
+        """Whether there is none, or the last one was for other years or another
+        question than now."""
+        made = self._contents.wide_searches()
+        return not made or not self._contents.still_proves(made[-1])
+
+    @property
+    def to_bring_up_to_date(self) -> WideSearch | None:
+        """The wide search that brings what is new since, when it is made again. None on
+        the day of it, or while papers wait to be judged or another is to be made."""
+        wide = self.wide_search
+        if not wide or self.lacks_wide_search or self.frontier:
+            return None
+        return wide if wide.date != self._world.today() else None
+
     def add_named(self, records: Mapping[str, S2Paper | None]) -> int:
         """Enter papers the user named as must-includes, by what the user called them;
         None for one that S2 does not have. Returns how many papers are new."""

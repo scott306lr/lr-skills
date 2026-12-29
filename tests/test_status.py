@@ -9,6 +9,14 @@ from tests.support import Folder, commands_in, record
 if TYPE_CHECKING:
     from tests.support import Record
 
+
+@pytest.fixture
+def folder(folder: Folder) -> Folder:
+    """A survey with its wide search made, the first on record."""
+    folder.looked_wide()
+    return folder
+
+
 KEEP = record("k1", "Keep paper number one with title")
 TRACED = {"traced_back": True, "traced_fwd": True}
 
@@ -147,7 +155,7 @@ def test_a_search_made_again_is_no_new_one(folder: Folder) -> None:
     _ = search(folder, "one", *papers[:9], limit=5)
     _ = search(folder, "One,", *papers[:9])
     steps = """\
-    0 search(es): 20
+    1 search(es): 20
     round 1, from 5 paper(s): 0
     """
     assert f"{steps}2 search(es): 0\n" in folder.run("status").out
@@ -219,7 +227,7 @@ def test_every_step_is_told_with_what_it_brought(folder: Folder) -> None:
     assert (
         """
   steps, each with its new papers of grade 4 and up:
-    1 search(es): 1
+    2 search(es): 1
     round 1, from 3 paper(s): 2
     1 paper(s) named by id or title: 1
     round 2, from 2 paper(s): 0
@@ -234,7 +242,7 @@ def test_searches_from_before_they_were_on_record_are_no_new_ones(
 ) -> None:
     folder.set_meta(seed_queries=["one", "two"])
     papers = known(folder)
-    assert "    2 search(es): 20\n" in status_after(folder, 5)
+    assert "    3 search(es): 20\n" in status_after(folder, 5)
     assert "4 and up 1 new search(es) found" in search(folder, "three", *papers)
 
 
@@ -242,6 +250,8 @@ def test_searches_for_another_question_prove_nothing(folder: Folder) -> None:
     papers = known(folder)
     assert "SATURATED" in search(folder, "one", *papers)
     _ = folder.run("init", "--question", "Another one?")
+    folder.outside.holding['("thing")'] = papers[:1]
+    _ = folder.run("seed", "--terms", "thing")
     again = folder.judge(*(f"{pid} 4" for pid in folder.papers())).out
     assert "new searches found 0 of the 20" in again
     assert "SATURATED" in search(folder, "two", *papers)
@@ -283,7 +293,7 @@ def test_an_old_search_that_brings_more_is_told_where_it_was_made(
     assert "found 0 of the 20" in out
     assert (
         """
-    1 search(es): 20
+    2 search(es): 20
     round 1, from 1 paper(s): 0
     1 search(es): 0
 """
@@ -291,11 +301,20 @@ def test_an_old_search_that_brings_more_is_told_where_it_was_made(
     )
 
 
+def test_an_old_query_is_not_the_wide_search_of_its_words(folder: Folder) -> None:
+    folder.set_meta(seed_queries=['"one"'], searches=[])
+    papers = known(folder)
+    folder.outside.holding['("one")'] = papers[:1]
+    _ = folder.run("seed", "--terms", "one")
+    # The one is from the wide search.
+    assert "found 1 of the 20" in search(folder, '"one"', *papers)
+
+
 def test_an_old_search_made_again_proves_nothing(folder: Folder) -> None:
     folder.set_meta(seed_queries=["one"])
     papers = known(folder)
     assert "found 0 of the 20" in search(folder, "one", *papers)
-    assert "    1 search(es): 20\n" in folder.run("status").out
+    assert "    2 search(es): 20\n" in folder.run("status").out
 
 
 @pytest.mark.parametrize("merged", [("k1", "k3"), ("k3", "k1")])
@@ -317,7 +336,7 @@ def test_a_merge_changes_nothing_of_what_the_search_showed(
     assert "SATURATED" in out
     assert "found 10 of the 21" in out
     # The search came before the round, so it gets the paper.
-    assert "1 search(es): 21\n    round 1, from 1 paper(s): 0" in out
+    assert "2 search(es): 21\n    round 1, from 1 paper(s): 0" in out
 
 
 def test_a_round_goes_the_ways_of_all_its_runs(folder: Folder) -> None:
@@ -544,10 +563,12 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
 
 - **Survey:** 9 papers, 2 citation edges.
 - **Steps, each with its new papers of grade 4 and up:**
-  - 1 search(es): 2
+  - 2 search(es): 2
   - round 1, from 3 paper(s): 2
   - round 2, from 0 paper(s): 0
 - **Tracing:** 0 of 4 papers of grade 4 and up traced both ways.
+- **New work:** looked for up to 2027-01-15, among the 9 papers with "thing", and all \
+came in.
 - **Saturation:** not known yet: 1 paper(s) wait to be judged.
 - **Grades:** 4 of grade 4, 3 of grade 3, 1 of grade 1, 1 without a grade.
 - **Graded by title alone:** 1 of the 7 papers in the survey, as S2 has no abstract.

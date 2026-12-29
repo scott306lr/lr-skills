@@ -392,6 +392,7 @@ class Meta(TypedDict):
     target: str
     criteria: list[str]
     seed_queries: list[str]
+    searches: list[Record]
     must_include: dict[str, str | None]
     fields: list[dict[str, str]]
     facets: dict[str, list[str]]
@@ -550,6 +551,18 @@ class Folder:
     def set_meta(self, **changes: object) -> None:
         text = json.dumps({**self.meta(), **changes}, ensure_ascii=False)
         _ = (self.dir / "meta.json").write_text(text, encoding="utf-8")
+
+    def looked_wide(self) -> None:
+        """Put a wide search on record, today's for "thing". It is for tests of what
+        comes after one: no paper is here from it, and unlike a real first one it counts
+        for nothing in the rule that ends the search (`is_again`), which would shift
+        every number that they are about."""
+        today = self.outside.world().today()
+        wide = {"terms": [["thing"], []], "date": today, "total": 9}
+        wide |= {"is_all": True, "back_to": ""}
+        made = {"query": "thing", "limit": 0, "years": "", "made_for": 0}
+        row = {**made, "after_round": 0, "is_again": True, "wide": wide}
+        self.set_meta(searches=[row])
 
     def page(self) -> Page:
         """What the atlas shows."""

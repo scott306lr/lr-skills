@@ -194,6 +194,7 @@ def test_a_trace_goes_on_without_crossref_and_the_same_command_asks_again(
 ) -> None:
     papers = [record(f"k{n}", f"Paper {n}", doi=f"10.1109/{n}") for n in range(2, 50)]
     withheld.enter(*papers, grade=4)
+    withheld.looked_wide()
     outside.citations["k1"] = [record("c1", "A citing work")]
     outside.fails(CROSSREF, error)
     done = withheld.run("trace")
@@ -323,6 +324,7 @@ def old(folder: Folder, outside: Outside) -> Folder:
 def test_an_old_survey_is_not_done_until_crossref_was_asked(
     old: Folder, outside: Outside
 ) -> None:
+    old.looked_wide()
     status = old.run("status", "--provenance").out
     unasked = "S2 has no reference list for 3, and Crossref was"
     assert status.count(f"{unasked} not asked for them yet") == 2
@@ -353,6 +355,7 @@ def test_an_old_survey_is_not_done_until_crossref_was_asked(
 def test_a_paper_of_an_old_survey_is_asked_for_after_one_that_arxiv_had(
     folder: Folder, outside: Outside
 ) -> None:
+    folder.looked_wide()
     preprint = record("a1", "ArXiv had its list", arxiv="2607.00001")
     folder.enter(WITHHELD, preprint, grade=4, **TRACED)
     folder.cite(("a1", "p1"))
@@ -377,6 +380,7 @@ def test_a_paper_of_an_old_survey_is_asked_for_after_one_that_arxiv_had(
 def test_an_old_survey_can_go_on_while_crossref_does_not_answer(
     old: Folder, outside: Outside
 ) -> None:
+    old.looked_wide()
     outside.goes_down_for(CROSSREF)
     out = old.run("trace").out
     assert "Crossref or arXiv did not answer for 2 paper(s)" in out

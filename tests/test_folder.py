@@ -316,7 +316,7 @@ def test_a_change_that_dies_at_any_step_is_made_whole_or_not_at_all(
         assert not list(folder.dir.glob(".commit*"))
         return seen, folder.files()
 
-    made = copied("made")
+    made = copied("whole")
     # Dated today too.
     _ = runner.run_apart(SURVEY_PY, "set-aside", made.dir, "--early")
     before, after = state(copied("before")), state(made)

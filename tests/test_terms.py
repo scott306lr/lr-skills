@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 DAY = 86_400
 SMELLS = '("code smell" | "bad smell")'
 TERMS = ("--terms", "code smell, bad smell")
+TRACED = {"traced_back": True, "traced_fwd": True}
 
 
 def field(count: int) -> list[Record]:
@@ -73,6 +74,7 @@ def test_whether_all_came_in_does_not_go_by_the_total(
     outside.holding[SMELLS], outside.totals[SMELLS] = field(count), total
     held = f"{total} paper(s) have them on 2027-01-15, {told}"
     assert held in folder.run("seed", *TERMS).out
+    assert told in folder.run("status").out
 
 
 def test_a_paper_may_have_to_be_about_two_things(
@@ -264,6 +266,43 @@ def test_a_query_may_be_the_key_term_itself(folder: Folder, outside: Outside) ->
     assert set(folder.papers()) == {"x1", "p0"}
 
 
+def test_a_wide_search_may_find_nothing(folder: Folder, outside: Outside) -> None:
+    papers = finished(folder)
+    outside.holding[SMELLS] = []
+    _ = folder.run("init", "--years", "1990-")
+    (again,) = commands_in(folder.run("status").out)
+    out = folder.run("seed", *again[2:]).out
+    none = 'no paper has "code smell" or "bad smell"'
+    assert f"key terms: {none} (years 1990-). Each is looked for as a phrase." in out
+    # It does not ask for what was just done.
+    assert "--terms" not in folder.run("status").out
+    looked = f"looked for up to 2027-01-15, from the years 1990-, but {none}\n"
+    assert looked in folder.run("status").out
+    assert set(folder.papers()) == {p["paperId"] for p in papers}
+
+
+def test_a_slip_does_not_take_the_place_of_a_search(
+    folder: Folder, outside: Outside
+) -> None:
+    _ = finished(folder)
+    out = folder.run("seed", "--terms", "cod smell").out
+    assert 'no paper has "cod smell"' in out
+    held = 'among the 20 papers with "code smell" or "bad smell"'
+    assert held in folder.run("status").out
+    outside.clock += DAY
+    assert commands_in(folder.run("status").out)[-1][2:] == [*TERMS]
+
+
+def test_the_first_wide_search_that_finds_any_counts(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = [record(f"on{n}", f"On code smells {n}") for n in range(20)]
+    folder.enter(*papers, grade=4, **TRACED)
+    assert "found 0 of the 20" in folder.run("seed", "--terms", "cod smell").out
+    outside.holding[SMELLS] = papers
+    assert "SATURATED" in folder.run("seed", *TERMS).out
+
+
 def test_before_the_first_grade_the_frontier_goes_by_the_terms_too(
     folder: Folder, outside: Outside
 ) -> None:
@@ -299,3 +338,118 @@ def test_a_wide_search_that_s2_refuses_does_not_undo_the_queries(
     done = folder.run("seed", *TERMS, "--query", "smells", code=1)
     assert 'refused: search "code smell" or "bad smell": HTTP 400' in done.err
     assert set(folder.papers()) == {"p0"}
+
+
+# -- what is new since ----------------------------------------------------------------
+def finished(folder: Folder) -> list[Record]:
+    """A survey whose search is done: twenty traced papers of grade 4, which its wide
+    search returned and then a query."""
+    papers = [record(f"on{n}", f"On code smells {n}") for n in range(20)]
+    folder.outside.holding[SMELLS] = papers
+    folder.outside.hits["smells"] = papers
+    folder.enter(*papers, grade=4, **TRACED)
+    _ = folder.run("seed", *TERMS)
+    assert "SATURATED" in folder.run("seed", "--query", "smells").out
+    return papers
+
+
+def test_the_same_search_later_brings_what_is_new_since(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = finished(folder)
+    out = folder.run("status").out
+    assert "  new work: looked for up to 2027-01-15, among the 20 papers with" in out
+    assert len(commands_in(out)) == 1
+    before = len(outside.asked)
+    _ = folder.run("seed", *TERMS)
+    assert len(outside.asked) == before
+
+    outside.clock += 14 * DAY
+    out = folder.run("status").out
+    assert "# brings what is new since 2027-01-15\n" in out
+    _, (_, _, *again) = commands_in(out)
+    assert again == [*TERMS]
+
+    papers.append(record("new1", "Code smells of this week", date="2027-01-28"))
+    out = folder.run("seed", *again).out
+    assert "+1 new papers" in out
+    assert "search: not known yet: 1 paper(s) wait to be judged" in out
+    assert folder.listed("frontier") == ["new1"]
+    assert "not traced both ways" in folder.judge("new1 4").out
+    _ = folder.run("trace")
+    out = folder.run("status").out
+    # It returned all of them, as the one before it did, and that shows nothing.
+    assert "new searches found 0 of the 21 known ones again" in out
+    assert "looked for up to 2027-01-29, among the 21 papers with" in out
+
+
+def test_a_later_search_without_news_moves_the_day(
+    folder: Folder, outside: Outside
+) -> None:
+    _ = finished(folder)
+    outside.clock += 14 * DAY
+    assert "SATURATED" in folder.run("seed", *TERMS).out
+    out = folder.run("status").out
+    assert "looked for up to 2027-01-29" in out
+    assert len(commands_in(out)) == 1
+
+
+# -- the end of the search ------------------------------------------------------------
+def test_a_survey_that_a_human_ended_can_be_brought_up_to_date(folder: Folder) -> None:
+    folder.outside.holding[SMELLS] = field(1)
+    folder.enter(*field(1), grade=4, **TRACED)
+    out = folder.run("seed", *TERMS).out
+    assert "not saturated" in out
+    folder.outside.clock += DAY
+    last = commands_in(folder.run("status").out)[-1]
+    assert last == ["seed", str(folder.dir), *TERMS]
+
+
+def test_a_survey_is_not_done_before_its_wide_search(folder: Folder) -> None:
+    both = ["--query", "...", "--terms", "..."]
+    assert commands_in(folder.run("status").out) == [["seed", str(folder.dir), *both]]
+    folder.enter(record("k1", "Worth tracing"), grade=4)
+    out = folder.run("status").out
+    assert "not saturated: no search was made for all with the key terms\n" in out
+    assert commands_in(out) == [["seed", str(folder.dir), "--terms", "..."]]
+    never = "never looked for, as no search was made for all with the key terms"
+    assert f"  new work: {never}\n" in out
+    assert f"- **New work:** {never}.\n" in folder.run("status", "--provenance").out
+
+
+def test_the_first_wide_search_shows_whether_papers_are_missing(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = [record(f"on{n}", f"On code smells {n}") for n in range(20)]
+    folder.enter(*papers, grade=4, **TRACED)
+    outside.holding[SMELLS] = papers[:9]
+    assert "found 9 of the 20" in folder.run("seed", *TERMS).out
+    # One in nearly the same terms returns the same by design.
+    outside.holding['("code smell")'] = papers
+    assert "found 9 of the 20" in folder.run("seed", "--terms", "code smell").out
+    outside.hits["smells"] = papers[8:10]
+    assert "SATURATED" in folder.run("seed", "--query", "smells").out
+
+
+def test_the_coverage_names_the_terms_and_how_far_back_the_newest_go(
+    folder: Folder, outside: Outside
+) -> None:
+    _ = folder.run("init", "--years", "2010-2026")
+    outside.holding[SMELLS] = field(2500)
+    _ = folder.run("seed", *TERMS)
+    assert (
+        "- **New work:** looked for up to 2027-01-15, from the years 2010-2026, among "
+        'the 2500 papers with "code smell" or "bad smell", of which the 1000 most '
+        "cited came in, and the 1000 newest, which go back to 2014-06.\n"
+    ) in folder.run("status", "--provenance").out
+
+
+def test_terms_from_before_are_the_last_again(folder: Folder, outside: Outside) -> None:
+    outside.holding[SMELLS] = field(2)
+    outside.holding['("code smell" | "smell")'] = [*field(2), record("x1", "Perfume")]
+    _ = folder.run("seed", *TERMS)
+    _ = folder.run("seed", "--terms", "code smell, smell")
+    _ = folder.run("seed", *TERMS)
+    assert set(folder.papers()) == {"p0", "p1"}
+    held = 'among the 2 papers with "code smell" or "bad smell"'
+    assert held in folder.run("status").out

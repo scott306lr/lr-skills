@@ -172,11 +172,13 @@ def test_a_paper_from_outside_is_on_the_map_only_for_its_thread(folder: Folder) 
 
 
 def found_again(folder: Folder) -> list[Record]:
-    """Twenty traced papers of grade 4, which the search for "q" returns. Ten of them
-    are enough to end the search."""
+    """Twenty traced papers of grade 4, which the search for "q" returns, after a wide
+    search for "thing", which returns one. Ten of them are enough to end the search."""
+    folder.looked_wide()
     papers = [record(f"p{n}", f"On the question {n}") for n in range(20)]
     folder.enter(*papers, grade=4, **TRACED)
     folder.outside.hits["q"] = papers
+    folder.outside.holding['("thing")'] = papers[:1]
     return papers
 
 
@@ -187,7 +189,8 @@ def test_searches_from_before_the_years_were_on_record_still_count(
     seed = ("seed", "--query", "q", "--limit", 100)
     _ = folder.run(*seed)
     told = {"query": "q", "limit": 100, "made_for": 0, "after_round": 0}
-    folder.set_meta(searches=[{**told, "is_again": False}])
+    wide, *_ = folder.meta()["searches"]
+    folder.set_meta(searches=[wide, {**told, "is_again": False}])
     assert "SATURATED" in folder.run("status").out
     assert "SATURATED" in folder.run(*seed).out
 
@@ -199,10 +202,15 @@ def test_searches_of_other_years_prove_nothing(folder: Folder) -> None:
     assert "SATURATED" in done.out
     _ = folder.run("init", "--years", "2015-")
     out = folder.run("status").out
-    assert "found 0 of the 20" in out
+    lacks = "not saturated: no search was made for all with the key terms since the"
+    assert f"{lacks} question or the years changed\n" in out
     (again,) = commands_in(out)
-    assert again == ["seed", str(folder.dir), "--query", "q", "--limit", "10"]
-    assert "SATURATED" in folder.run("seed", *again[2:]).out
+    query = ["--query", "q", "--limit", "10"]
+    assert again == ["seed", str(folder.dir), *query, "--terms", "thing"]
+    wide = folder.run("seed", *again[-2:]).out
+    assert "found 0 of the 20" in wide
+    assert commands_in(wide) == [["seed", str(folder.dir), *query]]
+    assert "SATURATED" in folder.run("seed", *query).out
 
 
 def test_a_search_counts_for_the_years_that_it_asked_for(
@@ -210,7 +218,8 @@ def test_a_search_counts_for_the_years_that_it_asked_for(
 ) -> None:
     _ = found_again(folder)
     outside.meanwhile("q", lambda: folder.run("init", "--years", "2015-"))
-    out = folder.run("seed", "--query", "q", "--limit", 100).out
+    _ = folder.run("seed", "--query", "q", "--limit", 100)
+    out = folder.run("seed", "--terms", "thing").out
     assert "found 0 of the 20" in out
     assert commands_in(out)[0][2:4] == ["--query", "q"]
 
@@ -222,14 +231,18 @@ def test_searches_from_before_the_record_are_made_again_for_other_years(
     outside.hits["one"] = found_again(folder)[:9]
     _ = folder.run("init", "--years", "2015-")
     (again,) = commands_in(folder.run("status").out)
-    assert again == ["seed", str(folder.dir), "--query", "one", "--query", "two"]
+    queries = ["--query", "one", "--query", "two"]
+    assert again == ["seed", str(folder.dir), *queries, "--terms", "thing"]
     out = folder.run("seed", *again[2:]).out
     assert "found 9 of the 20" in out
     assert commands_in(out) == [["seed", str(folder.dir), "--query", "..."]]
-    # Without years it is a search of before again.
+    # Without years it is a search of before again. The last wide one was for others.
     _ = folder.run("init", "--years", "")
-    out = folder.run("status").out
+    (wide,) = commands_in(folder.run("status").out)
+    assert wide == ["seed", str(folder.dir), "--terms", "thing"]
+    out = folder.run("seed", *wide[2:]).out
     assert commands_in(out) == [["seed", str(folder.dir), "--query", "..."]]
+    assert ", from the years" not in folder.run("status").out
     assert "found 0 of the 20" in folder.run("seed", *again[2:]).out
 
 
