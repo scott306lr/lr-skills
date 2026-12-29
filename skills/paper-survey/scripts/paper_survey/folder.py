@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 GRADES = range(1, 6)
 IN_SURVEY = 3  # the grade from which a paper is in the survey
 TO_TRACE = 4  # and the one from which its citations are followed
+# What counts among papers of one grade, and never how often the whole world cites one:
+# in four surveys that did not go with how relevant their readers found a paper, and the
+# links did.
+Order = Literal["links", "foundations", "recent"]
+ORDERS: tuple[Order, ...] = ("links", "foundations", "recent")
 PASSES = range(4)
 DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
 Direction = Literal["backward", "forward"]
@@ -147,8 +152,9 @@ class Triage:
 class Connection:
     """How a paper is tied to those in the survey through citations."""
 
-    links: int  # how many papers in the survey cite it or are cited by it
-    # The same, with each tie worth less the more its cited paper is cited
+    conn: int  # how many papers in the survey cite it or are cited by it
+    citing: int  # how many of these cite it
+    # Like conn, with each tie worth less the more its cited paper is cited
     # (Adamic/Adar), so sharing generic canon counts for almost nothing.
     weight: float
 
@@ -160,7 +166,7 @@ class SetAside:
 
     date: str
     count: int
-    max_links: int | None  # papers with more links were spared; None: no such limit
+    max_conn: int | None  # papers with a higher conn were spared; None: no such limit
     unless_title: str  # what titles were spared, as a regex
     reviewed: bool  # someone had read the titles
 
@@ -773,25 +779,46 @@ class Survey:
         start = paper.id[:_SHORT]
         return start if self._starts[start] == 1 else paper.id
 
-    def connections(self, *, cited_only: bool = False) -> dict[str, Connection]:
-        """How each paper, by id, is tied to those in the survey: the ones that it cites
-        or is cited by, or with `cited_only` those that it is cited by."""
+    def connections(self) -> dict[str, Connection]:
+        """How each paper, by id, is tied to those in the survey."""
         inside = {p.id for p in self.graded(IN_SURVEY)}
         links: dict[str, set[str]] = {pid: set() for pid in self._papers}
+        citing = Counter[str]()
         weight = dict.fromkeys(self._papers, 0.0)
-        for citing, cited in self.citations:
-            if citing not in self._papers or cited not in self._papers:
+        for source, cited in self.citations:
+            if source not in self._papers or cited not in self._papers:
                 continue
             # floored so that a paper with few citations cannot blow up the weight
             tie = 1.0 / math.log(max(self._papers[cited].cites, 3))
-            ways = (
-                [(citing, cited)] if cited_only else [(citing, cited), (cited, citing)]
-            )
-            for one, other in ways:
+            citing[cited] += source in inside
+            for one, other in ((source, cited), (cited, source)):
                 if one in inside:
                     links[other].add(one)
                     weight[other] += tie
-        return {pid: Connection(len(links[pid]), weight[pid]) for pid in self._papers}
+        return {
+            pid: Connection(len(links[pid]), citing[pid], weight[pid])
+            for pid in self._papers
+        }
+
+    def by_importance(
+        self, papers: Iterable[Paper], order: Order = "links"
+    ) -> list[Paper]:
+        """These papers, the one that matters most first. The grade decides, and among
+        papers of one grade, or of none, the `order`:
+
+        links        the closest ties to the papers in the survey (Connection.weight)
+        foundations  the most papers in the survey that cite it
+        recent       the latest year
+
+        What that leaves equal goes by links, then by year."""
+        ties = self.connections()
+
+        def key(p: Paper) -> tuple[float, float, float, int, str]:
+            tie, year = ties[p.id], p.year or 0
+            first = {"links": tie.weight, "foundations": tie.citing, "recent": year}
+            return -(p.grade or 0), -first[order], -tie.weight, -year, p.id
+
+        return sorted(papers, key=key)
 
     # -- triage
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
@@ -814,12 +841,12 @@ class Survey:
     def discard_rest(
         self,
         *,
-        max_links: int | None,
+        max_conn: int | None,
         spare: Collection[str] = (),
         reviewed: bool = False,
         dry_run: bool = False,
     ) -> list[Paper]:
-        """Give the lowest grade to the frontier papers tied to at most `max_links`
+        """Give the lowest grade to the frontier papers tied to at most `max_conn`
         papers in the survey (None: however many), and put the rule on record. Spared
         are titles that have one of the words `spare`, and always the papers that the
         user named or someone has read. `reviewed` says that someone read the titles
@@ -832,7 +859,7 @@ class Survey:
             return [
                 p
                 for p in self.frontier
-                if (max_links is None or ties[p.id].links <= max_links)
+                if (max_conn is None or ties[p.id].conn <= max_conn)
                 and p.reading_pass == 0
                 and p.id not in named
                 and not p.title_has(spare)
@@ -848,8 +875,8 @@ class Survey:
             c.meta.setdefault("auto_rules", []).append(
                 {
                     "date": self._world.today(),
-                    "max_conn": max_links,
-                    "all": max_links is None,
+                    "max_conn": max_conn,
+                    "all": max_conn is None,
                     "unless_title": "|".join(map(re.escape, spare)) or None,
                     "count": len(hit),
                     "reviewed": reviewed,
@@ -864,7 +891,7 @@ class Survey:
             SetAside(
                 date=r.get("date") or "",
                 count=r.get("count") or 0,
-                max_links=r.get("max_conn"),
+                max_conn=r.get("max_conn"),
                 unless_title=r.get("unless_title") or "",
                 reviewed=r.get("reviewed") or False,
             )

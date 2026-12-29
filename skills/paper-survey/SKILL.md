@@ -112,7 +112,7 @@ foundations they share, forward to who built on them. What it finds is the next
 frontier. Go back to step 3 until `status DIR` says SATURATED.
 
 - **Claim saturation only when `status` does**, and check it first: the top of
-  `show DIR hubs`, what the survey builds on, should be papers that are in it, or that
+  `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
   you have a reason to leave out. Trace those that `status` counts as not traced, unless
   you left them out for drift.
 - **Watch for drift**: a round whose new papers all belong to one downstream sub-field
@@ -128,9 +128,13 @@ frontier. Go back to step 3 until `status DIR` says SATURATED.
 
 ## 5. Read the core
 
-`show DIR core` ranks the papers to read. Choose the top, and add what a ranking cannot
-judge: a central paper of every thread, and the strongest **counter-papers**, since a set
-of supporters only confirms itself. Most of the survey stays unread.
+`show DIR survey --to-read` ranks what nobody has read in depth: by grade, and within a
+grade by the ties to the rest of the survey. `--min-grade N` cuts the list, and `--by
+foundations` or `--by recent` changes the order within a grade. How often the world
+cites a paper is shown and never counts, as it says little about your question. Choose
+the top, and add what a ranking cannot judge: a central paper of every thread, and the
+strongest **counter-papers**, since a set of supporters only confirms itself. Most of
+the survey stays unread.
 
 `note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
@@ -154,7 +158,7 @@ One coherent account of the field as it stands, with these sections:
   matters, what to look for, its year, and whether it is read for the idea (old, its
   numbers dated), the evidence (recent) or the framing.
 - **The direction**: the problem, why it matters, the threads.
-- **Foundations**: the hubs, a line each.
+- **Foundations**: the hubs that are in the survey, a line each.
 - **Key papers**: claim, evidence and place in the field, from the notes.
 - **Open questions**: what is still moving.
 - **Possibilities the survey opens**: untested directions, best supported first.

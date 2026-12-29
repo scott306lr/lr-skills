@@ -60,7 +60,7 @@ def test_two_rounds_without_a_new_paper_to_trace_saturate(folder: Folder) -> Non
         "SATURATED: 2 traced rounds in a row without a new paper of grade 4 and up\n"
         in out
     )
-    assert f"next: survey.py show {folder.dir} core " in out
+    assert f"next: survey.py show {folder.dir} survey " in out
 
 
 def test_a_paper_from_after_the_last_round_is_still_to_be_traced(

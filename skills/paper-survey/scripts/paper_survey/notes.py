@@ -406,7 +406,8 @@ def check(survey: Survey, keys: Collection[str]) -> int:
     named = {_path(survey, key) for key in keys}
     notes = [n for n in read_notes(survey) if not named or n.path in named]
     if not notes:
-        rank = next_step("ranks what to read", "show", survey.dir, "core")
+        why = "ranks what to read"
+        rank = next_step(why, "show", survey.dir, "survey", "--to-read")
         msg = f"there is no note yet, so nothing was read in depth\n{rank}"
         raise SurveyError(msg)
     wrong = problems(survey, notes)
@@ -595,7 +596,8 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
     unread = _unread(survey)
     keys = [note.key for note in unread if _thread(survey, note) == thread]
     if not keys:
-        rank = next_step("ranks what to read", "show", survey.dir, "core")
+        why = "ranks what to read"
+        rank = next_step(why, "show", survey.dir, "survey", "--to-read")
         msg = f"thread {thread} has no note left to fill in\n{rank}"
         raise SurveyError(msg)
     others = [f"{t} ({has.name})" for t, has in config.threads.items() if t != thread]

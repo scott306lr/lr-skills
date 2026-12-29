@@ -357,7 +357,7 @@ def test_check_fails_when_there_is_no_note(folder: Folder) -> None:
     done = folder.run("check-notes", code=1)
     assert done.out == ""
     assert "there is no note yet, so nothing was read in depth" in done.err
-    assert commands_in(done.err) == [["show", str(folder.dir), "core"]]
+    assert commands_in(done.err) == [["show", str(folder.dir), "survey", "--to-read"]]
 
 
 def complete(folder: Folder) -> None:

@@ -25,7 +25,7 @@ def grades(folder: Folder) -> dict[str, int | None]:
 
 
 # -- what a view lists ----------------------------------------------------------------
-VIEWS = ["frontier", "left-out", "survey", "core", "hubs"]
+VIEWS = ["frontier", "survey", "left-out", "hubs"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
@@ -65,14 +65,18 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
     assert (
         out
         == f"""# frontier (3, 1 shown): papers nobody has judged yet, by weight
-# id|conn|weight|year|cites|title   (conn: how many papers in the survey it \
+# id|conn|weight|year|cites|state|title   (conn: how many papers in the survey it \
 cites or is cited by; weight: conn, with a tie worth less the more its cited paper is \
-cited)
-c1|2|0.87|2025|10|Niche
+cited; state: grade, reading pass (p0: nobody read it), thread)
+c1|2|0.87|2025|10|- p0|Niche
 next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
 """
     )
-    out = linked.run("show", "core", "--top", 1).out
+    out = linked.run("show", "survey", "--top", 1).out
+    assert (
+        "(3, 1 shown): papers in the survey, which have grade 3 and up, by grade,"
+        in out
+    )
     assert "k2|1|0.26|2025|50|5 p1|Keep two\n" in out
     assert "state: grade, reading pass (p0: nobody read it), thread" in out
     assert f"next: survey.py note {linked.dir} ID " in out
@@ -105,7 +109,17 @@ def linked(folder: Folder) -> Folder:
 def test_the_frontier_ranks_rare_ties_to_the_survey_above_many(linked: Folder) -> None:
     assert linked.listed("frontier") == ["c1", "c2", "c0"]
     out = linked.run("show", "frontier").out
-    assert "c1|2|0.87|2025|10|Niche\nc2|3|0.26|2025|100000|Famous\n" in out
+    assert "c1|2|0.87|2025|10|- p0|Niche\nc2|3|0.26|2025|100000|- p0|Famous\n" in out
+
+
+def test_the_frontier_shows_what_was_read_and_only_lacks_a_grade(
+    folder: Folder,
+) -> None:
+    folder.enter(record("a1", "Read in depth"), **{"pass": 2}, thread="A")
+    _ = folder.run("discard-rest", "--reviewed")  # which spares it for that
+    assert (
+        "a1|0|0.00|2025|10|- p2 A|Read in depth\n" in folder.run("show", "frontier").out
+    )
 
 
 def test_every_view_can_be_narrowed(linked: Folder) -> None:
@@ -124,9 +138,15 @@ def test_every_view_can_be_narrowed(linked: Folder) -> None:
         assert linked.listed(view, "--not-title", title) == others
 
 
-def test_papers_as_near_to_the_survey_come_by_their_citations(folder: Folder) -> None:
-    folder.enter(record("c1", "Few", cites=1), record("c2", "Many", cites=99))
-    assert folder.listed("frontier") == ["c2", "c1"]
+def test_how_often_a_paper_is_cited_does_not_lift_it(folder: Folder) -> None:
+    for grade in (None, 4):
+        folder.enter(
+            record(f"a{grade}", "Many", year=2020, cites=9999),
+            record(f"b{grade}", "Few", year=2021, cites=1),
+            grade=grade,
+        )
+    assert folder.listed("frontier") == ["bNone", "aNone"]
+    assert folder.listed("survey") == ["b4", "a4"]
 
 
 def test_the_papers_left_out_are_ranked_and_searched_like_the_frontier(
@@ -146,17 +166,9 @@ def test_the_papers_left_out_are_ranked_and_searched_like_the_frontier(
     assert folder.listed("left-out", *flags) == ["d2"]
 
 
-def test_papers_left_out_as_near_to_the_survey_come_by_their_citations(
-    folder: Folder,
-) -> None:
-    folder.enter(record("d1", "Few", cites=1), grade=2)
-    folder.enter(record("d2", "Many", cites=99), grade=1)
-    assert folder.listed("left-out") == ["d2", "d1"]
-
-
 def test_a_row_is_short_and_a_full_one_is_whole(folder: Folder) -> None:
     folder.enter(record("0123456789abcdef", "x" * 200))
-    row = f"\n01234567|0|0.00|2025|10|{'x' * 110}\n"
+    row = f"\n01234567|0|0.00|2025|10|- p0|{'x' * 110}\n"
     assert row in folder.run("show", "frontier").out
     assert f"### 1. {'x' * 200}\n" in folder.run("show", "frontier", "--full").out
 
@@ -185,7 +197,8 @@ def test_a_full_row_shows_the_best_there_is(
 def test_a_full_row_says_what_triage_needs(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--full").out
     row = """### 1. Niche
-- Lovelace et al., 2025 · preprint · 10 cites (? influential) · conn 2, weight 0.87
+- Lovelace et al., 2025 · preprint · 10 cites (? influential) · \
+conn 2 (2 cite it), weight 0.87
 - id c1 · - p0 · via search:q · https://arxiv.org/abs/2401.00001
 - Abstract of Niche.
 """
@@ -200,41 +213,77 @@ def test_the_hubs_are_what_the_survey_builds_on(linked: Folder) -> None:
     out = linked.run("show", "hubs").out
     assert (
         out
-        == """# hubs (4, 4 shown): what the survey builds on: the papers that those in \
-it cite, by conn
-# id|conn|year|cites|state|title   (conn: how many papers in the survey cite it; \
-state: grade, reading pass (p0: nobody read it), thread)
-c2|3|2025|100000|- p0|Famous
-c1|2|2025|10|2 p1|Niche
-k2|1|2025|50|5 p1|Keep two
-c0|1|2025|10|- p0|Unconnected
+        == """# hubs (4, 4 shown): what the survey builds on, whatever its grade: the \
+papers it cites most, by in-cites
+# id|conn|weight|in-cites|year|cites|state|title   (conn: how many papers in the \
+survey it cites or is cited by; weight: conn, with a tie worth less the more its cited \
+paper is cited; in-cites: how many papers in the survey cite it; state: grade, reading \
+pass (p0: nobody read it), thread)
+c2|3|0.26|3|2025|100000|- p0|Famous
+c1|2|0.87|2|2025|10|2 p1|Niche
+c0|1|0.43|1|2025|10|- p0|Unconnected
+k2|1|0.26|1|2025|50|5 p1|Keep two
 """
     )
     assert linked.listed("hubs", "--min-conn", 2) == ["c2", "c1"]
+    done = linked.run("show", "hubs", "--by", "recent", code=2)
+    assert "the hubs have an order of their own" in done.err
 
 
-def test_the_survey_comes_by_grade(linked: Folder) -> None:
+# -- importance ----------------------------------------------------------------------
+@pytest.fixture
+def ranked(folder: Folder) -> Folder:
+    """Three papers of one grade, each first in one of the orders, and one of a higher
+    grade, which is last in all of them."""
+    folder.enter(record("e5", "Alone, old", year=1999), grade=5)
+    folder.enter(record("a4", "Closest ties", year=2020, cites=3), grade=4)
+    folder.enter(record("b4", "Most built on", year=2019, cites=90_000), grade=4)
+    folder.enter(record("c4", "Newest", year=2026), grade=4)
+    folder.enter(record("d3", "Cites them", year=2020), grade=3)
+    folder.enter(record("f3", "Cites one", year=2020), grade=3)
+    folder.cite(("d3", "a4"), ("d3", "b4"), ("f3", "b4"))
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("order", "of_grade_4"),
+    [
+        ((), ["a4", "b4", "c4"]),
+        (("--by", "links"), ["a4", "b4", "c4"]),
+        (("--by", "foundations"), ["b4", "a4", "c4"]),
+        (("--by", "recent"), ["c4", "a4", "b4"]),
+    ],
+)
+def test_the_grade_decides_and_then_the_order_asked_for(
+    ranked: Folder, order: tuple[str, ...], of_grade_4: list[str]
+) -> None:
+    assert ranked.listed("survey", *order) == ["e5", *of_grade_4, "d3", "f3"]
+    assert ranked.listed("survey", *order, "--min-grade", 4) == ["e5", *of_grade_4]
+    # The papers left out are in the same order.
+    lines = [f"{pid} 2" for pid in of_grade_4]
+    _ = ranked.judge(*lines, "e5 1")
+    assert ranked.listed("left-out", *order) == [*of_grade_4, "e5"]
+
+
+def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
+    out = ranked.run("show", "survey", "--by", "foundations").out
+    assert ", by grade, then in-cites\n" in out
+    assert "b4|2|0.18|2|2019|90000|4 p1|Most built on\n" in out
+    out = ranked.run("show", "survey", "--by", "recent").out
+    assert ", by grade, then year\n" in out
+    assert "c4|0|0.00|2026|10|4 p1|Newest\n" in out
+
+
+def test_what_an_order_leaves_equal_goes_by_links(folder: Folder) -> None:
+    folder.enter(*(record(pid, "Alike") for pid in ("a4", "b4", "c4")), grade=4)
+    folder.cite(("b4", "d1"), ("c4", "b4"))
+    for order in ("recent", "links"):
+        assert folder.listed("survey", "--by", order) == ["b4", "c4", "a4"]
+
+
+def test_what_to_read_next_is_what_nobody_has_read_in_depth(linked: Folder) -> None:
     assert linked.listed("survey") == ["k2", "k3", "k1"]
-
-
-def test_of_papers_of_one_grade_the_least_read_comes_first(folder: Folder) -> None:
-    folder.enter(record("k1", "Read"), grade=4, **{"pass": 2})
-    folder.enter(record("k2", "Unread", cites=1), grade=4)
-    assert folder.listed("survey") == ["k2", "k1"]
-
-
-def test_the_core_is_what_to_read_next(linked: Folder) -> None:
-    assert linked.listed("core") == ["k2", "k1"]
-
-
-def test_the_core_weighs_the_grade_and_ties_to_the_survey(folder: Folder) -> None:
-    folder.enter(record("k1", "Tied, of grade 4"), grade=4)
-    folder.enter(record("k2", "Alone, of grade 5"), grade=5)
-    folder.enter(record("k3", "Alone, of grade 3"), grade=3)
-    folder.enter(record("k4", "Tied, of grade 3"), grade=3)
-    folder.cite(("k4", "k1"))
-    assert folder.listed("core") == ["k1", "k4", "k2", "k3"]
-    assert "weight 0.43" in folder.run("show", "core", "--full", "--top", 1).out
+    assert linked.listed("survey", "--to-read") == ["k2", "k1"]
 
 
 # -- recording grades ----------------------------------------------------------------
@@ -482,7 +531,7 @@ def test_a_rule_leaves_what_someone_has_judged_or_read(folder: Folder) -> None:
     folder.enter(record("r1", "Read, not judged"), **{"pass": 1})
     folder.enter(record("n1", "New"))
     # A note says how deeply a paper was read, and not how much it matters.
-    assert folder.listed("frontier") == ["r1", "n1"]
+    assert folder.listed("frontier") == ["n1", "r1"]
     _ = folder.run("discard-rest", "--max-conn", 1)
     assert grades(folder) == {"j1": 4, "r1": None, "n1": 1}
 
@@ -540,8 +589,8 @@ def test_duplicates_are_reported(doubled: Folder) -> None:
         done.out
         == f"""# 1 group(s) with one arXiv id, DOI, or title and year
 arxiv:2401.1:
-  dup22|1|2025|10|5 p2 A|same paper under two ids for testing
-  keep1|2|2025|10|1 p1|Same Paper Under Two Ids For Testing
+  dup22|1|0.43|2025|10|5 p2 A|same paper under two ids for testing
+  keep1|2|0.87|2025|10|1 p1|Same Paper Under Two Ids For Testing
 next: survey.py merge {doubled.dir}  # folds each of these groups into one
 # 0 group(s) that may be one work by their titles: check each
 """
@@ -779,7 +828,7 @@ def test_a_merge_needs_two_papers(doubled: Folder) -> None:
         (("frontier",), {"b1", "n1"}),
         (("left-out",), {"b3"}),
         (("survey",), {"b2", "n2"}),
-        (("core",), {"b2", "n2"}),
+        (("survey", "--to-read"), {"b2", "n2"}),
     ],
 )
 def test_papers_of_which_little_is_known_can_be_triaged(
@@ -835,4 +884,5 @@ def test_a_paper_without_a_citation_count_counts_as_uncited(folder: Folder) -> N
     folder.enter({**record("k2", "Two"), "citationCount": None}, grade=4)
     folder.cite(("k1", "k2"))
     both = folder.run("show", "survey", "--full").out
-    assert both.count("0 cites (? influential) · conn 1, weight 0.91") == 2
+    assert both.count("0 cites (? influential) · conn 1 (") == 2
+    assert both.count(" cite it), weight 0.91") == 2

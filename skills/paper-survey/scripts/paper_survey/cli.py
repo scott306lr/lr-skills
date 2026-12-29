@@ -29,10 +29,13 @@ from paper_survey import (
 )
 from paper_survey.folder import (
     DIRECTIONS,
+    GRADES,
     IN_SURVEY,
+    ORDERS,
     TO_TRACE,
     Config,
     Facet,
+    Order,
     Survey,
     SurveyError,
     Thread,
@@ -69,6 +72,9 @@ class _Args(Protocol):
     title: tuple[str, ...]
     not_title: tuple[str, ...]
     min_conn: int
+    min_grade: int
+    to_read: bool
+    by: Order | None
     max_conn: int | None
     top: int | None
     full: bool
@@ -193,8 +199,18 @@ def _trace(args: _Args, world: World) -> int:
 
 
 def _show(args: _Args, world: World) -> int:
-    only = triage.Filter(args.title, args.not_title, args.min_conn, args.top)
-    return triage.show(_open(args, world), args.view, only, full=args.full)
+    if args.by and args.view == "hubs":
+        args.usage.error("the hubs have an order of their own, so leave out --by")
+    only = triage.Filter(
+        title=args.title,
+        not_title=args.not_title,
+        min_conn=args.min_conn,
+        min_grade=args.min_grade,
+        to_read=args.to_read,
+        top=args.top,
+    )
+    survey = _open(args, world)
+    return triage.show(survey, args.view, only, args.by or "links", full=args.full)
 
 
 def _discard_rest(args: _Args, world: World) -> int:
@@ -363,15 +379,34 @@ def parser() -> argparse.ArgumentParser:
         "show",
         "DIR VIEW [flags]",
         _show,
-        "list papers: frontier, left-out, survey, core or hubs",
+        f"list papers: {', '.join(triage.VIEWS)}",
+        "What matters most comes first: by grade, and within a grade as --by says.",
     )
     _ = p.add_argument(
         "view",
         choices=triage.VIEWS,
         metavar="VIEW",
-        help="; ".join(
-            f"{view}: {listing.about}" for view, listing in triage.VIEWS.items()
+        help="; ".join(f"{view}: {what}" for view, what in triage.VIEWS.items()),
+    )
+    _ = p.add_argument(
+        "--min-grade",
+        type=int,
+        choices=GRADES,
+        default=0,
+        metavar="N",
+        help="only papers of grade N and up",
+    )
+    _ = p.add_argument(
+        "--by",
+        choices=ORDERS,
+        help=(
+            "the order within a grade: links, the closest ties to the survey first "
+            "(the default); foundations, those that most papers in the survey cite; "
+            "recent, the latest year"
         ),
+    )
+    _ = p.add_argument(
+        "--to-read", action="store_true", help="only papers nobody has read in depth"
     )
     _ = p.add_argument(
         "--title",

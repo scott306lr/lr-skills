@@ -93,7 +93,7 @@ def _verdict(survey: Survey) -> tuple[str, str]:
             return f"SATURATED but for {left}: {row}", next_step(why, "trace", folder)
         done = f"SATURATED: {row}"
         if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
-            return done, next_step("ranks what to read", "show", folder, "core")
+            return done, next_step("ranks what to read", "show", folder, "survey")
         coverage = "gives the coverage for the summary"
         return done, next_step(coverage, "status", folder, "--provenance")
     streak = (
@@ -169,7 +169,7 @@ def _provenance(survey: Survey) -> str:
         if not rule.reviewed:
             titles = f" and titles not matching `{rule.unless_title}`"
             covered = (
-                f"{rule.count} papers with ≤{rule.max_links} ties to the survey"
+                f"{rule.count} papers with ≤{rule.max_conn} ties to the survey"
                 f"{titles if rule.unless_title else ''}"
             )
             note = (

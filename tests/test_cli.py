@@ -70,8 +70,9 @@ def test_a_folder_that_is_no_survey_is_refused(
         ("stats", "DIR"),  # no such command
         ("status",),  # no DIR
         ("show", "DIR", "everything"),
-        ("show", "DIR", "keeps", "--top", 0),
-        ("show", "DIR", "keeps", "--min-conn", "two"),
+        ("show", "DIR", "survey", "--top", 0),
+        ("show", "DIR", "survey", "--min-conn", "two"),
+        ("show", "DIR", "survey", "--min-grade", 9),
         ("status", "DIR", "--prov"),  # a flag is written out
         ("brief", "DIR"),
         ("brief", "DIR", "A", "--web"),
