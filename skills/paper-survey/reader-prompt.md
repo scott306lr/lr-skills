@@ -37,7 +37,7 @@ For each paper:
    is none. Its standard input has a line per note, as in
    `smith2025fast pass=2 short='Fast MoE'`.
 5. **Check volatile facts live.** For each code repo, run
-   `{{SURVEY_PY}} repos <url>` and copy its row into the
+   `{{SURVEY_PY}} repos <url>` and copy its line into the
    note's Code bullet under Survey fields; add `- **Code**:` there when the
    survey's fields have none.
 
@@ -71,6 +71,6 @@ reliability (author, venue, recency). Run `{{SURVEY_PY}} repos <url>`
 on every repo you cite.
 
 Write the findings to `{{WEB_SOURCES}}`, with sections for facts,
-tooling, blogs and reports, surveys, benchmarks and metrics, and the repos
-table. Final reply: the findings that bear on the question and any gaps,
+tooling, blogs and reports, surveys, benchmarks and metrics, and repos.
+Final reply: the findings that bear on the question and any gaps,
 leaving detail in that file.

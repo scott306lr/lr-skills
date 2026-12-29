@@ -29,8 +29,8 @@ def test_a_repo_may_be_given_by_name_or_link(
 ) -> None:
     outside.sites["api.github.com/repos/a-b/c.d"] = FRESH
     done = runner.run("repos", given)
-    row = "| [a-b/c.d](https://github.com/a-b/c.d) | 1,234 | 2027-01-01 | no |  |"
-    assert done.out.splitlines()[-1] == row
+    facts = "1,234 stars, last push 2027-01-01 (checked 2027-01-15)"
+    assert done.out == f"[a-b/c.d](https://github.com/a-b/c.d): {facts}\n"
 
 
 def test_a_stale_archived_or_moved_repo_is_marked(
@@ -42,9 +42,13 @@ def test_a_stale_archived_or_moved_repo_is_marked(
         "pushed_at": "2024-01-01T00:00:00Z",
         "archived": True,
     }
-    row = runner.run("repos", "old/name").out.splitlines()[-1]
-    notes = "**archived**; **stale** (37 months since push); moved to new/name"
-    assert row.endswith(f"| yes | {notes} |")
+    assert (
+        runner.run("repos", "old/name").out
+        == """[new/name](https://github.com/new/name): 7 stars, last push 2024-01-01, \
+**stale** (37 months since push), **archived**, moved here from old/name \
+(checked 2027-01-15)
+"""
+    )
 
 
 def test_a_hugging_face_model_has_likes_and_downloads(
@@ -56,20 +60,20 @@ def test_a_hugging_face_model_has_likes_and_downloads(
         "lastModified": "2024-01-02T00:00:00Z",
     }
     link = "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/tree/main"
-    row = runner.run("repos", link).out.splitlines()[-1]
-    assert (
-        "| 1,536 likes | 2024-01-02 | n/a | 1,411,161 downloads/month; **stale**" in row
-    )
+    line = runner.run("repos", link).out
+    name = "Qwen/Qwen3.5-35B-A3B"
+    assert line.startswith(f"[HF {name}](https://huggingface.co/{name}): 1,536 likes, ")
+    assert "1,411,161 downloads a month, last update 2024-01-02, **stale** (" in line
 
 
 def test_what_a_site_leaves_out_is_left_open(outside: Outside, runner: Runner) -> None:
     outside.sites["api.github.com/repos/a/b"] = {"full_name": "a/b", "pushed_at": None}
     outside.sites["huggingface.co/api/models/a/b"] = {"gated": "auto"}
     out = runner.run("repos", "https://huggingface.co/a/b", "a/b").out
-    *_, repo, model = out.splitlines()  # repos first, whatever the order given
-    assert repo == "| [a/b](https://github.com/a/b) | — |  | no |  |"
+    repo, model = out.splitlines()  # repos first, whatever the order given
+    assert repo == "[a/b](https://github.com/a/b): found (checked 2027-01-15)"
     name = "[HF a/b](https://huggingface.co/a/b)"
-    assert model == f"| {name} | 0 likes |  | n/a | 0 downloads/month; gated |"
+    assert model == f"{name}: gated (checked 2027-01-15)"
 
 
 @pytest.mark.parametrize(
@@ -92,13 +96,22 @@ def test_a_link_to_something_else_is_no_repo(runner: Runner, other: str) -> None
     assert done.err == f"{other!r} is no GitHub repo or Hugging Face model\n"
 
 
+def test_a_link_that_is_no_repo_does_not_hold_up_the_others(
+    outside: Outside, runner: Runner
+) -> None:
+    outside.sites["api.github.com/repos/a-b/c.d"] = FRESH
+    done = runner.run("repos", "github.com/openai", "a-b/c.d", code=1)
+    assert done.out.startswith("[a-b/c.d](https://github.com/a-b/c.d): 1,234 stars")
+    assert done.err == "'github.com/openai' is no GitHub repo or Hugging Face model\n"
+
+
 def test_what_cannot_be_checked_says_so(outside: Outside, runner: Runner) -> None:
     outside.fails("api.github.com/repos/a/down", lambda: URLError("down"))
     outside.garbled.add("api.github.com/repos/a/busy")
     out = runner.run("repos", "a/gone", "a/down", "a/busy").out
-    assert "| a/gone | — | — | — | **not found** |" in out
-    assert "| a/down | — | — | — | **network: " in out
-    assert "| a/busy | — | — | — | **network: " in out
+    assert "a/gone: **not found** (checked 2027-01-15)\n" in out
+    assert "a/down: **network: " in out
+    assert "a/busy: **network: " in out
 
 
 def test_a_401_means_no_such_model_but_a_bad_token_for_github(
@@ -108,14 +121,14 @@ def test_a_401_means_no_such_model_but_a_bad_token_for_github(
     outside.gh_login = "expired"
     outside.fails("huggingface.co/api/models/a/b", lambda: refusal(401))
     out = runner.run("repos", "a/b", "https://huggingface.co/a/b").out
-    assert "| a/b | — | — | — | **HTTP 401** |" in out
-    assert "| HF a/b | — | — | — | **not found** |" in out
+    assert "\nHF a/b: **not found** (" in out
+    assert out.startswith("a/b: **HTTP 401** (")
 
 
-def test_a_repo_given_twice_is_one_row(outside: Outside, runner: Runner) -> None:
+def test_a_repo_given_twice_is_one_line(outside: Outside, runner: Runner) -> None:
     outside.sites["api.github.com/repos/a-b/c.d"] = FRESH
     out = runner.run("repos", "a-b/c.d", "https://github.com/A-B/c.d").out
-    assert len(out.splitlines()) == len(runner.run("repos", "a-b/c.d").out.splitlines())
+    assert out == runner.run("repos", "a-b/c.d").out
 
 
 def test_github_is_asked_with_the_token_there_is(
@@ -138,7 +151,7 @@ def test_a_token_github_rejects_is_named_and_done_without(
     outside.fails("api.github.com/repos/a-b/c.d", lambda: refusal(401), times=1)
     outside.gh_login = "expired"
     done = runner.run("repos", "a-b/c.d", "a/gone")
-    assert "| [a-b/c.d](https://github.com/a-b/c.d) | 1,234 |" in done.out
+    assert "[a-b/c.d](https://github.com/a-b/c.d): 1,234 stars" in done.out
     assert "GitHub rejected the token from gh: renew it" in done.err
     assert "expired" not in done.err
     assert "Authorization" not in outside.sent
@@ -162,4 +175,4 @@ def test_a_bad_github_token_is_no_matter_when_only_models_are_named(
     outside.env = {"GITHUB_TOKEN": "from env"}
     outside.sites["huggingface.co/api/models/a/b"] = {"likes": 3}
     done = runner.run("repos", "https://huggingface.co/a/b")
-    assert "| 3 likes |" in done.out
+    assert ": 3 likes (checked " in done.out

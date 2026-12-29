@@ -1,6 +1,7 @@
 """Live facts about GitHub repos and Hugging Face models: stars or likes, last push or
-modification, archived, stale, renamed. They come as a markdown table to paste into a
-note or a report, with the date of the check, because such facts change.
+modification, archived, stale, renamed. Each comes as one line of markdown that can
+stand alone, as the answer in a note or in the list of a report, with the date of the
+check, because such facts change.
 
 Uses $GITHUB_TOKEN, else the token of a logged-in gh CLI. With neither, or when
 GitHub rejects the token, it allows 60 requests an hour.
@@ -10,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
@@ -19,7 +19,7 @@ from paper_survey.folder import SurveyError
 from paper_survey.world import NO_ANSWER, World, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable
+    from collections.abc import Callable, Collection, Iterable, Sequence
 
 _NAME = r"[A-Za-z0-9_.-]+"
 _OWNER = r"[A-Za-z0-9_-]+"  # on GitHub, where a dot is a sign of another site's address
@@ -51,61 +51,40 @@ class _Answer(TypedDict, total=False):
     gated: bool | str
 
 
-@dataclass(frozen=True)
-class Row:
-    """One line of the table, from what a site said about one name."""
-
-    name: str
-    url: str = ""
-    liked: str = "—"
-    updated: str = "—"
-    archived: str = "—"
-    notes: tuple[str, ...] = ()
-
-    def markdown(self) -> str:
-        name = f"[{self.name}]({self.url})" if self.url else self.name
-        cells = (name, self.liked, self.updated, self.archived, "; ".join(self.notes))
-        return f"| {' | '.join(cells)} |"
+def _line(name: str, facts: Sequence[str], today: date) -> str:
+    return f"{name}: {', '.join(facts) or 'found'} (checked {today})"
 
 
-def _stale(updated: str, today: date, event: str) -> list[str]:
-    age = (today - date.fromisoformat(updated)).days if updated else 0
-    return [f"**stale** ({age // 30} months since {event})"] * (age > _STALE_DAYS)
+def _changed(event: str, updated: str, today: date) -> list[str]:
+    """When it last changed, and whether that is long ago."""
+    if not updated:
+        return []
+    age = (today - date.fromisoformat(updated)).days
+    stale = f"**stale** ({age // 30} months since {event})"
+    return [f"last {event} {updated}", *([stale] if age > _STALE_DAYS else [])]
 
 
-def _repo_row(repo: str, info: _Answer, today: date) -> Row:
+def _repo_line(repo: str, info: _Answer, today: date) -> str:
     stars = info.get("stargazers_count")
-    pushed = (info.get("pushed_at") or "")[:10]
     name = info.get("full_name") or repo
-    archived = info.get("archived", False)
-    return Row(
-        name=name,
-        url=f"https://github.com/{name}",
-        liked="—" if stars is None else f"{stars:,}",
-        updated=pushed,
-        archived="yes" if archived else "no",
-        notes=(
-            *(["**archived**"] if archived else []),
-            *_stale(pushed, today, "push"),
-            *([f"moved to {name}"] if name.lower() != repo.lower() else []),
-        ),
-    )
+    facts = [
+        *([] if stars is None else [f"{stars:,} stars"]),
+        *_changed("push", (info.get("pushed_at") or "")[:10], today),
+        *(["**archived**"] if info.get("archived") else []),
+        *([f"moved here from {repo}"] if name.lower() != repo.lower() else []),
+    ]
+    return _line(f"[{name}](https://github.com/{name})", facts, today)
 
 
-def _model_row(model: str, info: _Answer, today: date) -> Row:
-    modified = (info.get("lastModified") or "")[:10]
-    return Row(
-        name=f"HF {model}",
-        url=f"https://huggingface.co/{model}",
-        liked=f"{info.get('likes', 0):,} likes",
-        updated=modified,
-        archived="n/a",
-        notes=(
-            f"{info.get('downloads', 0):,} downloads/month",
-            *_stale(modified, today, "update"),
-            *(["gated"] if info.get("gated") else []),
-        ),
-    )
+def _model_line(model: str, info: _Answer, today: date) -> str:
+    likes, downloads = info.get("likes"), info.get("downloads")
+    facts = [
+        *([] if likes is None else [f"{likes:,} likes"]),
+        *([] if downloads is None else [f"{downloads:,} downloads a month"]),
+        *_changed("update", (info.get("lastModified") or "")[:10], today),
+        *(["gated"] if info.get("gated") else []),
+    ]
+    return _line(f"[HF {model}](https://huggingface.co/{model})", facts, today)
 
 
 def named(text: str) -> tuple[str, str] | None:
@@ -163,14 +142,16 @@ def look_up(
 
 
 def repos(world: World, given: Iterable[str]) -> int:
-    """Print the table for repos and models, given by link or as owner/name."""
-    found: dict[tuple[str, str], str] = {}  # one row per name, however it is spelled
+    """Print a line for each repo and model, given by link or as owner/name. What is
+    neither is reported and does not keep the others from being asked for."""
+    found: dict[tuple[str, str], str] = {}  # one line per name, however it is spelled
+    refused: list[str] = []
     for text in given:
         name = named(text)
-        if not name:
-            msg = f"{text!r} is no GitHub repo or Hugging Face model"
-            raise SurveyError(msg)
-        _ = found.setdefault((name[0], name[1].lower()), name[1])
+        if name:
+            _ = found.setdefault((name[0], name[1].lower()), name[1])
+        else:
+            refused.append(f"{text!r} is no GitHub repo or Hugging Face model")
 
     token = source = ""
     if any(kind == "repo" for kind, _ in found):
@@ -187,17 +168,17 @@ def repos(world: World, given: Iterable[str]) -> int:
         return world.fetch(f"huggingface.co/api/models/{name}", None, {})
 
     today = date.fromisoformat(world.today())
-    say(f"Checked live on {today} (stale = no push in {_STALE_DAYS} days).\n")
-    say("| Repo / model | Stars / likes | Last push / update | Archived | Note |")
-    say("|---|---|---|---|---|")
     for (kind, _), name in sorted(found.items(), key=lambda item: item[0][0] != "repo"):
         if kind == "repo":
             info, problem = look_up(github, name, _GITHUB_ABSENT)
-            row = _repo_row(name, info, today)
+            line = _repo_line(name, info, today)
         else:
             info, problem = look_up(hugging_face, name, _HUGGING_FACE_ABSENT)
-            row = _model_row(name, info, today)
+            line = _model_line(name, info, today)
         if problem:
-            row = Row(row.name, notes=(f"**{problem}**",))
-        say(row.markdown())
-    return 0
+            site = "" if kind == "repo" else "HF "
+            line = _line(f"{site}{name}", [f"**{problem}**"], today)
+        say(line)
+    for problem in refused:
+        warn(problem)
+    return 1 if refused else 0
