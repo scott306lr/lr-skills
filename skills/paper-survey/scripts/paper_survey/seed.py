@@ -1,4 +1,5 @@
 """Bring papers into the survey: by searches, by the ids of must-includes, by titles.
+And bring the dates into one that an older version made.
 
 Each paper and each query is saved as soon as S2 has answered it, and the answers are
 kept. So a run that S2 stops goes on when it is started again: what is done costs
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from paper_survey.s2 import S2, S2Error
+from paper_survey.s2 import FEW_TRIES, S2, S2Error
 from paper_survey.status import say_search
 from paper_survey.titles import normal_title
 from paper_survey.world import say, warn
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from paper_survey.folder import Paper, Survey
+    from paper_survey.world import World
 
 
 def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
@@ -73,6 +75,21 @@ def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
     new = survey.add_search(query, hits, limit, years)
     warn(f"  {len(hits)} hits, {new} new")
     return new
+
+
+def complete_dates(survey: Survey, world: World) -> None:
+    """Ask S2 for the dates of the papers that an older version entered, which knew only
+    their years. For the commands that ask S2 for something anyway: they do not fail
+    when it does not answer, and the next one asks for the rest."""
+    if not (undated := survey.undated):
+        return
+    warn(f"asking S2 for the dates of {len(undated)} record(s), once")
+    try:
+        for dates in S2(world, tries=FEW_TRIES).dates(undated):
+            survey.add_dates(dates)
+    except S2Error as e:
+        left = len(survey.undated)
+        warn(f"  {left} still have only a year, until a later run asks again: {e}")
 
 
 def seed(

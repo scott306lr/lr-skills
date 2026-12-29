@@ -72,6 +72,8 @@ TURN_SECONDS = 1.1
 # Eight attempts back off for up to ~3 minutes in all: S2 was seen to 429 a keyed
 # client for longer than the half minute six attempts covered.
 MAX_TRIES = 8
+# And so many for what a command can do without: nobody should wait minutes for it.
+FEW_TRIES = 2
 MALFORMED, FORBIDDEN, NOT_FOUND = 400, 403, 404
 
 
@@ -90,6 +92,8 @@ _GROWTH = 10
 # So many records of papers or authors, without links, are not more than 10 MB. So when
 # S2 refuses no more than these, it is for their ids.
 _NOT_TOO_MUCH = 100
+# The ids of papers that one request may have.
+_MOST_IDS = 500
 # The links of one paper come in pages of at most so many.
 _PAGE = 1000
 
@@ -473,7 +477,7 @@ class S2:
             if record is None or (again and not record)
         ]
         refs = [paper_ref(ident) for ident in missing]
-        records = self._batch("/paper/batch", refs, PAPER_FIELDS, 500, self._ask)
+        records = self._batch("/paper/batch", refs, PAPER_FIELDS, _MOST_IDS, self._ask)
         for ident, record in zip(missing, records, strict=True):
             found[ident] = record
             if record or not again:
@@ -511,8 +515,22 @@ class S2:
 
     def batch(self, ids: Sequence[str], fields: str = PAPER_FIELDS) -> list[S2Paper]:
         """Records for many papers at once; ids S2 does not know are dropped."""
-        records = self._batch("/paper/batch", ids, fields, 500, self._answer)
+        records = self._batch("/paper/batch", ids, fields, _MOST_IDS, self._answer)
         return cast("list[S2Paper]", list(filter(None, records)))
+
+    def dates(self, ids: Sequence[str]) -> Iterator[dict[str, str | None]]:
+        """The `publicationDate` of each of these papers by its id, None for one that S2
+        has none for or does not have. They come as many at a time as one request
+        brings, and are not kept."""
+        for start in range(0, len(ids), _MOST_IDS):
+            some = ids[start : start + _MOST_IDS]
+            records = self._batch(
+                "/paper/batch", some, "publicationDate", _MOST_IDS, self._ask
+            )
+            yield {
+                pid: cast("S2Paper", record).get("publicationDate") if record else None
+                for pid, record in zip(some, records, strict=True)
+            }
 
     def author_batch(self, ids: Sequence[str]) -> list[S2Profile]:
         """Profiles for many author ids at once; unknown ids are dropped."""

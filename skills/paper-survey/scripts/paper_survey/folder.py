@@ -490,6 +490,7 @@ class _Dates(TypedDict, total=False):
     year: int | None
     publicationDate: str | None
     dates: list[str]  # all that are known, when that is not just this one
+    undated: list[str]  # the ids, of all these records, that S2 was not asked it for
     # In place of these in older folders, until `_dated` has read them.
     other_years: list[int] | None
 
@@ -678,10 +679,21 @@ def _graded(r: _Record) -> _Record:
 
 def _dated(r: _Record) -> _Record:
     """A record with the dates of those folded into it, where folders held only their
-    years before. No other code knows of the old form."""
+    years before, and with all of them still to be asked for. No other code knows of the
+    old form."""
     if years := r.pop("other_years", None):
         r["dates"] = [str(year) for year in years]
+    if "publicationDate" not in r and "undated" not in r:
+        r["undated"] = [r["paperId"], *(r.get("aliases") or [])]
     return r
+
+
+def _was_asked(r: _Dates, pid: str) -> None:
+    """Note that S2 was asked for the date of this record of a work."""
+    left = [other for other in r.get("undated") or [] if other != pid]
+    _ = r.pop("undated", None)
+    if left:
+        r["undated"] = left
 
 
 def _own_date(r: _Dates) -> str:
@@ -1140,6 +1152,10 @@ class _Contents:
             r = self.papers[node]
             if pid not in owner and pid != node:
                 r["aliases"] = [*(r.get("aliases") or []), pid]
+            if "publicationDate" in fresh:
+                _was_asked(r, pid)
+            elif pid not in owner:  # an answer from before S2 was asked for it
+                r["undated"] = [*(r.get("undated") or []), pid]
             owner[pid] = node
             for key in keys:
                 _ = holder.setdefault(key, node)
@@ -1168,6 +1184,14 @@ class _Contents:
         if any(date != _own_date(r) for date in known):
             r["dates"] = list(known)
 
+    def add_dates(self, dates: Mapping[str, str | None]) -> None:
+        """Note what S2 says of the date of each of these records, None for nothing."""
+        owner = self.owner()
+        for pid, date in dates.items():
+            if node := owner.get(pid):
+                self._refresh(node, pid, {"publicationDate": date})
+                _was_asked(self.papers[node], pid)
+
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
         deepest reading and every citation. The grade that a rule gave to a paper nobody
@@ -1188,6 +1212,8 @@ class _Contents:
                 if r.get(flag):
                     k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
+        if undated := [pid for r in records for pid in r.get("undated") or []]:
+            k["undated"] = undated
         lists = [_list_note(r) for r in records if r.get("traced_back")]
         _put_list_note(k, _of_one_work(lists))
         # The work came in with its first record, and any may have been found since.
@@ -1712,6 +1738,18 @@ class Survey:
         with self._change() as c:
             _, new = c.enter([found], self._origin("seed", f"title:{title}", 0))
         return new
+
+    @property
+    def undated(self) -> list[str]:
+        """The ids of the records that S2 was not asked the date of, as an older version
+        entered them. Those folded into a paper are among them."""
+        nodes = self._contents.papers.values()
+        return [pid for r in nodes for pid in r.get("undated") or []]
+
+    def add_dates(self, dates: Mapping[str, str | None]) -> None:
+        """Enter what S2 says of the date of these records, None for nothing."""
+        with self._change() as c:
+            c.add_dates(dates)
 
     def _origin(self, role: str, via: str, number: int) -> _Origin:
         """What a node says of how it got here."""

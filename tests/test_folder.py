@@ -120,6 +120,11 @@ def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     ):
         del papers[pid]["relevance"], papers[pid]["decision"]
         papers[pid]["grade"] = grade
+        # And S2 is still to be asked for the dates of its records.
+        papers[pid]["undated"] = [
+            pid,
+            *cast("list[str]", papers[pid].get("aliases", [])),
+        ]
     papers["cccc3333"]["pass"] = 0  # a rule set it aside, and nobody read it
     del papers["cccc3333"]["triage_rule"]
     assert {row["paperId"]: row for row in rows(old, "papers.jsonl")} == papers

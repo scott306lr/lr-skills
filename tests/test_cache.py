@@ -1,10 +1,11 @@
-"""The answers of S2 and arXiv that the folders people have already hold."""
+"""The answers of S2 and arXiv that the folders people have already hold. They are from
+before S2 was asked for dates."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.support import record
+from tests.support import undated
 
 if TYPE_CHECKING:
     from tests.support import Folder
@@ -26,19 +27,21 @@ PAGE = f"""<html>
 
 
 def test_a_survey_goes_on_from_the_answers_it_holds(folder: Folder) -> None:
-    named = record("p1", "A paper asked for by its id", arxiv="2601.00001")
-    folder.cache(SEARCH, {"data": [record("p2", "A paper found by a search")]})
+    named = undated("p1", "A paper asked for by its id", arxiv="2601.00001")
+    folder.cache(SEARCH, {"data": [undated("p2", "A paper found by a search")]})
     folder.cache(LOOKUP, named)
     _ = folder.run("seed", "--id", "2601.00001", "--query", "x", "--limit", 5)
     assert set(folder.papers()) == {"p1", "p2"}
 
     _ = folder.judge("p1 4")
     folder.cache(REFERENCES, {"data": []})
-    folder.cache(CITATIONS, {"data": [{"citingPaper": record("c1", "It cites p1")}]})
+    folder.cache(CITATIONS, {"data": [{"citingPaper": undated("c1", "It cites p1")}]})
     page = folder.dir / ".cache" / "arxiv-html-2601.00001.html"
     _ = page.write_text(PAGE, encoding="utf-8")
-    folder.cache(HYDRA_ID, record("hy", HYDRA))
-    folder.cache(MATCH, {"data": [record("me", MEDUSA)]})
+    folder.cache(HYDRA_ID, undated("hy", HYDRA))
+    folder.cache(MATCH, {"data": [undated("me", MEDUSA)]})
     _ = folder.run("trace")
     assert folder.edges() == [("c1", "p1"), ("p1", "hy"), ("p1", "me")]
-    assert folder.outside.asked == []
+    # But for the dates, which came later: once for what each command brought.
+    assert len(folder.outside.asked) == 2
+    assert all("?fields=publicationDate" in each for each in folder.outside.asked)

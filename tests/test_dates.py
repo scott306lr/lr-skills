@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from paper_survey.dates import in_order, in_years
 
-from tests.support import record
+from tests.support import record, undated
 
 if TYPE_CHECKING:
     from tests.support import Folder, Outside
@@ -108,17 +108,13 @@ def test_a_title_marks_a_work_by_the_year_of_any_of_its_records(
     assert set(folder.papers()) == {"jour", "c"}
 
 
-def undated(paper: dict[str, object], **more: object) -> dict[str, object]:
-    """A paper as folders held it before its date was asked for."""
-    kept = {k: v for k, v in paper.items() if k != "publicationDate"}
-    return {**kept, **more}
-
-
 def test_a_folder_that_holds_the_years_of_the_records_of_a_work_still_opens(
     folder: Folder,
 ) -> None:
-    folder.enter(undated(PRINTED, other_years=[2024]), undated(BETWEEN), grade=4)
+    printed = {**undated("jour", "One work, in print"), "other_years": [2024]}
+    folder.enter(printed, undated("mid", "Another work"), grade=4)
     assert folder.listed("survey", "--by", "recent") == ["mid", "jour"]
+    assert "jour|0|0.00|2024|" in folder.run("show", "survey").out
     for years, count in (("2024", 1), ("2025", 2), ("2023", 0)):
         _ = folder.run("init", "--years", years)
         assert len(folder.listed("survey")) == count
@@ -148,3 +144,105 @@ def test_a_near_title_from_the_year_beside_that_of_any_record_is_one_to_check(
     _ = folder.run("merge", "pre", "jour")
     out = folder.run("dupes").out
     assert set(re.findall(r"^  (\w+)\|", out, re.MULTILINE)) == {"pre", "near"}
+
+
+# -- the dates of a survey from before they were asked for ---------------------------
+@pytest.fixture
+def old(folder: Folder, outside: Outside) -> Folder:
+    """A survey of works that have only their years, though S2 knows more of all but
+    one."""
+    folder.enter(
+        {**undated("jour", "One work, in print"), "aliases": ["pre"]},
+        undated("mid", "Another work"),
+        undated("vague", "Of some day in the year"),
+        grade=4,
+        traced_back=True,
+        traced_fwd=True,
+    )
+    outside.papers = {str(p["paperId"]): p for p in (PREPRINT, PRINTED, BETWEEN)}
+    return folder
+
+
+DATED = ["vague", "mid", "jour"]
+
+
+@pytest.mark.parametrize(
+    "command", [("seed", "--query", "q"), ("trace", "--from", "mid"), ("atlas",)]
+)
+def test_an_old_survey_gets_its_dates_when_s2_is_asked_for_something(
+    old: Folder, outside: Outside, command: tuple[str, ...]
+) -> None:
+    assert old.listed("survey", "--by", "recent") != DATED
+    _ = old.run(*command)
+    assert old.listed("survey", "--by", "recent") == DATED
+    # It is one request, and also what S2 has no date for is asked for once.
+    _ = old.run(*command)
+    assert sum("?fields=publicationDate" in address for address in outside.asked) == 1
+
+
+def test_a_paper_that_comes_with_its_date_leaves_those_folded_into_it_to_ask_for(
+    old: Folder, outside: Outside
+) -> None:
+    outside.hits["q"] = [PRINTED]
+    assert "of 3 record(s), once" in old.run("seed", "--query", "q").err
+    assert old.listed("survey", "--by", "recent") == DATED
+    assert "|2024-01-30|" in old.run("show", "survey").out
+
+
+@pytest.mark.parametrize("command", [("seed", "--query", "q"), ("atlas",)])
+def test_without_the_dates_every_command_does_what_it_did(
+    old: Folder, outside: Outside, command: tuple[str, ...]
+) -> None:
+    outside.goes_down_for("mid")
+    done = old.run(*command)
+    assert "4 record(s), once" in done.err
+    assert "still have only a year, until a later run asks again" in done.err
+    assert "mid|0|0.00|2025|" in old.run("show", "survey").out
+    outside.recovers()
+    _ = old.run(*command)
+    assert old.listed("survey", "--by", "recent") == DATED
+
+
+def test_a_mistake_in_what_the_human_wrote_comes_before_any_date(
+    old: Folder, outside: Outside
+) -> None:
+    _ = (old.dir / "atlas.json").write_text('{"tilte": "Map"}', encoding="utf-8")
+    assert "tilte" in old.run("atlas", code=1).err
+    assert outside.asked == []
+
+
+def test_dates_come_for_500_records_at_a_time_and_those_that_came_stay(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(*(undated(f"p{n}", f"Off topic {n}") for n in range(1100)))
+    outside.goes_down_for("p1000")
+    assert "  100 still have only a year" in folder.run("seed", "--query", "q").err
+    outside.recovers()
+    outside.asked.clear()
+    assert "of 100 record(s)" in folder.run("seed", "--query", "q").err
+    assert len(outside.asked) == 1
+
+
+@pytest.mark.parametrize("comes_again", [True, False])
+def test_no_paper_leaves_the_survey_for_its_date(
+    folder: Folder, outside: Outside, *, comes_again: bool
+) -> None:
+    folder.enter(undated("p", "In print by now", year=2024), grade=4)
+    _ = folder.run("init", "--years", "-2024")
+    printed = record("p", "In print by now", date="2025-02-01")
+    outside.papers["p"] = printed
+    outside.hits["q"] = [printed] if comes_again else []
+    _ = folder.run("seed", "--query", "q")
+    assert folder.listed("survey") == ["p"]
+    assert "|2024|" in folder.run("show", "survey").out
+
+
+def test_a_record_that_lacks_its_date_makes_its_work_lack_it(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(PRINTED, undated("pre", "One work", year=2024))
+    outside.papers["pre"], outside.papers["jour"] = PREPRINT, PRINTED
+    _ = folder.run("merge", "jour", "pre")
+    assert "|2024|" in folder.run("show", "frontier").out
+    _ = folder.run("seed", "--query", "q")
+    assert "|2024-01-30|" in folder.run("show", "frontier").out

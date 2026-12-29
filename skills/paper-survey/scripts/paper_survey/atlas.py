@@ -48,7 +48,8 @@ from paper_survey.folder import (
     Thread,
 )
 from paper_survey.notes import survey_fields
-from paper_survey.s2 import S2
+from paper_survey.s2 import FEW_TRIES, S2
+from paper_survey.seed import complete_dates
 from paper_survey.works import NO_THREAD, Work, mapped_works
 from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 
@@ -81,8 +82,6 @@ MODULES = [
     "groups.js",
     "boot.js",
 ]
-# Nobody should wait minutes for a map because S2 is down.
-S2_TRIES = 2
 # (cards section, tab title, how to fill it). "groups" is no card.
 STANDARD_VIEWS = [
     (
@@ -572,11 +571,12 @@ def render(data: Mapping[str, object]) -> str:
 
 def atlas(survey: Survey, world: World) -> int:
     """Build the page of a survey."""
+    cfg = atlas_config.read(survey, mapped_works(survey))
+    # Only now is S2 asked, as it may take its time.
+    complete_dates(survey, world)
     found = mapped_works(survey)
-    cfg = atlas_config.read(survey, found)
     works, warnings = _on_page(survey, found, cfg)
-    # Only now, as S2 may take its time.
-    client = S2(world, survey.files.cache, S2_TRIES)
+    client = S2(world, survey.files.cache, FEW_TRIES)
     groups, trouble = find_groups(survey, found, client)
     year, month = map(int, world.today().split("-")[:2])
     today = year + (month - 0.5) / 12

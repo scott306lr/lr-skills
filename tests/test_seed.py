@@ -34,6 +34,7 @@ def test_a_paper_is_stored_as_s2_sent_it_with_its_triage_still_open(
         "paperId": "a1",
         "title": "A paper",
         "year": 2025,
+        "publicationDate": None,
         "venue": "ICML",
         "citationCount": 10,
         "referenceCount": 20,

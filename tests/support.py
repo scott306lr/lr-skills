@@ -61,6 +61,13 @@ def record(
     }
 
 
+def undated(pid: str, title: str, year: int = 2025, arxiv: str = "") -> Record:
+    """A paper as the program held it before it asked for dates."""
+    paper = record(pid, title, year, arxiv)
+    del paper["publicationDate"]
+    return paper
+
+
 class Outside:
     """Semantic Scholar, Crossref, arXiv, GitHub and Hugging Face, and the clock. Fill
     in what they hold, hand `world` to a command, then look at what it did."""

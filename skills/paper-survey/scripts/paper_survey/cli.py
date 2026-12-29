@@ -209,14 +209,18 @@ def _seed(args: _Args, world: World) -> int:
         args.usage.error("give at least one --query, --id or --title")
     survey = _open(args, world)
     client = s2.S2(world, survey.files.cache)
-    return seed.seed(survey, client, args.ids, args.titles, args.queries, args.limit)
+    done = seed.seed(survey, client, args.ids, args.titles, args.queries, args.limit)
+    seed.complete_dates(survey, world)
+    return done
 
 
 def _trace(args: _Args, world: World) -> int:
     survey = _open(args, world)
-    return trace.trace(
+    done = trace.trace(
         survey, world, args.direction, args.ids, args.limit, args.max_cite
     )
+    seed.complete_dates(survey, world)
+    return done
 
 
 def _show(args: _Args, world: World) -> int:
