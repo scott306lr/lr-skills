@@ -115,7 +115,8 @@ STANDARD_VIEWS = [
 # apart from the open questions once, and those that do still show them.
 _Listed = Literal["sota", "directions", "open", "possibilities"]
 SUMMARY_SECTIONS: Mapping[_Listed, str] = {
-    "sota": r"^(the )?state[ -]of[ -]the[ -]art",
+    # At the start, as an open question may be about the state of the art.
+    "sota": r"^[\d.\s]*(the )?state[ -]of[ -]the[ -]art",
     "directions": r"new directions",
     "open": r"open questions",
     "possibilities": r"possibilit",

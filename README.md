@@ -82,7 +82,7 @@ page is detail.
    against today's documentation.
 5. **Summarize.** You get the reading list, the state of the art in each setting, with who
    measured it and whether the results compare, the core papers, the new directions that
-   win nothing yet, open questions, and what stayed unread.
+   need not win yet, open questions, and what stayed unread.
 6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
    per sub-topic and in a ranked list, with the citation links, the research groups and
    what the web says. Cut it to the papers that matter most, or show them all.

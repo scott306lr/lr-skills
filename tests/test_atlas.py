@@ -1048,7 +1048,9 @@ def test_the_lists_of_the_summary_become_cards(two: Map) -> None:
         ("State of the art", "sota"),
         ("The state-of-the-art, by setting", "sota"),
         ("New directions", "directions"),
+        ("3. State of the art", "sota"),
         ("Open questions", "open"),
+        ("Open questions on the state of the art", "open"),
     ],
 )
 def test_each_numbered_part_of_a_summary_has_its_section(
