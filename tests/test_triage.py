@@ -791,6 +791,19 @@ def test_a_merge_with_a_record_that_came_later_leaves_the_row_as_it_is(
     assert read_in_a_row(long) == row
 
 
+def test_a_paper_that_came_late_stays_so_after_a_merge(long: Folder) -> None:
+    """Also with a record from other years, which was never on the list."""
+    _ = long.run("init", "--years", "1900-2020")
+    long.enter(record("x0", "Another record", 2025))
+    _ = grade(long, *range(20))
+    late = record("x1", "Crop yield", 1910)
+    long.outside.hits["q"] = [late]
+    _ = long.run("seed", "--query", "q")
+    assert read_in_a_row(long) == 0
+    _ = long.run("merge", "x1", "x0")
+    assert read_in_a_row(long) == 0
+
+
 @pytest.mark.parametrize("merged", [("c004", "c010"), ("c010", "c004")])
 def test_two_records_that_were_read_count_where_the_last_one_was(
     long: Folder, merged: tuple[str, str]

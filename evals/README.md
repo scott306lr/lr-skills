@@ -247,6 +247,7 @@ on the same runs, each review with the mean over its starts:
 - What is found out of turn, as by a title, does not end the row. With 30% of the included
   papers found so, each at a random time before its turn, the 84 reviews of at most 4000
   papers read 64.1% in the mean, against 64.7 when each of them ends it. Both find 99.2%.
+  Neither this trial nor the one before it is in the repo.
 - Their test for 95% reads 95.2% of the list, so it saves nothing here. The few papers
   that most reviews include cannot show that so little is missed.
 - 19 rules were tried on these reviews, in the order with naive Bayes, so the one chosen

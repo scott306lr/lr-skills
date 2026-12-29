@@ -1148,11 +1148,8 @@ class _Contents:
         first = min(records, key=_came_in)
         _put_part(k, _Origin.__annotations__, first)
         # The last draw of it, so that the row since then is never too long. The place
-        # of the one before stays empty. If there is none, it was on the list as soon as
-        # one of its records was.
-        last_read = max(
-            records, key=lambda r: (r.get("drawn") or 0, -(r.get("after_drawn") or 0))
-        )
+        # of the one before stays empty. If there is none, it keeps when it came.
+        last_read = max(records, key=lambda r: r.get("drawn") or 0)
         _put_part(k, _Draw.__annotations__, last_read)
         if last := max(r.get("last_search") or 0 for r in records):
             k["last_search"] = last
