@@ -28,7 +28,7 @@ def script(pytester: pytest.Pytester) -> Script:
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node, to run JavaScript")
-    names = ("text.js", "layout.js", "filter.js")
+    names = ("text.js", "layout.js", "filter.js", "ties.js")
     source = "".join((ASSETS / name).read_text(encoding="utf-8") for name in names)
 
     def call(function: str, *args: object) -> object:
@@ -189,6 +189,87 @@ def test_the_timeline_fades_what_the_filters_leave_out(
     script: Script, on: dict[str, object], *, fades: bool
 ) -> None:
     assert rule(script, "faded", on) == fades
+
+
+# -- the network of groups -----------------------------------------------------------
+# Two labs, with one work that both wrote.
+GROUPS = [
+    {"id": 0, "works": ["a1", "a2", "both"]},
+    {"id": 1, "works": ["b1", "both"]},
+]
+PEOPLE = {
+    "ann": {"group": 0, "core": True, "papers": 3, "works": ["a1", "a2", "both"]},
+    "bob": {"group": 1, "core": True, "papers": 5, "works": ["b1"]},
+    "cy": {"group": 1, "core": True, "papers": 2, "works": ["b1", "both"]},
+    "di": {"group": 0, "core": False, "papers": 2, "works": ["a1", "a2"]},
+    "eve": {"group": None, "core": True, "papers": 4, "works": ["both"]},
+}
+WRITTEN = {
+    "a1": ("X", ["ann", "di"]),
+    "a2": ("Y", ["ann", "di"]),
+    "both": ("Y", ["ann", "cy", "eve"]),
+    "b1": ("X", ["bob", "cy"]),
+}
+CITATIONS = [["a1", "b1"], ["b1", "a2"], ["a1", "a2"], ["a2", "b1"]]
+
+
+class Share(TypedDict, total=False):
+    works: list[str]
+    threads: dict[str, int]
+    thread: str
+    recurs: bool
+
+
+class Ties(TypedDict):
+    groups: dict[str, Share]
+    people: dict[str, Share]
+    authorsIn: dict[str, list[int]]
+    coauthored: list[object]
+    cited: list[object]
+    together: list[object]
+
+
+def ties(script: Script, *keys: str) -> Ties:
+    works = [
+        {"key": key, "thread": thread, "people": people}
+        for key, (thread, people) in WRITTEN.items()
+        if key in keys
+    ]
+    return cast("Ties", script("groupTies", works, CITATIONS, GROUPS, PEOPLE))
+
+
+def recurring(found: Ties) -> set[str]:
+    return {person for person, has in found["people"].items() if has.get("recurs")}
+
+
+def test_the_network_ties_groups_and_authors_by_their_works(script: Script) -> None:
+    found = ties(script, *WRITTEN)
+    assert found["groups"]["0"] == {
+        "works": ["a1", "a2", "both"],
+        "threads": {"X": 1, "Y": 2},
+        "thread": "Y",
+    }
+    assert found["authorsIn"]["both"] == [0, 1]
+    assert found["coauthored"] == [{"a": 0, "b": 1, "by": ["both"]}]
+    # The citation within a group is no tie.
+    assert found["cited"] == [{"a": 0, "b": 1, "there": 2, "back": 1}]
+    # Two works, or many papers. Never someone who is not of the core.
+    assert recurring(found) == {"ann", "bob", "cy"}
+    # A work of three ties two of them half as much as a work of two.
+    assert found["together"] == [
+        {"a": "ann", "b": "cy", "w": 0.5},
+        {"a": "bob", "b": "cy", "w": 1},
+    ]
+
+
+def test_the_network_counts_only_the_works_it_is_given(script: Script) -> None:
+    found = ties(script, "a1", "b1")
+    assert found["groups"]["0"] == {"works": ["a1"], "threads": {"X": 1}, "thread": "X"}
+    assert found["coauthored"] == []
+    assert found["cited"] == [{"a": 0, "b": 1, "there": 1, "back": 0}]
+    assert recurring(found) == {"bob"}  # the others have one work left
+    assert found["together"] == []
+    assert ties(script)["groups"]["1"] == {"works": [], "threads": {}}
 
 
 # -- the timeline --------------------------------------------------------------------

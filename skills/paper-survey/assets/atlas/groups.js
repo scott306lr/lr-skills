@@ -4,15 +4,7 @@
 // and people (authors on the map with two or more survey papers). Edges are
 // works co-authored across groups and citations between their works.
 const GROUPS = DATA.groups || [], PEOPLE = DATA.people || {};
-const WORK_GROUPS = {};
-GROUPS.forEach(function(g){ g.works.forEach(function(k){ (WORK_GROUPS[k] = WORK_GROUPS[k] || []).push(g.id); }); });
-// Every person's group on each work, so a work co-authored across labs links them.
-const WORK_ALL_GROUPS = {};
-DATA.papers.forEach(function(p){
-  const gs = {};
-  (p.people || []).forEach(function(a){ const g = (PEOPLE[a] || {}).group; if (g != null) gs[g] = 1; });
-  WORK_ALL_GROUPS[p.key] = Object.keys(gs).map(Number);
-});
+const TIES = groupTies(DATA.papers, DATA.edges, GROUPS, PEOPLE);
 const gstate = {mode: store.get(NSKEY + "gmode") || "groups", coauth: true, cites: false, min: 1, sel: null, drawn: {}};
 
 function gvisible(g){ return g.works.some(function(k){ return P[k] && fits(P[k], state); }); }
@@ -32,34 +24,6 @@ function surname(n){
   const t = String(n || "").trim().split(/\s+/);
   return t.length > 1 ? t[0][0] + ". " + t[t.length - 1] : t[0];
 }
-// People mode shows the authors who recur: >= 2 mapped works, or >= 5 survey papers.
-function recurring(p){ return p.core && p.works && p.works.length && (p.works.length >= 2 || p.papers >= 5); }
-
-// Pairwise edge weights: co-authored works (a work with members of both groups)
-// and citations between the groups' works, both undirected for drawing.
-function groupEdges(){
-  const co = {}, ci = {};
-  const add = function(m, a, b, k){ if (a === b) return; const key = a < b ? a + "-" + b : b + "-" + a; (m[key] = m[key] || []).push(k); };
-  DATA.papers.forEach(function(p){
-    const gs = WORK_ALL_GROUPS[p.key];
-    for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) add(co, gs[i], gs[j], p.key);
-  });
-  DATA.edges.forEach(function(e){
-    (WORK_GROUPS[e[0]] || []).forEach(function(a){ (WORK_GROUPS[e[1]] || []).forEach(function(b){ add(ci, a, b, e[0] + "→" + e[1]); }); });
-  });
-  return {co: co, ci: ci};
-}
-const GEDGES = groupEdges();
-function citeTies(gid){
-  const out = {}, inn = {};
-  DATA.edges.forEach(function(e){
-    const a = WORK_GROUPS[e[0]] || [], b = WORK_GROUPS[e[1]] || [];
-    if (a.indexOf(gid) >= 0) b.forEach(function(x){ if (x !== gid) out[x] = (out[x] || 0) + 1; });
-    if (b.indexOf(gid) >= 0) a.forEach(function(x){ if (x !== gid) inn[x] = (inn[x] || 0) + 1; });
-  });
-  return {out: out, inn: inn};
-}
-
 function pie(g, cx, cy, r, mix){
   const keys = Object.keys(mix), tot = keys.reduce(function(s, k){ return s + mix[k]; }, 0);
   if (keys.length <= 1){ el("circle", {cx: cx, cy: cy, r: r, fill: tcol(keys[0]), stroke: "var(--surface)", "stroke-width": 1.5}, g); return; }
@@ -78,37 +42,25 @@ const ringWidth = function(n){ return n.ring ? Math.min(4, 0.6 + 0.5 * Math.log2
 const ringRadius = function(n){ return n.ring ? n.r + 2.5 + Math.min(6, 1.4 * Math.log2(1 + n.ring)) : n.r; };
 function gnodes(){
   if (gstate.mode === "people"){
-    const ids = Object.keys(PEOPLE).filter(function(a){ return recurring(PEOPLE[a]); });
+    const ids = Object.keys(PEOPLE).filter(function(a){ return TIES.people[a].recurs; });
     return ids.map(function(a){
-      const p = PEOPLE[a], mix = {};
-      p.works.forEach(function(k){ if (P[k]) mix[P[k].thread] = (mix[P[k].thread] || 0) + 1; });
-      const th = Object.keys(mix).sort(function(x, y){ return mix[y] - mix[x]; })[0];
-      return {id: "p:" + a, person: a, thread: th, r: 4 + 3.2 * Math.sqrt(p.works.length), mix: mix, works: p.works,
-              label: ids.length <= NAME_ALL || p.works.length >= 2 ? surname(p.name) : ""};
+      const has = TIES.people[a], n = has.works.length;
+      return {id: "p:" + a, person: a, thread: has.thread, r: 4 + 3.2 * Math.sqrt(n), mix: has.threads,
+              label: ids.length <= NAME_ALL || n >= 2 ? surname(PEOPLE[a].name) : ""};
     });
   }
   const shown = GROUPS.filter(function(g){ return g.works.length >= gstate.min; });
   const named = function(g){ return shown.length <= NAME_ALL || g.works.length >= 2 || g.other.count >= 12; };
   return shown.map(function(g){
-    return {id: "g:" + g.id, group: g, thread: g.thread, r: 5 + 4.2 * Math.sqrt(g.works.length), mix: g.threads, works: g.works,
+    return {id: "g:" + g.id, group: g, thread: TIES.groups[g.id].thread, r: 5 + 4.2 * Math.sqrt(g.works.length), mix: TIES.groups[g.id].threads,
             ring: g.other.count, label: named(g) ? surname((PEOPLE[g.members[0]] || {}).name || g.label) : ""};
   });
 }
 function glinks(){
-  const links = [];
-  if (gstate.mode === "people"){
-    const w = {};
-    DATA.papers.forEach(function(p){
-      const all = p.people || [], x = all.length > 1 ? 1 / (all.length - 1) : 0;
-      const ps = all.filter(function(a){ return PEOPLE[a] && recurring(PEOPLE[a]); });
-      for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++){ const k = "p:" + ps[i] + "|p:" + ps[j]; w[k] = (w[k] || 0) + x; }
-    });
-    Object.keys(w).forEach(function(k){ const ab = k.split("|"); links.push({a: ab[0], b: ab[1], w: w[k], kind: "co"}); });
-    return links;
-  }
-  if (gstate.coauth) Object.keys(GEDGES.co).forEach(function(k){ const ab = k.split("-"); links.push({a: "g:" + ab[0], b: "g:" + ab[1], w: GEDGES.co[k].length, kind: "co"}); });
-  Object.keys(GEDGES.ci).forEach(function(k){ const ab = k.split("-"); links.push({a: "g:" + ab[0], b: "g:" + ab[1], w: GEDGES.ci[k].length, kind: "ci"}); });
-  return links;
+  if (gstate.mode === "people") return TIES.together.map(function(t){ return {a: "p:" + t.a, b: "p:" + t.b, w: t.w, kind: "co"}; });
+  const links = function(ties, kind, weight){ return ties.map(function(t){ return {a: "g:" + t.a, b: "g:" + t.b, w: weight(t), kind: kind}; }); };
+  return links(gstate.coauth ? TIES.coauthored : [], "co", function(t){ return t.by.length; })
+    .concat(links(TIES.cited, "ci", function(t){ return t.there + t.back; }));
 }
 
 function drawGroups(){
@@ -161,7 +113,7 @@ function drawGroups(){
 
 function gfilter(){
   const svg = document.getElementById("gsvg"); if (!svg) return;
-  const selWork = state.sel, selGroups = WORK_ALL_GROUPS[selWork] || [];
+  const selWork = state.sel, selGroups = TIES.authorsIn[selWork] || [];
   svg.querySelectorAll(".gnode").forEach(function(g){
     const id = g.dataset.id;
     let vis, hit, inSel, isSel;
@@ -202,7 +154,7 @@ function mixBar(mix){
 }
 function gchip(gid){
   const g = GROUPS[gid]; if (!g) return "";
-  return '<button class="gchip" data-g="' + gid + '" style="--c:' + tcol(g.thread) + '">' + esc(g.label) + "</button>";
+  return '<button class="gchip" data-g="' + gid + '" style="--c:' + tcol(TIES.groups[gid].thread) + '">' + esc(g.label) + "</button>";
 }
 function personLine(a){
   const p = PEOPLE[a] || {name: a};
@@ -232,17 +184,23 @@ function ginfoHTML(){
   }
   const g = GROUPS[gstate.sel];
   const years = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);
-  const ties = citeTies(g.id);
-  const tieList = function(m){ return Object.keys(m).sort(function(a, b){ return m[b] - m[a]; }).slice(0, 4).map(function(x){ return gchip(+x) + ' <span class="meta">×' + m[x] + "</span>"; }).join(" ") || '<span class="hint">none on this map</span>'; };
-  const co = Object.keys(GEDGES.co).filter(function(k){ return k.split("-").map(Number).indexOf(g.id) >= 0; })
-    .map(function(k){ const ab = k.split("-").map(Number); return [ab[0] === g.id ? ab[1] : ab[0], GEDGES.co[k]]; });
+  // The groups that this one cites most, or that cite it: `out` and `back` name the count in
+  // a tie that has this group first, and in one that has it second.
+  const tieList = function(out, back){
+    return TIES.cited.filter(function(t){ return t.a === g.id || t.b === g.id; })
+      .map(function(t){ return t.a === g.id ? [t.b, t[out]] : [t.a, t[back]]; }).filter(function(x){ return x[1]; })
+      .sort(function(x, y){ return y[1] - x[1] || x[0] - y[0]; }).slice(0, 4)
+      .map(function(x){ return gchip(x[0]) + ' <span class="meta">×' + x[1] + "</span>"; }).join(" ") || '<span class="hint">none on this map</span>';
+  };
+  const co = TIES.coauthored.filter(function(t){ return t.a === g.id || t.b === g.id; })
+    .map(function(t){ return [t.a === g.id ? t.b : t.a, t.by]; });
   const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(words(v)) + " " + c[v]; }).join(" · "); })() : "";
   const cites = g.works.reduce(function(s, k){ return s + (P[k] ? P[k].cites : 0); }, 0);
   const other = g.other || {count: 0, grades: {}, top: []};
   const byYear = g.works.slice().sort(function(a, b){ return tval(P[a]) - tval(P[b]); });
-  return '<div class="eyebrow" style="--c:' + tcol(g.thread) + '"><span class="dot"></span>' + esc((THREADS[g.thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
+  return '<div class="eyebrow" style="--c:' + tcol(TIES.groups[g.id].thread) + '"><span class="dot"></span>' + esc((THREADS[TIES.groups[g.id].thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
     "<h3>" + esc(g.label) + "</h3>" +
-    '<div class="meta">' + esc(g.affiliations.join("; ") || "affiliations not in S2") + "</div>" + mixBar(g.threads) +
+    '<div class="meta">' + esc(g.affiliations.join("; ") || "affiliations not in S2") + "</div>" + mixBar(TIES.groups[g.id].threads) +
     '<div class="gstats"><span><b>' + g.works.length + "</b> mapped</span><span><b>" + other.count + "</b> other in survey</span><span><b>" + g.members.length + "</b> core people</span><span><b>" + cites + "</b> S2 cites</span>" +
     (years.length ? "<span><b>" + Math.min.apply(null, years) + (Math.max.apply(null, years) !== Math.min.apply(null, years) ? "–" + Math.max.apply(null, years) : "") + "</b> active</span>" : "") + "</div>" +
     '<button class="chip" id="gmark">' + (state.highlight && state.highlightOf === g.id ? "Clear timeline marks" : "Mark these works on the timeline") + "</button>" +
@@ -251,7 +209,7 @@ function ginfoHTML(){
     "<dt>People (" + g.members.length + " core" + (g.extended.length ? ", +" + g.extended.length + " one-paper co-authors" : "") + ')</dt><dd><ul class="people">' + g.members.slice(0, 14).map(personLine).join("") + "</ul>" +
     (g.members.length > 14 ? '<span class="hint">+' + (g.members.length - 14) + " more</span>" : "") + "</dd>" +
     "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
-    "<dt>Cites</dt><dd>" + tieList(ties.out) + "</dd><dt>Cited by</dt><dd>" + tieList(ties.inn) + "</dd>" +
+    "<dt>Cites</dt><dd>" + tieList("there", "back") + "</dd><dt>Cited by</dt><dd>" + tieList("back", "there") + "</dd>" +
     "<dt>Other survey papers (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
     (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + (t.year || "") + " · " + (t.cites || 0) + "c · " + (t.grade ? "grade " + t.grade : "not graded") + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
 }
@@ -278,7 +236,7 @@ function gtableHTML(){
       const ys = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);
       const flags = g.members.some(function(a){ return PEOPLE[a] && (PEOPLE[a].merge || PEOPLE[a].split); });
       return '<tr data-g="' + g.id + '" tabindex="0"><td class="meta">' + (g.id + 1) + "</td><td><strong>" + esc((PEOPLE[g.members[0]] || {}).name || g.label) + "</strong>" + (flags ? ' <span class="warn-mark" title="a member has an identity flag">⚠</span>' : "") + "</td>" + (placed ? "<td>" + esc(g.affiliations[0] || "") + "</td>" : "") +
-        "<td>" + g.works.length + "</td><td>" + g.other.count + "</td><td>" + mixBar(g.threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
+        "<td>" + g.works.length + "</td><td>" + g.other.count + "</td><td>" + mixBar(TIES.groups[g.id].threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
         "</td><td>" + g.members.slice(0, 4).map(function(a){ return esc((PEOPLE[a] || {}).name || a); }).join(", ") + (g.members.length > 4 ? " +" + (g.members.length - 4) : "") + "</td></tr>";
     }).join("") + "</tbody></table>";
 }

@@ -327,8 +327,6 @@ class Group(TypedDict):
     members: list[str]
     extended: list[str]
     works: list[str]
-    threads: dict[str, int]
-    thread: str
     affiliations: list[str]
     other: dict[str, object]
 

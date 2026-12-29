@@ -2,7 +2,7 @@
 // into a single <script>. A module adds a view with addTab(), reacts to the shared
 // filters through ON_FILTER, to the selected work through ON_SELECT and to another width
 // of the window through ON_RESIZE, and reads only DATA. What can be worked out without
-// the page is in text.js, layout.js and filter.js.
+// the page is in text.js, layout.js, filter.js and ties.js.
 const P = Object.create(null); DATA.papers.forEach(function(p){ P[p.key] = p; });
 const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });

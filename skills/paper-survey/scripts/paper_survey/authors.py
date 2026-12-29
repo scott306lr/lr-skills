@@ -70,8 +70,6 @@ class Group(TypedDict):
     members: list[str]  # core authors
     extended: list[str]  # one-paper co-authors
     works: list[str]  # note keys
-    threads: dict[str, int]
-    thread: str | None
     affiliations: list[str]
     other: OtherPapers
 
@@ -169,11 +167,10 @@ class CoAuthors:
 def build(
     who: CoAuthors,
     profiles: Mapping[str, S2Profile],
-    thread_of: Mapping[str, str],
     unmapped: Mapping[str, OtherPaper],
 ) -> tuple[list[Group], dict[str, Person]]:
-    """Groups and people for the mapped works. `profiles` may lack anyone;
-    `thread_of` is by note key; `unmapped` are the evidence papers off the map."""
+    """Groups and people for the mapped works. `profiles` may lack anyone; `unmapped`
+    are the evidence papers off the map."""
     papers_of: dict[str, list[str]] = defaultdict(list)
     for pid, people in who.evidence.items():
         for a in people:
@@ -219,7 +216,6 @@ def build(
     for i, g in enumerate(order):
         first, *_ = ranked = sorted(members[g], key=rank)
         places = Counter(x for a in ranked for x in affiliations(a))
-        threads = Counter(thread_of[k] for k in works[g])
         other = [unmapped[p] for p in papers[g] if p in unmapped]
         other.sort(key=lambda p: -p["cites"])
         grades = Counter(p["grade"] or 0 for p in other)
@@ -234,8 +230,6 @@ def build(
                     a for a, at in group_of.items() if at == i and a not in label
                 ),
                 "works": works[g],
-                "threads": dict(threads.most_common()),
-                "thread": next((t for t, _ in threads.most_common(1)), None),
                 "affiliations": [x for x, _ in places.most_common(3)],
                 "other": {
                     "count": len(other),
@@ -328,11 +322,9 @@ def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
     when nothing did. They are then what the answers in the cache say, so works may lack
     their authors, and authors their affiliations."""
     key_of: dict[str, str] = {}
-    thread_of: dict[str, str] = {}
     for work in mapped_works(survey):
         if work.paper:
             key_of[work.paper.id] = work.key
-            thread_of[work.key] = work.thread
 
     trouble: list[str] = []
 
@@ -374,7 +366,6 @@ def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
     groups, people = build(
         who,
         profiles,
-        thread_of,
         {
             pid: {
                 "title": p.title,

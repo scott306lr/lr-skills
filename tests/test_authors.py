@@ -80,7 +80,7 @@ def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     data = atlas(field)
     (group,) = [g for g in data["groups"] if set(g["members"]) == {"a", "b"}]
     assert group["works"] == sorted([key(field, "p1"), key(field, "p2")])
-    assert (group["thread"], group["other"]["count"]) == ("A", 1)
+    assert group["other"]["count"] == 1
     assert group["extended"] == ["x1"]  # a one-paper author joins their co-authors
     assert data["people"]["x1"]["group"] == group["id"]
     assert data["people"]["c"]["core"]
@@ -193,8 +193,6 @@ def test_a_group_and_its_people_are_described(folder: Folder) -> None:
             "members": ["a", "b"],
             "extended": ["name:zoq"],
             "works": [one, two],
-            "threads": {"A": 2},
-            "thread": "A",
             "affiliations": ["MIT"],
             "other": {
                 "count": 2,

@@ -52,6 +52,7 @@ MODULES = [
     "text.js",
     "layout.js",
     "filter.js",
+    "ties.js",
     "core.js",
     "timeline.js",
     "detail.js",

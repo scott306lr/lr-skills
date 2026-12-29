@@ -659,11 +659,11 @@ def test_a_page_holds_every_style_and_module(two: Map) -> None:
     }
     styles = [name for name in places if name.endswith(".css")]
     modules = [name for name in places if name.endswith(".js")]
-    # The other styles add to the base. All but the first three, which know
+    # The other styles add to the base. All but the first four, which know
     # nothing of the page, use what the core defines, and boot.js starts it.
     assert min(styles, key=places.__getitem__) == "base.css"
     in_order = sorted(modules, key=places.__getitem__)
-    assert in_order[:4] == ["text.js", "layout.js", "filter.js", "core.js"]
+    assert in_order[4] == "core.js"
     assert in_order[-1] == "boot.js"
 
 

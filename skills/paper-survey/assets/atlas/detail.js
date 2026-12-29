@@ -2,14 +2,13 @@
 // The work's authors with their research-group chips (groups.js).
 function authorsRow(p){
   if (!p.people || !p.people.length) return "";
-  const people = DATA.people || {}, gids = [];
+  const gids = [];
   const names = p.people.map(function(a){
-    const who = people[a] || {};
+    const who = PEOPLE[a] || {};
     if (who.group != null && gids.indexOf(who.group) < 0) gids.push(who.group);
-    return esc(who.name || a) + (who.merge ? ' <span class="warn-mark" title="' + esc(who.merge) + '">⚠</span>' : "") +
-      (who.split ? ' <span class="warn-mark" title="' + esc(who.split) + '">⇄</span>' : "");
+    return esc(who.name || a) + personMarks(a);
   });
-  const chips = gids.map(function(g){ const G = (DATA.groups || [])[g]; return G ? '<button class="gchip" data-g="' + g + '" style="--c:' + tcol(G.thread) + '">' + esc(G.label) + "</button>" : ""; });
+  const chips = gids.map(gchip);
   return "<dt>Authors</dt><dd>" + names.join(", ") + "</dd>" + (chips.length ? "<dt>Research group" + (chips.length > 1 ? "s" : "") + "</dt><dd>" + chips.join(" ") + "</dd>" : "");
 }
 function row(label, v){ return v ? "<dt>" + esc(label) + "</dt><dd>" + md(v) + "</dd>" : ""; }
