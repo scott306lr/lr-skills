@@ -1,0 +1,50 @@
+<title>{{TITLE}}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/*ATLAS_CSS*/
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow" id="eyebrow"></div>
+  <h1 id="h1"></h1>
+  <p class="lede" id="lede"></p>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="controls">
+  <div class="group" id="threadChips"><span class="lbl">Threads</span></div>
+  <div class="group" id="shapeGroup"><span class="lbl" id="shapeLbl"></span>
+    <span id="shapeSel"></span>
+  </div>
+  <span class="group" id="filterGroups"></span>
+  <label class="tog" id="ringTog"><input type="checkbox" id="ringOnly"> <span id="ringLbl"></span></label>
+  <label class="tog"><input type="checkbox" id="allLinks"> Show all citation links</label>
+  <input type="search" id="q" placeholder="Search titles and fields" aria-label="Search">
+</div>
+
+<div class="main">
+  <section class="board" aria-label="Timeline">
+    <div class="tlwrap" id="tlwrap"><svg id="tlpin" aria-hidden="true"></svg><div class="scroller" id="scroller"><svg id="tl" role="img" aria-label="Timeline of works by thread"></svg></div></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <aside class="detail" id="detail" aria-live="polite"></aside>
+</div>
+
+<section id="tabsec">
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div id="tabpanel"></div>
+</section>
+
+<footer id="foot"></footer>
+</div>
+
+<script>
+/*ATLAS_DATA*/
+</script>
+<script>
+/*ATLAS_JS*/
+</script>

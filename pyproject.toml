@@ -1,0 +1,24 @@
+# Development only: the skill itself runs on the standard library.
+[project]
+name = "paper-survey"
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["skills/paper-survey/scripts"]
+
+[tool.basedpyright]
+include = ["skills", "tests"]
+extraPaths = ["skills/paper-survey/scripts"]
+pythonVersion = "3.10"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.3",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
