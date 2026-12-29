@@ -69,17 +69,16 @@ function outOfSight(places, left, room){
 }
 
 // ---------- the network of groups ----------
-// Deterministic force layout: phyllotaxis start, short-range charge, springs on
-// co-authorship, and a pull toward an anchor per thread (so groups cluster by
-// topic).
+// Deterministic force layout: phyllotaxis start, short-range charge, springs on the
+// links, and a pull toward an anchor per thread, so that nodes cluster by topic.
 function spread(nodes, links, threads, W, H){
-  const idx = {}, anchor = {};
-  threads.forEach(function(t, i){
-    const a = -Math.PI / 2 + 2 * Math.PI * i / threads.length;
-    anchor[t.id] = [W / 2 + 0.36 * W * Math.cos(a), H / 2 + 0.36 * H * Math.sin(a)];
+  const idx = {}, anchor = {}, middle = [W / 2, H / 2];
+  threads.forEach(function(t, i){    // on an ellipse; two threads stand side by side
+    const a = (threads.length === 2 ? -Math.PI : -Math.PI / 2) + 2 * Math.PI * i / threads.length;
+    anchor[t.id] = threads.length === 1 ? middle : [W / 2 + 0.36 * W * Math.cos(a), H / 2 + 0.36 * H * Math.sin(a)];
   });
   nodes.forEach(function(n, i){
-    const home = anchor[n.thread] || [W / 2, H / 2], a = i * 2.399963, d = 6 * Math.sqrt(i + 1);
+    const home = anchor[n.thread] || middle, a = i * 2.399963, d = 6 * Math.sqrt(i + 1);
     n.x = home[0] + d * Math.cos(a); n.y = home[1] + d * Math.sin(a); n.vx = 0; n.vy = 0; idx[n.id] = n;
   });
   const L = links.map(function(l){ return {a: idx[l.a], b: idx[l.b], w: l.w}; }).filter(function(l){ return l.a && l.b; });
@@ -93,7 +92,7 @@ function spread(nodes, links, threads, W, H){
       for (let j = i + 1; j < nodes.length; j++){
         const q = nodes[j];
         let dx = q.x - p.x, dy = q.y - p.y;
-        const d2 = dx * dx + dy * dy || 0.01, d = Math.sqrt(d2), min = p.r + q.r + (p.label || q.label ? 14 : 5);
+        const d2 = dx * dx + dy * dy || 0.01, d = Math.sqrt(d2), min = p.reach + q.reach + (p.label || q.label ? 14 : 5);
         if (d > 120) continue;
         let f = 18 * alpha / d2;
         if (d < min) f += (min - d) / d * 0.45;
@@ -106,7 +105,7 @@ function spread(nodes, links, threads, W, H){
       l.a.vx += dx * f; l.a.vy += dy * f; l.b.vx -= dx * f; l.b.vy -= dy * f;
     });
     nodes.forEach(function(n){
-      const home = anchor[n.thread] || [W / 2, H / 2];
+      const home = anchor[n.thread] || middle;
       n.vx += (home[0] - n.x) * 0.02 + (W / 2 - n.x) * 0.002; n.vy += (home[1] - n.y) * 0.02 + (H / 2 - n.y) * 0.002;
       const v = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
       if (v > 12){ n.vx *= 12 / v; n.vy *= 12 / v; }
@@ -114,25 +113,60 @@ function spread(nodes, links, threads, W, H){
     });
   }
 }
-// Fit: scale the bounding box (with radii and label room) into W x H, never enlarging past 1.6x.
-function fit(nodes, W, H){
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  nodes.forEach(function(n){ x0 = Math.min(x0, n.x - n.r); x1 = Math.max(x1, n.x + n.r); y0 = Math.min(y0, n.y - n.r); y1 = Math.max(y1, n.y + n.r + 14); });
-  const pad = 24, k = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad) / Math.max(y1 - y0, 1), 1.6);
-  nodes.forEach(function(n){ n.x = pad + (n.x - x0) * k + ((W - 2 * pad) - (x1 - x0) * k) / 2; n.y = pad + (n.y - y0) * k + ((H - 2 * pad) - (y1 - y0) * k) / 2; });
+const PER_LETTER = {label: 6.6, title: 7.2};   // px, an estimate
+const textWidth = function(text, kind){ return text ? text.length * PER_LETTER[kind] + 4 : 0; };
+// What a text takes up: left, top, right, bottom.
+function textBox(text, kind, at){
+  const w = textWidth(text, kind), left = {middle: at.x - w / 2, start: at.x, end: at.x - w}[at.anchor];
+  return [left, at.y - 12, left + w, at.y + 3];
 }
-// Greedy label placement, largest node first: below the node, else above, else
-// none (the tooltip still names it). Boxes are estimated from the text length.
-function placeLabels(nodes, reserved){
-  const boxes = nodes.map(function(n){ return [n.x - n.r, n.y - n.r, n.x + n.r, n.y + n.r]; }).concat(reserved || []);
-  const hit = function(b){ return boxes.some(function(o){ return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; }); };
+const nodeBox = function(n){ return [n.x - n.reach, n.y - n.reach, n.x + n.reach, n.y + n.reach]; };
+const clash = function(box, boxes){ return boxes.some(function(o){ return box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]; }); };
+// Greedy label placement, largest node first: below the node, else above or beside it,
+// else none (the tooltip still names it). `taken` are the boxes of all else there is.
+function placeLabels(nodes, taken, W){
+  const boxes = taken.slice();
   nodes.slice().sort(function(a, b){ return b.r - a.r; }).forEach(function(n){
     n.lab = null; if (!n.label) return;
-    const w = n.label.length * 6.6 + 4;
-    [n.y + n.r + 12, n.y - n.r - 5].some(function(y){
-      const b = [n.x - w / 2, y - 11, n.x + w / 2, y + 2];
-      if (hit(b)) return false;
-      boxes.push(b); n.lab = y; return true;
+    const aside = n.reach + 5;
+    [["middle", 0, n.reach + 13], ["middle", 0, -n.reach - 4], ["start", aside, 4], ["end", -aside, 4]].some(function(place){
+      const at = {anchor: place[0], x: n.x + place[1], y: n.y + place[2]}, box = textBox(n.label, "label", at);
+      if (box[0] < 0 || box[2] > W || clash(box, boxes)) return false;
+      boxes.push(box); n.lab = at; return true;
     });
   });
+}
+// Places nodes ({id, thread, r, reach: r with its ring, label}) in a drawing as wide as
+// the room, unless they are many and it is narrow, and only as tall as they need. Sets
+// x, y and lab (where the label goes, or null) of each; returns the size, and a title
+// above the nodes of each thread.
+function network(nodes, links, threads, room){
+  const many = nodes.length > 20, pad = 14, W = Math.max(room, many ? 720 : 340);
+  if (!nodes.length) return {width: W, height: 120, titles: []};
+  const w = many ? W : Math.min(W, 320 + 40 * nodes.length), h = many ? 640 : 180 + 22 * nodes.length;
+  const present = threads.filter(function(t){ return nodes.some(function(n){ return n.thread === t.id; }); });
+  spread(nodes, links, present, w, h);
+  // Fit: scale the places into the middle of w x h, never enlarging past 1.6x.
+  const xs = nodes.map(function(n){ return n.x; }), ys = nodes.map(function(n){ return n.y; });
+  const x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys), dx = Math.max.apply(null, xs) - x0, dy = Math.max.apply(null, ys) - y0;
+  const edge = pad + Math.max.apply(null, nodes.map(function(n){ return Math.max(n.reach, textWidth(n.label, "label") / 2); }));
+  const k = Math.min((w - 2 * edge) / Math.max(dx, 1), (h - 2 * edge) / Math.max(dy, 1), 1.6);
+  nodes.forEach(function(n){ n.x = W / 2 + (n.x - x0 - dx / 2) * k; n.y = (n.y - y0) * k; });
+  const taken = nodes.map(nodeBox);
+  const titles = present.map(function(t){
+    const ns = nodes.filter(function(n){ return n.thread === t.id; }), half = textWidth(t.name, "title") / 2;
+    const mean = ns.reduce(function(s, n){ return s + n.x; }, 0) / ns.length, x = Math.min(Math.max(mean, half + 6), W - half - 6);
+    const title = {id: t.id, name: t.name, anchor: "middle", x: x, y: Math.min.apply(null, ns.map(function(n){ return n.y - n.reach; })) - 10};
+    const box = function(){ return textBox(t.name, "title", title); };
+    while (clash(box(), taken)) title.y -= 4;   // up, until it is free
+    taken.push(box());
+    return title;
+  });
+  placeLabels(nodes, taken, W);
+  // Cut the drawing to what is in it.
+  const top = Math.min.apply(null, nodes.map(function(n){ return n.y - n.reach; }).concat(titles.map(function(t){ return t.y - 12; })));
+  const down = pad - top;
+  nodes.concat(titles, nodes.map(function(n){ return n.lab; }).filter(Boolean)).forEach(function(o){ o.y += down; });
+  const bottom = Math.max.apply(null, nodes.map(function(n){ return Math.max(n.y + n.reach, n.lab ? n.lab.y + 3 : 0); }));
+  return {width: W, height: Math.ceil(bottom + pad), titles: titles};
 }

@@ -258,7 +258,7 @@ def test_the_name_of_a_year_is_not_under_that_of_today(script: Script) -> None:
 # -- the network of groups -------------------------------------------------------------
 def test_nodes_gather_by_thread_and_along_links(script: Script) -> None:
     nodes = [
-        {"id": name, "thread": thread, "r": 10, "label": ""}
+        {"id": name, "thread": thread, "r": 10, "reach": 10, "label": ""}
         for name, thread in ("aA", "bA", "cB", "dC")
     ]
     links, threads = [{"a": "a", "b": "c", "w": 1}], [{"id": t} for t in "ABC"]
@@ -271,19 +271,108 @@ def test_nodes_gather_by_thread_and_along_links(script: Script) -> None:
 
 
 BELOW, ABOVE = [90, 110, 110, 130], [90, 70, 110, 90]
+RIGHT, LEFT = [110, 90, 150, 110], [50, 90, 90, 110]
 
 
 @pytest.mark.parametrize(
     ("taken", "place"),
     [
-        ([], 122),
-        ([BELOW], 85),
-        ([BELOW, ABOVE], None),
+        ([], {"anchor": "middle", "x": 100, "y": 123}),
+        ([BELOW], {"anchor": "middle", "x": 100, "y": 86}),
+        ([BELOW, ABOVE], {"anchor": "start", "x": 115, "y": 104}),
+        ([BELOW, ABOVE, RIGHT], {"anchor": "end", "x": 85, "y": 104}),
+        ([BELOW, ABOVE, RIGHT, LEFT], None),
     ],
 )
 def test_a_label_goes_where_there_is_room(
-    script: Script, taken: list[list[int]], place: int | None
+    script: Script, taken: list[list[int]], place: object
 ) -> None:
-    node = {"x": 100, "y": 100, "r": 10, "label": "Abc"}
-    call = "(n, taken) => { placeLabels([n], taken); return n.lab; }"
+    node = {"x": 100, "y": 100, "r": 10, "reach": 10, "label": "Abc"}
+    call = "(n, taken) => { placeLabels([n], taken, 900); return n.lab; }"
     assert script(call, node, taken) == place
+
+
+class Spot(TypedDict):
+    x: float
+    y: float
+
+
+class Node(Spot):
+    reach: float
+    lab: Spot | None
+
+
+class Network(TypedDict):
+    width: int
+    height: int
+    titles: list[Spot]
+    nodes: list[Node]
+    boxes: list[tuple[float, float, float, float]]
+
+
+THREADS = [{"id": t, "name": f"Thread {t} with a name"} for t in "ABCDE"]
+
+
+def network(script: Script, number: int, threads: int, room: int) -> Network:
+    nodes = [
+        {"id": f"n{i}", "thread": "ABCDE"[i % threads], "r": 9, "reach": 15}
+        | {"label": f"N. Somebody{i}"}
+        for i in range(number)
+    ]
+    links = [{"a": f"n{i}", "b": f"n{i + 1}", "w": 1} for i in range(0, number - 1, 3)]
+    call = """(nodes, ...rest) => {
+        const drawing = network(nodes, ...rest);
+        return {...drawing, nodes, boxes: [
+            ...nodes.map(nodeBox),
+            ...drawing.titles.map((t) => textBox(t.name, "title", t)),
+            ...nodes.filter((n) => n.lab).map((n) => textBox(n.label, "label", n.lab)),
+        ]};
+    }"""
+    return cast("Network", script(call, nodes, links, THREADS, room))
+
+
+@pytest.mark.parametrize(
+    ("number", "threads", "room", "height"),
+    [
+        (1, 1, 936, 100),
+        (4, 2, 936, 200),
+        (4, 2, 340, 220),
+        (12, 3, 936, 460),
+        (60, 5, 936, 760),
+        (60, 5, 340, 760),
+    ],
+)
+def test_the_drawing_of_the_groups_fits_what_is_in_it(
+    script: Script, number: int, threads: int, room: int, height: int
+) -> None:
+    drawing = network(script, number, threads, room)
+    assert drawing["width"] == (720 if (number, room) == (60, 340) else room)
+    assert drawing["height"] <= height
+    nodes, titles = drawing["nodes"], drawing["titles"]
+    assert len(titles) == threads
+    assert min(title["y"] for title in titles) >= 12
+    reaches = [node["y"] + node["reach"] for node in nodes]
+    assert drawing["height"] - 60 < max(reaches) <= drawing["height"]
+    for node in nodes:
+        assert node["reach"] <= node["x"] <= drawing["width"] - node["reach"]
+        assert node["y"] >= node["reach"]
+    if number <= 4 and room > 340:
+        assert all(node["lab"] for node in nodes)
+
+
+@pytest.mark.parametrize("room", [340, 936])
+@pytest.mark.parametrize("number", [4, 12, 20, 60])
+def test_no_title_or_label_covers_anything(
+    script: Script, number: int, room: int
+) -> None:
+    drawing = network(script, number, min(number // 2, 5), room)
+    boxes, nodes = drawing["boxes"], len(drawing["nodes"])
+    assert len(boxes) > nodes
+    for i, (left, top, right, bottom) in enumerate(boxes[nodes:], nodes):
+        for x0, y0, x1, y1 in boxes[:i]:
+            apart = left >= x1 or right <= x0 or top >= y1 or bottom <= y0
+            assert apart
+
+
+def test_without_groups_the_drawing_is_empty(script: Script) -> None:
+    assert network(script, 0, 1, 936)["titles"] == []

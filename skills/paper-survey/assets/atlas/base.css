@@ -95,10 +95,13 @@ dd a,.card a,footer a{color:var(--accent)}
 ol.steps{margin:0;padding-left:0;list-style:none;display:grid;gap:8px;counter-reset:s}
 ol.steps li{display:grid;grid-template-columns:22px 1fr;gap:6px;font-size:13.5px;counter-increment:s}
 ol.steps li::before{content:counter(s);font-family:var(--mono);font-size:11px;color:var(--c);border:1px solid var(--c);border-radius:50%;width:20px;height:20px;display:grid;place-items:center;margin-top:1px}
-table.grid{width:100%;border-collapse:collapse;font-size:13.5px}
+table.grid{width:100%;min-width:600px;border-collapse:collapse;font-size:13.5px}
 table.grid th,table.grid td{border-top:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
 table.grid th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:700}
-.tablewrap{overflow-x:auto;grid-column:1/-1}
+.tablewrap{grid-column:1/-1}
+/* A shadow on the side where there is more to scroll to; the plot has buttons for that. */
+.scrolls{overflow-x:auto;background:linear-gradient(to right,var(--surface) 40%,transparent) left/36px 100% no-repeat local,linear-gradient(to left,var(--surface) 40%,transparent) right/36px 100% no-repeat local,
+  linear-gradient(to right,rgba(0,0,0,.22),transparent) left/12px 100% no-repeat scroll,linear-gradient(to left,rgba(0,0,0,.22),transparent) right/12px 100% no-repeat scroll,var(--surface)}
 footer{font-size:12.5px;color:var(--muted);max-width:110ch}
 @media (prefers-reduced-motion:no-preference){.node circle,.node rect,.node path{transition:opacity .15s}}
 .msel{position:relative}

@@ -1,8 +1,7 @@
 /* research groups view (groups.js) */
 .gview{grid-column:1/-1;display:grid;gap:14px;min-width:0}
 .gmain{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-@media (min-width:1180px){.gmain{grid-template-columns:minmax(0,1fr) 400px;align-items:start}}
-#gsvg{width:100%;min-width:720px;height:auto;display:block}
+@media (min-width:1180px){.gmain{grid-template:auto 1fr/minmax(0,1fr) 400px;align-items:start}.gmain>.detail{grid-area:1/2/span 2}.gmain>.tablewrap{grid-column:1}}
 .gnode{cursor:pointer}
 .gnode.dim{opacity:.12}
 .gnode.hit .glabel,.gnode.sel .glabel{font-weight:700;fill:var(--accent)}

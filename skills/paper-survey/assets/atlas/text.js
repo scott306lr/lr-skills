@@ -63,7 +63,7 @@ function cardTable(table, chip){
   const n = Math.max.apply(null, rows.map(function(r){ return (r.cells || []).length; }).concat(names.length));
   const columns = Array.from({length: n}, function(_, i){ return i; });
   const cited = rows.some(function(r){ return (r.refs || []).length; });
-  return '<div class="tablewrap card"><table class="grid"><thead><tr>' +
+  return '<div class="tablewrap card scrolls"><table class="grid"><thead><tr>' +
     columns.map(function(i){ return "<th>" + rich(names[i], chip) + "</th>"; }).join("") + (cited ? "<th>Read</th>" : "") + "</tr></thead><tbody>" +
     rows.map(function(r){
       return "<tr>" + columns.map(function(i){ const cell = rich((r.cells || [])[i], chip); return "<td>" + (i === 0 ? "<strong>" + cell + "</strong>" : cell) + "</td>"; }).join("") +

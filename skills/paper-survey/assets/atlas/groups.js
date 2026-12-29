@@ -13,7 +13,7 @@ DATA.papers.forEach(function(p){
   (p.people || []).forEach(function(a){ const g = (PEOPLE[a] || {}).group; if (g != null) gs[g] = 1; });
   WORK_ALL_GROUPS[p.key] = Object.keys(gs).map(Number);
 });
-const gstate = {mode: store.get(NSKEY + "gmode") || "groups", coauth: true, cites: false, min: 1, sel: null, pos: {}};
+const gstate = {mode: store.get(NSKEY + "gmode") || "groups", coauth: true, cites: false, min: 1, sel: null, drawn: {}};
 
 function gvisible(g){ return g.works.some(function(k){ return P[k] && visible(P[k]); }); }
 function gmatch(g){
@@ -73,7 +73,9 @@ function pie(g, cx, cy, r, mix){
   });
 }
 
-const GW = 980, GH = 680;
+const NAME_ALL = 12;   // of so few nodes each has a label, else only the larger ones
+const ringWidth = function(n){ return n.ring ? Math.min(4, 0.6 + 0.5 * Math.log2(1 + n.ring)) : 0; };
+const ringRadius = function(n){ return n.ring ? n.r + 2.5 + Math.min(6, 1.4 * Math.log2(1 + n.ring)) : n.r; };
 function gnodes(){
   if (gstate.mode === "people"){
     const ids = Object.keys(PEOPLE).filter(function(a){ return recurring(PEOPLE[a]); });
@@ -82,12 +84,14 @@ function gnodes(){
       p.works.forEach(function(k){ if (P[k]) mix[P[k].thread] = (mix[P[k].thread] || 0) + 1; });
       const th = Object.keys(mix).sort(function(x, y){ return mix[y] - mix[x]; })[0];
       return {id: "p:" + a, person: a, thread: th, r: 4 + 3.2 * Math.sqrt(p.works.length), mix: mix, works: p.works,
-              label: p.works.length >= 2 ? surname(p.name) : ""};
+              label: ids.length <= NAME_ALL || p.works.length >= 2 ? surname(p.name) : ""};
     });
   }
-  return GROUPS.filter(function(g){ return g.works.length >= gstate.min; }).map(function(g){
+  const shown = GROUPS.filter(function(g){ return g.works.length >= gstate.min; });
+  const named = function(g){ return shown.length <= NAME_ALL || g.works.length >= 2 || g.other.count >= 12; };
+  return shown.map(function(g){
     return {id: "g:" + g.id, group: g, thread: g.thread, r: 5 + 4.2 * Math.sqrt(g.works.length), mix: g.threads, works: g.works,
-            ring: g.other.count, label: (g.works.length >= 2 || g.other.count >= 12) ? surname((PEOPLE[g.members[0]] || {}).name || g.label) : ""};
+            ring: g.other.count, label: named(g) ? surname((PEOPLE[g.members[0]] || {}).name || g.label) : ""};
   });
 }
 function glinks(){
@@ -109,28 +113,23 @@ function glinks(){
 
 function drawGroups(){
   const svg = document.getElementById("gsvg"); if (!svg) return;
-  svg.innerHTML = "";
-  svg.setAttribute("viewBox", "0 0 " + GW + " " + GH);
-  const nodes = gnodes(), links = glinks();
-  const key = gstate.mode + gstate.min + gstate.coauth;
-  if (!gstate.pos[key]){
+  const room = svg.parentNode.clientWidth, key = [gstate.mode, gstate.min, gstate.coauth, room].join();
+  const links = glinks();
+  if (gstate.drawn.key !== key){
+    const nodes = gnodes();
+    nodes.forEach(function(n){ n.reach = ringRadius(n) + ringWidth(n) / 2; });
     // Springs follow co-authorship only, so citations do not pull unrelated labs together.
-    spread(nodes, links.filter(function(l){ return l.kind === "co"; }), DATA.threads, GW, GH);
-    fit(nodes, GW, GH);
-    gstate.pos[key] = {}; nodes.forEach(function(n){ gstate.pos[key][n.id] = [n.x, n.y]; });
+    const net = network(nodes, links.filter(function(l){ return l.kind === "co"; }), DATA.threads, room);
+    gstate.drawn = Object.assign({key: key, nodes: nodes}, net);
   }
-  const pos = gstate.pos[key], idx = {};
-  nodes.forEach(function(n){ const xy = pos[n.id] || [GW / 2, GH / 2]; n.x = xy[0]; n.y = xy[1]; idx[n.id] = n; });
-  const gT = el("g", {}, svg), gL = el("g", {}, svg), gN = el("g", {}, svg), reserved = [];
-  ORDER.forEach(function(t){              // cluster title above each thread's nodes; node labels avoid it
-    const ns = nodes.filter(function(n){ return n.thread === t; }); if (!ns.length) return;
-    const cx = ns.reduce(function(s, n){ return s + n.x; }, 0) / ns.length;
-    const y = Math.max(14, Math.min.apply(null, ns.map(function(n){ return n.y - n.r; })) - 10);
-    const w = THREADS[t].name.length * 7.2;
-    reserved.push([cx - w / 2, y - 12, cx + w / 2, y + 3]);
-    el("text", {x: cx, y: y, "text-anchor": "middle", class: "gcluster", fill: tcol(t)}, gT).textContent = THREADS[t].name;
+  const net = gstate.drawn, nodes = net.nodes, idx = {};
+  nodes.forEach(function(n){ idx[n.id] = n; });
+  svg.innerHTML = "";
+  svg.setAttribute("viewBox", "0 0 " + net.width + " " + net.height); svg.setAttribute("width", net.width); svg.setAttribute("height", net.height);
+  const gT = el("g", {}, svg), gL = el("g", {}, svg), gN = el("g", {}, svg);
+  net.titles.forEach(function(t){
+    el("text", {x: t.x, y: t.y, "text-anchor": "middle", class: "gcluster", fill: tcol(t.id)}, gT).textContent = t.name;
   });
-  placeLabels(nodes, reserved);
   links.forEach(function(l){
     const a = idx[l.a], b = idx[l.b]; if (!a || !b) return;
     el("line", {x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "glink " + l.kind, "data-a": l.a, "data-b": l.b,
@@ -138,9 +137,9 @@ function drawGroups(){
   });
   nodes.forEach(function(n){
     const g = el("g", {class: "gnode", tabindex: 0, role: "button", "data-id": n.id}, gN);
-    if (n.ring) el("circle", {cx: n.x, cy: n.y, r: n.r + 2.5 + Math.min(6, 1.4 * Math.log2(1 + n.ring)), fill: "none", stroke: "var(--muted)", "stroke-width": Math.min(4, 0.6 + 0.5 * Math.log2(1 + n.ring)), opacity: .45}, g);
+    if (n.ring) el("circle", {cx: n.x, cy: n.y, r: ringRadius(n), fill: "none", stroke: "var(--muted)", "stroke-width": ringWidth(n), opacity: .45}, g);
     pie(g, n.x, n.y, n.r, n.mix);
-    if (n.lab) el("text", {x: n.x, y: n.lab, "text-anchor": "middle", class: "glabel"}, g).textContent = n.label;
+    if (n.lab) el("text", {x: n.lab.x, y: n.lab.y, "text-anchor": n.lab.anchor, class: "glabel"}, g).textContent = n.label;
     let tip;
     if (n.group){
       const gg = n.group;
@@ -157,6 +156,7 @@ function drawGroups(){
     g.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); pick(); } });
   });
   gfilter();
+  markHeight($(".gmain"));
 }
 
 function gfilter(){
@@ -257,7 +257,7 @@ function ginfoHTML(){
 }
 function renderGinfo(){
   const box = document.getElementById("ginfo"); if (!box) return;
-  box.innerHTML = ginfoHTML();
+  box.innerHTML = ginfoHTML(); box.scrollTop = 0;
   const mark = document.getElementById("gmark");
   if (mark) mark.onclick = function(){
     const g = GROUPS[gstate.sel];
@@ -272,12 +272,13 @@ function gselect(id){
 }
 
 function gtableHTML(){
-  return '<table class="grid" id="gtable"><thead><tr><th>#</th><th>Group</th><th>Affiliation</th><th>Mapped</th><th>Other in survey</th><th>Threads</th><th>Years</th><th>Core people</th></tr></thead><tbody>' +
+  const placed = GROUPS.some(function(g){ return g.affiliations.length; });  // S2 may not have said
+  return '<table class="grid" id="gtable"><thead><tr><th>#</th><th>Group</th>' + (placed ? "<th>Affiliation</th>" : "") + '<th>Mapped</th><th>Other in survey</th><th>Threads</th><th>Years</th><th>Core people</th></tr></thead><tbody>' +
     GROUPS.map(function(g){
       const ys = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);
       const flags = g.members.some(function(a){ return PEOPLE[a] && (PEOPLE[a].merge || PEOPLE[a].split); });
-      return '<tr data-g="' + g.id + '" tabindex="0"><td class="meta">' + (g.id + 1) + "</td><td><strong>" + esc((PEOPLE[g.members[0]] || {}).name || g.label) + "</strong>" + (flags ? ' <span class="warn-mark" title="a member has an identity flag">⚠</span>' : "") + "</td><td>" + esc(g.affiliations[0] || "") +
-        "</td><td>" + g.works.length + "</td><td>" + g.other.count + "</td><td>" + mixBar(g.threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
+      return '<tr data-g="' + g.id + '" tabindex="0"><td class="meta">' + (g.id + 1) + "</td><td><strong>" + esc((PEOPLE[g.members[0]] || {}).name || g.label) + "</strong>" + (flags ? ' <span class="warn-mark" title="a member has an identity flag">⚠</span>' : "") + "</td>" + (placed ? "<td>" + esc(g.affiliations[0] || "") + "</td>" : "") +
+        "<td>" + g.works.length + "</td><td>" + g.other.count + "</td><td>" + mixBar(g.threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
         "</td><td>" + g.members.slice(0, 4).map(function(a){ return esc((PEOPLE[a] || {}).name || a); }).join(", ") + (g.members.length > 4 ? " +" + (g.members.length - 4) : "") + "</td></tr>";
     }).join("") + "</tbody></table>";
 }
@@ -295,9 +296,9 @@ if (GROUPS.length) addTab("groups", "Research groups", function(){
       '<label class="tog"><input type="checkbox" id="gci"' + (gstate.cites ? " checked" : "") + "> all citation links</label>" +
       '<span class="group"><span class="lbl">Min. mapped works</span><select id="gmin">' + [1, 2, 3].map(function(n){ return '<option value="' + n + '"' + (gstate.min === n ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></span>" +
       '<span class="hint">Thread chips and search above filter this view too.</span></div>' +
-    '<div class="gmain"><div class="board"><div class="scroller"><svg id="gsvg" role="img" aria-label="Network of research groups"></svg></div><div class="legend">' + legend + "</div></div>" +
-    '<aside class="detail" id="ginfo" aria-live="polite"></aside></div>' +
-    '<div class="tablewrap card">' + gtableHTML() + "</div></div>";
+    '<div class="gmain"><div class="board"><div class="scroller scrolls"><svg id="gsvg" role="img" aria-label="Network of research groups"></svg></div><div class="legend">' + legend + "</div></div>" +
+    '<aside class="detail" id="ginfo" aria-live="polite"></aside>' +
+    '<div class="tablewrap card scrolls">' + gtableHTML() + "</div></div></div>";
 }, function(panel){
   panel.querySelectorAll("[data-mode]").forEach(function(b){ b.onclick = function(){
     gstate.mode = b.dataset.mode; store.set(NSKEY + "gmode", gstate.mode); gstate.sel = null; renderTab(); }; });
@@ -310,6 +311,7 @@ if (GROUPS.length) addTab("groups", "Research groups", function(){
   });
   drawGroups(); renderGinfo();
 });
+ON_RESIZE.push(drawGroups);
 document.addEventListener("click", function(e){
   const b = e.target.closest(".gchip"); if (!b) return;
   const remount = state.tab !== "groups" || gstate.mode !== "groups";
