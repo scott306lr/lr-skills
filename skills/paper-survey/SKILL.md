@@ -6,10 +6,14 @@ disable-model-invocation: true
 
 # Paper survey
 
-**You find; the human reads.** The human sets the question, the scope and the papers
-that must be in, and corrects the result at the end. You grade every paper yourself and
-run the loop to completion. In between, ask only when the direction truly branches, once
-and with all the options.
+**You find; the human steers and reads.** The human sets the question, the scope and the
+papers that must be in, steers at two check-ins (step 3), and corrects the result at the
+end. You grade every paper yourself and run all the rest without a stop. Ask in between
+only when the direction truly branches, once and with all the options.
+
+**Never wait where nobody is.** In a headless run, where you may have no tool to ask with,
+or when a question is refused or comes back without an answer, go on with what you
+recommend, and say so in the summary.
 
 ## The program
 
@@ -111,14 +115,32 @@ grade the top of the list without gaps. Two flags do not wait for it: `--reviewe
 you read every title that is left and none matters, and `--early` when the human wants a
 small survey.
 
-When the question, scope, target or criteria change, the grades from before are in
-doubt. `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every
-paper on the list, with the same grade if it holds, and list again. Once a batch moves none
-in or out of the survey, `init DIR --grades-hold` says that the others hold. A wider scope
-does not steer that order, so look for what it lets in with `--title WORDS` as well. When
-only the wording changes, give `--grades-hold` along with it.
+When the question, scope, target or criteria change, the grades from before are in doubt,
+and `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every
+paper listed, the same again if it holds, until two lists in a row move none in or out of
+the survey. Then `init DIR --grades-hold` keeps the rest. That order does not know the
+scope, so find what a wider one lets in with `--title WORDS`. When only the wording
+changes, give `--grades-hold` along with it.
 
-Done when the frontier is empty.
+Done when the frontier is empty, no grade is in doubt, and a check-in that is due is over.
+
+### Check in, twice
+
+Stop when the first searches are graded, before you trace anything, and again when the
+first traced round is graded, unless the human asked for no stops. The `next:` line does
+not know of this and names the step after it. `show DIR survey --min-grade 4` has the
+papers, and `show DIR left-out --min-grade 2 --top 15` the closest calls. Say on one
+screen:
+
+- the question and the criteria, as you read them now;
+- the most important papers so far, by thread, with a clause each on why it matters;
+- the closest calls that you left out, and why;
+- two or three searches you would add, and what you would narrow or widen.
+
+End with one question that "yes" can answer: whether to go on as you recommend. The human
+may instead raise or lower papers, change the question, scope, target or criteria, add or
+drop searches, or say how wide to go. Do that with `init` first, as a grade counts for the
+question of its time, then `triage`, then `seed`, and go on from the `next:` line.
 
 ## 4. Trace, and repeat
 
@@ -181,6 +203,7 @@ One coherent account of the field as it stands, with these sections:
 - **Possibilities the survey opens**: untested directions, best supported first.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
   grade 4 and up but was not read in depth, what S2 lacks, and what had no references.
+  Also what the human changed at a check-in, or that nobody was there to answer.
 
 Write Open questions and Possibilities as numbered lists (`1. **Title.** body`, citing
 notes as `@key`), which the atlas shows as cards.

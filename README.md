@@ -63,6 +63,10 @@ page is detail.
    to 5 by title and abstract. From 3 up it is in the survey. What is tied to it by
    citations, or reads like it, comes first in the list, and after enough papers in a row
    that do not belong the rest may stay unread. The summary says how many.
+   **Then you steer.** Claude shows the most important papers so far, the closest calls it
+   left out and the searches it would add. Say yes, or change the question, the criteria,
+   the searches or any grade. It asks once more after the first round of citations and then
+   runs to the end. For a survey without stops, say so when you start.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
    and 3 repeat until new rounds bring no more of them.
 4. **Read the core.** One reader per sub-topic takes the full text and fills in a
@@ -73,7 +77,7 @@ page is detail.
    sub-topic and in a ranked list, with the citation links and the research groups. Cut
    it to the papers that matter most, or show them all.
 
-Claude gives the grades, and you correct them at the end. They rest on
+Claude gives the grades, and you correct them on the way and at the end. They rest on
 abstracts for most papers, so read the ones that matter to you yourself.
 
 ## What you get
