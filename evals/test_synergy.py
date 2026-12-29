@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from evals.synergy import Synergy
+from evals.synergy import Listed, Synergy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,6 +20,7 @@ def work(n: int, words: int, cites: list[int], *, is_oa: bool = True) -> object:
     return {
         "id": f"https://openalex.org/W{n}",
         "title": f"Work {n}",
+        "doi": None if n == 3 else f"https://doi.org/10.1000/W{n}",
         "publication_year": 2020,
         "cited_by_count": n,
         "referenced_works": [f"https://openalex.org/W{c}" for c in cites],
@@ -54,15 +55,20 @@ class Site:
             with zipfile.ZipFile(archive, "w") as z:
                 z.writestr("works_0.json", json.dumps(WORKS))
             topic = {"domain": "Social Sciences", "field": "Psychology"}
-            named = {what: {"display_name": name} for what, name in topic.items()}
+            about = {
+                "title": f"What {review} found",
+                "doi": f"https://doi.org/10.1000/{review}",
+                "publication_year": 2021,
+                "primary_topic": {
+                    what: {"display_name": name} for what, name in topic.items()
+                },
+            }
             rows = "".join(
                 f"https://openalex.org/w{n},{int(n != 4)}\r\n" for n in range(1, 7)
             )
             for name, content in {
                 "labels.csv": f"openalex_id,label_included\r\n{rows}".encode(),
-                "metadata_publication.json": json.dumps(
-                    {"primary_topic": named}
-                ).encode(),
+                "metadata_publication.json": json.dumps(about).encode(),
                 "works_1.zip": archive.getvalue(),
             }.items():
                 self.add(f"plus/{review}", name, content)
@@ -96,6 +102,21 @@ def test_all_records_can_be_had_too(tmp_path: Path) -> None:
         ("1", "2"),
         ("1", "5"),
     ]
+
+
+def test_the_list_of_the_experts_has_every_paper_they_included(tmp_path: Path) -> None:
+    site = Site()
+    experts = Synergy(tmp_path, site.get).experts("Clark_2021")
+    assert len(site.asked) == 4  # the listing, and three files of this review
+    review = Listed("What Clark_2021 found", "10.1000/Clark_2021", 2021)
+    assert experts.review == review
+    assert experts.included == (
+        Listed("Work 1", "10.1000/W1", 2020),
+        Listed("Work 2", "10.1000/W2", 2020),
+        Listed("Work 3", "", 2020),
+        Listed("Work 5", "10.1000/W5", 2020),  # not open access
+        Listed("Work 6", "10.1000/W6", 2020),  # hardly an abstract
+    )
 
 
 def test_the_test_split_is_not_even_fetched_unless_asked_for(tmp_path: Path) -> None:

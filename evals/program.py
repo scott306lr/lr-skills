@@ -14,12 +14,13 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
-from paper_survey.folder import GRADES, IN_SURVEY, TO_TRACE, Survey
+from paper_survey.folder import GRADES, IN_SURVEY, TO_TRACE, Survey, normal_title
 from paper_survey.stopping import enough
 from paper_survey.world import World
 
@@ -39,9 +40,14 @@ _GRADES = {True: TO_TRACE, False: IN_SURVEY - 1}
 
 # After how many papers in a row that do not belong it lets the rest go unread.
 STOP_RULE = enough
-# The grade from which the citations of a paper are followed, and the one from which it
-# is in the survey.
-FOLLOWED, KEPT = TO_TRACE, IN_SURVEY
+# The best grade, the one from which the citations of a paper are followed, and the one
+# from which it is in the survey.
+BEST, FOLLOWED, KEPT = GRADES[-1], TO_TRACE, IN_SURVEY
+# To the program two titles that are the same are one work when they are at least so
+# long, in letters and digits, and of one year. Shorter ones, such as "Editorial", may
+# be the same by accident. The year is left out here, as a preprint and what came of it,
+# or two sources, often differ in it.
+_TELLING_TITLE = 24
 
 
 def version() -> str:
@@ -164,6 +170,12 @@ def _sent(pid: str, p: Paper) -> S2Paper:
     return cast("S2Paper", cast("object", said))
 
 
+def telling_title(title: str) -> str:
+    """The same for titles that name one work, and "" for one too short to tell."""
+    plain = normal_title(title)
+    return plain if len(plain) >= _TELLING_TITLE else ""
+
+
 def grade_rules() -> str:
     """What the skill tells Claude about the grades, word for word."""
     skill = ROOT / "skills" / "paper-survey" / "SKILL.md"
@@ -191,6 +203,34 @@ def _opened(folder: Path) -> Generator[Survey]:
         skip = shutil.ignore_patterns(".cache", "notes", "*.html")
         _ = shutil.copytree(folder, copy, ignore=skip, dirs_exist_ok=True)
         yield Survey.open(Path(copy), _world())
+
+
+@dataclass(frozen=True)
+class Held:
+    """A paper in a survey folder, and what became of it."""
+
+    title: str
+    doi: str  # "" when the survey has none
+    year: int | None
+    grade: int | None  # None while nobody has judged it
+    is_unread: bool = False  # a rule gave the grade, and nobody has read the title
+    is_followed: bool = False  # its references were brought in
+
+
+def read_papers(folder: Path) -> list[Held]:
+    """All papers of a survey folder."""
+    with _opened(folder) as survey:
+        return [
+            Held(
+                p.title,
+                p.doi,
+                p.year,
+                p.grade,
+                is_unread=p.is_set_aside_unread,
+                is_followed="backward" in p.traced,
+            )
+            for p in survey.papers.values()
+        ]
 
 
 def read_survey(folder: Path) -> Review:

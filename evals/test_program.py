@@ -12,7 +12,13 @@ from paper_survey import cli
 from paper_survey.world import World
 
 from evals import __main__ as command
-from evals.program import ProgramOrder, read_survey
+from evals.program import (
+    Held,
+    ProgramOrder,
+    read_papers,
+    read_survey,
+    telling_title,
+)
 from evals.simulation import Corpus
 from evals.support import paper
 
@@ -100,6 +106,34 @@ def test_papers_that_a_rule_set_aside_have_no_label(survey: Path) -> None:
     for folder, how, judged in ((survey, "--reviewed", 50), (unread, "--early", 10)):
         assert cli.main(["set-aside", str(folder), how], World()) == 0
         assert len(read_survey(folder).corpus.papers) == judged
+
+
+@pytest.mark.parametrize(("length", "works"), [(23, 2), (24, 1)])
+def test_a_title_tells_works_apart_when_it_does_to_the_program(
+    length: int, works: int, tmp_path: Path
+) -> None:
+    title = "f" * length
+    twins = tuple(replace(paper(pid, "frogs"), title=title) for pid in "ab")
+    _ = ProgramOrder(Corpus(twins, ()), lots, str(tmp_path))
+    assert len(read_papers(tmp_path / "survey")) == works
+    assert telling_title(f"{title.upper()}!") == (title if works == 1 else "")
+
+
+def test_the_papers_of_a_survey_come_with_what_became_of_them(survey: Path) -> None:
+    assert cli.main(["set-aside", str(survey), "--early"], World()) == 0
+    papers = {p.title: p for p in read_papers(survey)}
+    assert len(papers) == 50
+
+    def became(grade: int, *, is_unread: bool, is_followed: bool) -> Held:
+        return Held("", "", 2020, grade, is_unread, is_followed)
+
+    fates = {
+        "frogs and ponds in1": became(4, is_unread=False, is_followed=True),
+        "trains and rails out0": became(2, is_unread=False, is_followed=False),
+        "trains and rails out9": became(1, is_unread=True, is_followed=False),
+    }
+    for title, fate in fates.items():
+        assert replace(papers[title], title="") == fate
 
 
 def test_the_commands_measure_a_survey_and_compare(

@@ -7,8 +7,9 @@ are read. What makes the official benchmark is taken from version 2.3 of the pac
 (github.com/asreview/synergy-dataset-py at commit 34375b68771f): which records count,
 how many included ones a review needs, and the split.
 
-What is downloaded is only ever parsed as JSON and CSV, and what an order may use of it
-is kept in ~/.cache/paper-survey-evals.
+What is downloaded is only ever parsed as JSON and CSV. What an order may use of it is
+kept in ~/.cache/paper-survey-evals, and so is what names the papers and the review,
+which is for `experts` alone.
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ import re
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from evals.simulation import Corpus, Paper, Review
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from http.client import HTTPResponse
 
 _log = logging.getLogger(__name__)
@@ -36,7 +38,7 @@ _log = logging.getLogger(__name__)
 VERSION = "4.0"
 # Of what is kept of it. Raise this when `_Kept` changes, or how `_fetch` fills it, and
 # the data is fetched anew.
-_FORMAT = 1
+_FORMAT = 2
 CACHE = Path.home() / ".cache" / "paper-survey-evals"
 _DOWNLOADS = 4  # at a time, to be polite
 
@@ -119,27 +121,37 @@ class _Topic(TypedDict):
     field: dict[str, str]
 
 
-class _Publication(TypedDict):
+class _Named(TypedDict):
+    """What OpenAlex says of any work, a review too."""
+
+    title: str | None
+    doi: str | None  # as a link
+    publication_year: int | None
+
+
+class _Publication(_Named):
     primary_topic: _Topic | None
 
 
-class _Work(TypedDict):
-    """A work as OpenAlex describes it, with the abstract as SYNERGY+ cleaned it."""
+class _Work(_Named):
+    """A work that was screened, with the abstract as SYNERGY+ cleaned it."""
 
     id: str
-    title: str | None
-    publication_year: int | None
     cited_by_count: int
     referenced_works: list[str] | None
     open_access: dict[str, object] | None
     abstract_inverted_index_cleaned: dict[str, list[int]] | None
 
 
-class _Record(TypedDict):
-    id: str
+class _Name(TypedDict):
     title: str
-    abstract: str
+    doi: str
     year: int | None
+
+
+class _Record(_Name):
+    id: str
+    abstract: str
     cites: int
     references: list[str]  # only those in the review
     included: bool
@@ -147,9 +159,27 @@ class _Record(TypedDict):
 
 
 class _Kept(TypedDict):
+    review: _Name
     domain: str
     field: str
     records: list[_Record]
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A paper as a list of references names it."""
+
+    title: str
+    doi: str  # such as "10.1145/3530019.3530028", or "" when there is none
+    year: int | None
+
+
+@dataclass(frozen=True)
+class Experts:
+    """A review, and what it included of all that the experts saw."""
+
+    review: Listed
+    included: tuple[Listed, ...]
 
 
 def _get(path: str) -> bytes:
@@ -178,6 +208,18 @@ def _abstract(index: dict[str, list[int]] | None) -> str:
     return " ".join(word for _, word in placed)
 
 
+def _name(work: _Named) -> _Name:
+    return {
+        "title": work["title"] or "",
+        "doi": (work["doi"] or "").rpartition("doi.org/")[2],
+        "year": work["publication_year"],
+    }
+
+
+def _listed(name: _Name) -> Listed:
+    return Listed(name["title"], name["doi"], name["year"])
+
+
 def _is_open(work: _Work, abstract: str) -> bool:
     """`Dataset.iter` in synergy_dataset/base.py."""
     enough = len(abstract.split()) >= _MIN_WORDS or len(abstract) >= _MIN_CHARACTERS
@@ -193,10 +235,9 @@ def _records(works: Collection[_Work], labels: Mapping[str, bool]) -> list[_Reco
         abstract = _abstract(work["abstract_inverted_index_cleaned"])
         out.append(
             {
+                **_name(work),
                 "id": work["id"],
-                "title": work["title"] or "",
                 "abstract": abstract,
-                "year": work["publication_year"],
                 "cites": work["cited_by_count"],
                 "references": sorted(ids.intersection(work["referenced_works"] or ())),
                 "included": labels[work["id"].lower()],
@@ -226,14 +267,16 @@ class Synergy:
             for name in files
             if (name in _TEST) == (split == "test") and (not only or name in only)
         )
-        missing = [name for name in names if not self._path(name).is_file()]
-        if missing:
-            _log.info("downloading %d reviews to %s", len(missing), self._folder)
-        with ThreadPoolExecutor(_DOWNLOADS) as pool:
-            for job in [pool.submit(self._fetch, n, files[n]) for n in missing]:
-                job.result()
+        self._fetch_missing(names, files)
         loaded = (self._load(name, which) for name in names)
         return [r for r in loaded if len(r.included) >= _MIN_INCLUDED]
+
+    def experts(self, name: str) -> Experts:
+        """What a review of either split included, with or without an abstract."""
+        self._fetch_missing([name], self._files())
+        kept = self._kept(name)
+        included = (_listed(r) for r in kept["records"] if r["included"])
+        return Experts(_listed(kept["review"]), tuple(included))
 
     def _path(self, name: str) -> Path:
         return self._folder / f"{name}.json"
@@ -263,9 +306,20 @@ class Synergy:
             raise ValueError(msg)
         return content
 
+    def _fetch_missing(
+        self, names: Sequence[str], files: Mapping[str, Mapping[str, _File]]
+    ) -> None:
+        missing = [name for name in names if not self._path(name).is_file()]
+        if missing:
+            _log.info("downloading %d reviews to %s", len(missing), self._folder)
+        with ThreadPoolExecutor(_DOWNLOADS) as pool:
+            for job in [pool.submit(self._fetch, n, files[n]) for n in missing]:
+                job.result()
+
     def _fetch(self, name: str, files: Mapping[str, _File]) -> None:
-        about = self._download(files["metadata_publication.json"])
-        topic = cast("_Publication", json.loads(about))["primary_topic"]
+        sent = self._download(files["metadata_publication.json"])
+        about = cast("_Publication", json.loads(sent))
+        topic = about["primary_topic"]
         sheet = self._download(files["labels.csv"]).decode("utf-8")
         labels = {
             row["openalex_id"].lower(): row["label_included"] == "1"
@@ -278,6 +332,7 @@ class Synergy:
             for work in _works(self._download(file))
         }
         kept: _Kept = {
+            "review": _name(about),
             "domain": topic["domain"]["display_name"] if topic else "",
             "field": topic["field"]["display_name"] if topic else "",
             "records": _records(works.values(), labels),
@@ -285,8 +340,11 @@ class Synergy:
         _write(self._path(name), json.dumps(kept).encode())
         _log.info("  %s", name)
 
+    def _kept(self, name: str) -> _Kept:
+        return cast("_Kept", json.loads(self._path(name).read_bytes()))
+
     def _load(self, name: str, which: Records) -> Review:
-        kept = cast("_Kept", json.loads(self._path(name).read_bytes()))
+        kept = self._kept(name)
         of_review = [r for r in kept["records"] if r["open"] or which == "all"]
         ids = {r["id"] for r in of_review}
         return Review(

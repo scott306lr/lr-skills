@@ -15,5 +15,17 @@
       "scope": "Empirical research on automated unit testing or automated acceptance testing practices, with an industry focus.",
       "criterion": "A paper matters when it studies, empirically, a testing practice used in unit testing or in acceptance testing, such as test-driven or behaviour-driven development."
     }
+  },
+  "surveys": {
+    "van_Heugten_Breurkes_2022": {
+      "question": "Which practices of automated unit testing are similar to practices of automated acceptance testing, so that skills carry over from one level to the other?",
+      "scope": "In: empirical research with an industry focus on a practice of automated unit testing or of automated acceptance testing, published up to 2022. Out: literature reviews, and anything published after 2022.",
+      "criterion": "A paper matters when it gives empirical evidence, of use to industry, on a testing practice (such as test-first or model-based testing) at the unit or at the acceptance level. One of the two levels is enough."
+    },
+    "Zakeri-Nasrabadi_2023a": {
+      "question": "Which datasets of code smells are there, how were they validated, and are they adequate for evaluating tools that detect code smells?",
+      "scope": "In: datasets of code smells, and studies that build one to train or evaluate a detection tool, published up to 2023. Out: literature reviews, and anything published after 2023.",
+      "criterion": "A paper matters when it creates a dataset of code smells, or shows how the smells in one were validated or how adequate it is: its size, the kinds and severity of the smells, the projects, and the ratio of smelly to clean samples."
+    }
   }
 }

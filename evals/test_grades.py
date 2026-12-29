@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from evals import __main__ as command
-from evals.frames import GRADES, Frame
+from evals.frames import GRADES, SURVEYS, Frame
 from evals.grades import Key, auc, draw, kappa, parse, sheet
 from evals.program import grade_rules, rules_in
 from evals.simulation import Corpus, Review
@@ -73,7 +73,7 @@ def test_the_rules_are_those_of_the_skill() -> None:
 
 
 def test_every_frame_is_complete() -> None:
-    for frame in GRADES.values():
+    for frame in (*GRADES.values(), *SURVEYS.values()):
         assert frame.keys() == Frame.__annotations__.keys()
         assert all(frame.values())
 

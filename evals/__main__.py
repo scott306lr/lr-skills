@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
-from evals import frames, grades, program, synergy
+from evals import frames, grades, program, recall, synergy
 from evals.report import Results, compare, report
 from evals.run import MOST_WORKERS, ORDERS, PROGRAM, measure
 
@@ -83,6 +83,9 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where it goes")
     p = commands.add_parser("grades", help="hold the grades against the experts")
     _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where they are")
+    p = commands.add_parser("recall", help="what a finished survey has of a review")
+    _ = p.add_argument("review", choices=list(frames.SURVEYS))
+    _ = p.add_argument("dir", type=Path, help="the survey, which is only read")
     return ap
 
 
@@ -128,6 +131,9 @@ def main(argv: Sequence[str]) -> int:
             text = _draw(args)
         case "grades":
             text = grades.report(grades.read(args.dir))
+        case "recall":
+            experts = synergy.Synergy().experts(args.review)
+            text = recall.report(experts, program.read_papers(args.dir))
         case _:
             text = _screen(args)
     _ = sys.stdout.write(text + "\n")
