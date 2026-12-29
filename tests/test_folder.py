@@ -166,6 +166,68 @@ def test_a_folder_nobody_may_write_to_can_be_read(old: Folder) -> None:
         old.dir.chmod(0o755)
 
 
+# -- the verdicts of older folders ----------------------------------------------------
+BY_TITLE = "discard-rest all (title-reviewed)"
+UNREAD = "discard-rest max_conn=1000"
+# What a folder may say of a paper: its decision, its relevance, and the rule that made
+# the decision, which a later one by a reader left in place.
+VERDICTS: dict[str, tuple[str | None, int | None, str]] = {
+    "keep5": ("keep", 5, ""),
+    "keep4": ("keep", 4, UNREAD),
+    "keep3": ("keep", 3, BY_TITLE),
+    "keep2": ("keep", 2, ""),
+    "keep1": ("keep", 1, ""),
+    "keep0": ("keep", None, ""),
+    "maybe5": ("maybe", 5, ""),
+    "maybe1": ("maybe", 1, ""),
+    "maybe0": ("maybe", None, ""),
+    "discard4": ("discard", 4, ""),
+    "discard2": ("discard", 2, ""),
+    "discard1": ("discard", 1, ""),
+    "discard0": ("discard", None, ""),
+    "title1": ("discard", 1, BY_TITLE),
+    "unread1": ("discard", 1, UNREAD),
+    "new4": (None, 4, ""),
+    "new0": (None, None, ""),
+}
+
+
+@pytest.fixture
+def verdicts(folder: Folder) -> Folder:
+    """An older folder with a paper for each verdict there may be."""
+    lines: list[str] = []
+    for pid, (decision, relevance, rule) in VERDICTS.items():
+        paper = {
+            **record(pid, f"Paper {pid}"),
+            "relevance": relevance,
+            "decision": decision,
+            "pass": 1 if decision else 0,
+            "thread": None,
+            **({"triage_rule": rule} if rule else {}),
+        }
+        lines.append(json.dumps(paper) + "\n")
+    text = "".join(lines)
+    _ = (folder.dir / "papers.jsonl").write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_every_paper_of_an_older_folder_is_in_one_list(verdicts: Folder) -> None:
+    def those(*decisions: str | None) -> set[str]:
+        return {pid for pid, (said, *_) in VERDICTS.items() if said in decisions}
+
+    assert set(verdicts.listed("keeps")) == those("keep")
+    assert set(verdicts.listed("maybes")) == those("maybe")
+    assert set(verdicts.listed("discarded")) == those("discard")
+    assert set(verdicts.listed("frontier")) == those(None)
+
+
+def test_a_change_leaves_the_verdicts_on_other_papers(verdicts: Folder) -> None:
+    before = verdicts.papers()
+    _ = verdicts.judge("new0 5 keep A")
+    after = verdicts.papers()
+    assert {pid for pid in before if before[pid] != after[pid]} == {"new0"}
+
+
 # -- a change is made whole or not at all --------------------------------------------
 # Runs a program, and breaks it off: at the step on the files of a folder with the given
 # number, or when a file grows past a number of bytes.
