@@ -30,16 +30,17 @@ What results rely on:
 # Questions for you
 - Publish? Recommendation: a public GitHub repo `scott306lr/paper-survey`, then swap
   the copy in my-toolkit for the plugin. Others cannot install it until then, since
-  my-claude-setup is private. Blocks only the install line in the README.
+  my-claude-setup is private. The README's install commands already name that repo.
 
 # Next
-- Land the first four commits of branch `survey-store`: the command-line pins, then
-  one injected `World` for network and clock, with the four review findings fixed.
+- Land one injected `World` for network and clock (branch `network-world-2`, being
+  corrected after review).
 - One deep `Survey` class owns the folder: loading, saving, ids, duplicates and
   config. No other module knows file names or JSON layout. A draft is the last
-  commit of `survey-store` (waiting for `World`).
-- Replace the nine scripts' own command lines with `survey.py` (waiting for `Survey`).
-- Plugin manifests, a README with the key setup, and a `SKILL.md` rewritten around
-  the new commands that needs no one else's skills (waiting for `survey.py`).
-- Trial as a stranger: install into an empty config, small real survey, fix what
-  hurts (waiting for all above).
+  commit of branch `survey-store`. It also has to end these data losses: a U+2028 or
+  U+0085 in an abstract makes the store unreadable, and triage done while a trace or
+  seed runs is overwritten (waiting for `World`).
+- Replace the nine scripts' own command lines with `survey.py`, and rewrite
+  `SKILL.md` around the new commands (waiting for `Survey`).
+- Trial as a stranger: install into an empty config, small real survey, a picture of
+  the map in the README, fix what hurts (waiting for all above).
