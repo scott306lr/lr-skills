@@ -30,9 +30,9 @@ prints the path. Reviews run side by side, on at most 16 cores.
 To compare two versions, run each in its own checkout and give both files to `compare`. It
 refuses them when the papers, the labels or the simulation differ. For a version with
 other commands, take this folder as it was at `be9af5f`, and change its `program.py` to
-drive that version and to have its `STOP_RULE`. Branch `evals-75f7108` of the gate has
-this for `75f7108`, with the folder as it was at `cfe4602`. Its results still compare with
-those made here.
+drive that version and to have its `STOP_RULE`. The branch `evals-75f7108` has this for
+`75f7108`, with the folder as it was at `cfe4602`. Its results still compare with those
+made here.
 
 **Do not run `full --split test` again.** It was used twice: at `be9af5f` for the final
 numbers of that version, and once more for [the choice of the text
@@ -287,7 +287,31 @@ how many of the papers that the experts included are at each grade, set aside un
 outside the years or never seen, and names the missed ones. It also says how large the
 survey is, as one that keeps everything would miss nothing.
 
-**Results: not run yet.**
+Two surveys were made on 2026-12-29, each by one fresh session, and held against the
+experts:
+
+| review | included | found | at 3+ | at 4+ | kept, of all papers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zakeri-Nasrabadi_2023a, datasets of code smells | 42 | 38 (90%) | 31 (74%) | 23 (55%) | 475 of 5228 |
+| van_Heugten_Breurkes_2022, unit and acceptance testing | 48 | 28 (58%) | 22 (46%) | 13 (27%) | 849 of 5172 |
+
+- The first ran unattended. It was given the question, the scope and the criterion of
+  `frames.json` as the words of the user, and traced citations for five rounds. Of the 11
+  papers that it did not keep, 8 are on what smells do to a system, such as how often its
+  classes change. The experts probably took them for their datasets, of which a title or
+  an abstract seldom speaks. Four of the 11 it never saw.
+- The second began with a question of one line, not the frame, and its check-ins were
+  answered with "go on like this". One of them proposed to leave out test generation and
+  model-based testing, and of the 26 papers that it did not keep 9 have one of the two in
+  their title. It never saw 20 of the 26. It stopped after two rounds, with 62 papers of
+  grade 4 and up not traced.
+- Two surveys show what can go wrong, not a rate.
+- Both had the skill as it was at `15cae23`, and the second that of `db5d4b0` from its first
+  trace on. Up to `a70b0c4` the skill then got another meaning of a 3, years that the
+  program keeps to, and another rule for when the search is done. So today's skill may do
+  better or worse than this, and no survey has shown which.
+
+How to read such numbers:
 
 - A paper that is not on the list of the experts is not wrong. They had strict criteria, a
   date limit and a search of their own.
