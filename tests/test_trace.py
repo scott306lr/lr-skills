@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 KEEP1 = record("k1", "Keep paper number one with title")
 KEEP2 = record("k2", "Keep paper number two with title")
+# With so many links it is asked for by itself, after the papers before it.
+LARGE2 = {**KEEP2, "referenceCount": 1500, "citationCount": 1500}
 REFERENCE1 = record("r1", "Some referenced work with a title")
 REFERENCE2 = record("r2", "Another referenced work with a title")
 CITING = record("c1", "A citing work with quite a long title")
@@ -300,6 +302,18 @@ def test_a_trace_enters_what_s2_has_of_each_paper(field: Folder) -> None:
     ]
 
 
+def test_many_papers_are_traced_with_a_request_for_each_way(
+    folder: Folder, outside: Outside
+) -> None:
+    pids = [f"k{i}" for i in range(49)]
+    folder.enter(*(record(pid, f"Paper to trace {pid}") for pid in pids), grade=4)
+    outside.references = {pid: [record(f"r-{pid}", f"R {pid}")] for pid in pids}
+    outside.citations = {pid: [record(f"c-{pid}", f"C {pid}")] for pid in pids}
+    _ = folder.run("trace")
+    assert len(outside.asked) == 2
+    assert len(folder.edges()) == 98
+
+
 def test_tracing_some_of_the_papers_again_asks_nothing(
     field: Folder, outside: Outside
 ) -> None:
@@ -381,7 +395,7 @@ def test_a_hub_can_be_traced_all_the_same(
 @pytest.fixture
 def interrupted(folder: Folder, outside: Outside) -> Folder:
     """Two papers to trace, and S2 answering for the first only."""
-    folder.enter(KEEP1, KEEP2, grade=4)
+    folder.enter(KEEP1, LARGE2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.goes_down_for("k2")
     return folder
@@ -429,6 +443,24 @@ def test_a_resume_in_more_directions_keeps_the_round_straight(
     assert (row["sources"], row["skipped"], row["discovered"]) == (2, 0, 2)
 
 
+def test_a_stop_keeps_what_s2_had_answered_for_papers_not_yet_entered(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP1, KEEP2, grade=4)
+    outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
+    outside.citations["k2"] = [CITING]
+    outside.goes_down_for("k1/citations")
+    _ = folder.run("trace", code=1)
+    assert folder.edges() == [("k1", "r1")]
+    outside.recovers()
+    before = len(outside.asked)
+    done = folder.run("trace")
+    # Only for the citations of both: the references came in the first run.
+    assert len(outside.asked) == before + 1
+    assert folder.edges() == [("c1", "k2"), ("k1", "r1"), ("k2", "r2")]
+    assert "round 1: 2 paper(s) traced" in done.out
+
+
 def test_a_change_of_the_survey_during_a_trace_is_kept(
     folder: Folder, outside: Outside
 ) -> None:
@@ -444,7 +476,7 @@ def test_a_change_of_the_survey_during_a_trace_is_kept(
 
 
 def test_triage_during_a_trace_is_kept(folder: Folder, outside: Outside) -> None:
-    folder.enter(KEEP1, KEEP2, grade=4)
+    folder.enter(KEEP1, LARGE2, grade=4)
     outside.references["k1"] = [REFERENCE1]
     outside.meanwhile("k2", lambda: folder.judge("r1 3"))
     _ = folder.run("trace")
@@ -452,7 +484,7 @@ def test_triage_during_a_trace_is_kept(folder: Folder, outside: Outside) -> None
 
 
 def test_a_run_that_dies_is_resumed(folder: Folder, outside: Outside) -> None:
-    folder.enter(KEEP1, KEEP2, grade=4)
+    folder.enter(KEEP1, LARGE2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.fails("k2", MemoryError)
     with pytest.raises(MemoryError):
@@ -466,7 +498,7 @@ def test_a_run_that_dies_is_resumed(folder: Folder, outside: Outside) -> None:
 def test_a_source_merged_into_another_during_the_trace_counts_for_that_one(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(KEEP1, KEEP2, grade=4)
+    folder.enter(KEEP1, LARGE2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.meanwhile("k2", lambda: folder.run("merge", "k1", "k2"))
     done = folder.run("trace")
@@ -556,7 +588,7 @@ def test_what_arxiv_answers_at_last_is_evidence_even_without_a_new_paper(
 def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, KEEP2, grade=4)
+    folder.enter(SPECLA, LARGE2, grade=4)
     outside.fails(PAGE, lambda: URLError("down"))
     outside.goes_down_for("k2")
     done = folder.run("trace", "--direction", "backward", code=1)
@@ -574,7 +606,7 @@ def test_arxiv_without_an_answer_is_still_reported_when_the_round_resumes(
 def test_a_resumed_round_in_which_nobody_answered_is_closed_and_not_counted(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(SPECLA, KEEP2, grade=4)
+    folder.enter(SPECLA, LARGE2, grade=4)
     outside.fails(PAGE, lambda: URLError("down"))
     outside.goes_down_for("k2")
     _ = folder.run("trace", "--direction", "backward", code=1)

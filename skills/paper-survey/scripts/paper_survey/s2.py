@@ -31,13 +31,13 @@ import re
 import urllib.parse
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from urllib.error import HTTPError
 
 from paper_survey.world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 ADDRESS = "api.semanticscholar.org/graph/v1"
@@ -62,6 +62,22 @@ LONGEST_BACKOFF = 60
 MALFORMED, FORBIDDEN, NOT_FOUND = 400, 403, 404
 BUSY = (429, 503)
 SERVER_ERROR = 500  # and all above it
+
+
+# The links of many papers in one request. S2 refuses one whose answer would take more
+# than 10 MB, and a link takes 2.1 to 2.7 KB (seen 2026-12), so ROOM leaves a third of
+# that free. It also returns 9999 citations at most over all papers of a request. It
+# does not say so then: the papers after that have none.
+ROOM = 2500
+MOST_CITATIONS = 9999
+# A count is from when S2 last sent the paper, so leave some room for what came since.
+# This also keeps a request to 250 ids, of the 500 allowed.
+_GROWTH = 10
+# S2 counts one link more than it has for some papers: 8 of 174 whose links came page by
+# page. When more are missing, as when a publisher withholds them, ask for that paper.
+_DRIFT = 1
+# The links of one paper come in pages of at most so many.
+_PAGE = 1000
 
 
 # The records S2 sends, named as it names them. A field nobody asked for is
@@ -101,8 +117,35 @@ class _SearchPage(TypedDict, total=False):
 
 
 class _LinkPage(TypedDict, total=False):
-    data: list[dict[str, S2Paper | None]]
+    data: list[dict[str, S2Paper | None]] | None
     next: int
+
+
+class _Linked(TypedDict, total=False):
+    """A paper with its links, or the part of them that was asked for."""
+
+    referenceCount: int | None
+    citationCount: int | None
+    references: list[S2Paper] | None
+    citations: list[S2Paper] | None
+
+
+@dataclass(frozen=True)
+class Links:
+    """What a paper cites, or what cites it."""
+
+    paper: str  # its paperId
+    way: Literal["references", "citations"]
+    count: int  # how many S2 said there are when it last sent the paper; 0 if unknown
+
+
+# By the way of the links: where S2 says how many there are, and what it calls the paper
+# at the other end when it sends them page by page.
+_COUNT: dict[str, Literal["referenceCount", "citationCount"]] = {
+    "references": "referenceCount",
+    "citations": "citationCount",
+}
+_OTHER_END = {"references": "citedPaper", "citations": "citingPaper"}
 
 
 class S2Error(RuntimeError):
@@ -235,6 +278,88 @@ def _cached_answer(path: Path) -> object | None:
         return cast("object", json.loads(path.read_text(encoding="utf-8")))
     except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return None
+
+
+# -- the links of many papers in one request --------------------------------
+def _page_request(links: Links, offset: int, limit: int) -> _Request:
+    """What asks for links of one paper by itself, from `offset` on."""
+    params: dict[str, str | int] = {
+        "fields": LINKED_FIELDS,
+        "limit": min(limit - offset, _PAGE),
+        "offset": offset,
+    }
+    return _Request(f"/paper/{links.paper}/{links.way}", params)
+
+
+def _first_page(links: Links, found: Sequence[S2Paper], limit: int) -> _LinkPage:
+    """What S2 answers to the first `_page_request` for a paper with all these links."""
+    size = min(limit, _PAGE)
+    page: _LinkPage = {"data": [{_OTHER_END[links.way]: p} for p in found[:size]]}
+    if len(found) > size:
+        page["next"] = size
+    return page
+
+
+def _sent(links: Links, paper: _Linked | None) -> tuple[list[S2Paper], int]:
+    """The papers at the other end that came with a paper, and how many S2 counts."""
+    if paper is None:
+        return [], 0
+    papers: list[S2Paper] = paper.get(links.way) or []
+    return papers, paper.get(_COUNT[links.way]) or 0
+
+
+class _Packs:
+    """Which links to ask for together, by how many S2 should send. Counts may be wrong
+    or missing, so what came is held against the counts that came with it."""
+
+    def __init__(self, asked: Iterable[Links]) -> None:
+        self._waiting: dict[Links, int] = {links: links.count for links in asked}
+        self._room: int = ROOM
+
+    def _weight(self, links: Links) -> int:
+        return self._waiting[links] + _GROWTH
+
+    def pack(self, first: Links) -> list[Links]:
+        """What to ask for in one request, `first` among it. Empty when that has come,
+        or is to be asked for by itself: a page would not hold it, nothing fits beside
+        it, or it did not come whole."""
+        if first not in self._waiting:
+            return []
+        pack = [first]
+        room = self._room - self._weight(first)
+        if self._waiting[first] <= _PAGE:
+            for links, count in self._waiting.items():
+                weight = self._weight(links)
+                is_other = links.way == first.way and links != first
+                if is_other and count <= _PAGE and weight <= room:
+                    pack.append(links)
+                    room -= weight
+        if len(pack) == 1:
+            del self._waiting[first]
+            return []
+        return pack
+
+    def came(
+        self, pack: Sequence[Links], answer: Sequence[_Linked | None]
+    ) -> Iterator[tuple[Links, list[S2Paper]]]:
+        """Those of the pack that came whole, each with the papers at the other end.
+        `answer` has what S2 sent for each, None for a paper that it does not have, and
+        is empty when it would have been too much."""
+        got = sum(len(_sent(*each)[0]) for each in zip(pack, answer, strict=False))
+        is_cut = not answer or got >= MOST_CITATIONS
+        if is_cut:
+            # What is missing goes into smaller packs, in the end one by one.
+            self._room = sum(map(self._weight, pack)) // 2
+        for links, paper in zip(pack, answer, strict=False):
+            papers, count = _sent(links, paper)
+            missing = count - len(papers)
+            if is_cut and missing > 0:
+                self._waiting[links] = count
+                continue
+            del self._waiting[links]
+            is_withheld = count > 0 and not papers
+            if paper and missing <= _DRIFT and not is_withheld:
+                yield links, papers
 
 
 # -- the client ------------------------------------------------------------
@@ -423,39 +548,62 @@ class S2:
         data = page.get("data") or []
         return data[0] if data and data[0].get("paperId") else None
 
-    def _linked(self, path: str, inner: str, limit: int) -> Iterator[S2Paper]:
-        """Page through /references or /citations, yielding the inner papers: none
-        when S2 no longer has the paper."""
+    def links(self, asked: Sequence[Links], limit: int) -> Iterator[list[S2Paper]]:
+        """The papers at the other end of each of these links: a list for each, in the
+        order asked, of up to `limit` papers in S2's own order. It is empty when S2 no
+        longer has the paper.
+
+        The links of many papers come in one request where that brings all of them, and
+        are kept as the answers to the requests for one paper each. So whatever S2 has
+        answered is not asked for again, whichever papers are asked for next."""
+        packs = _Packs(
+            links
+            for links in asked
+            if self._kept(_page_request(links, 0, limit)) is None
+        )
+        pages: dict[Links, _LinkPage] = {}
+        for links in asked:
+            while pack := packs.pack(links):
+                for one, found in packs.came(pack, self._ask_together(pack)):
+                    pages[one] = _first_page(one, found, limit)
+                    self._keep(_page_request(one, 0, limit), pages[one])
+            yield self._read(links, limit, pages.pop(links, None))
+
+    def _ask_together(self, pack: Sequence[Links]) -> list[_Linked | None]:
+        """What S2 has of each paper of a pack; nothing at all if that is too much."""
+        way = pack[0].way
+        fields = [_COUNT[way], *(f"{way}.{name}" for name in LINKED_FIELDS.split(","))]
+        ids = [links.paper for links in pack]
+        request = _Request("/paper/batch", {"fields": ",".join(fields)}, {"ids": ids})
+        try:
+            return cast("list[_Linked | None]", self._ask(request))
+        except S2Error as e:
+            if e.code != MALFORMED:
+                raise
+            return []
+
+    def _read(self, links: Links, limit: int, page: _LinkPage | None) -> list[S2Paper]:
+        """Page through the links of one paper, from the first page if that is here."""
+        papers: list[S2Paper] = []
         got = 0
         while got < limit:
-            params: dict[str, str | int] = {
-                "fields": LINKED_FIELDS,
-                "limit": min(limit - got, 1000),
-                "offset": got,
-            }
-            try:
-                page = cast("_LinkPage", self._answer(_Request(path, params)))
-            except S2Error as e:
-                if e.code != NOT_FOUND:
-                    raise
-                warn(f"  S2 has no such paper: {e}")
-                return
-            data = page.get("data") or []
-            for row in data:
-                p = row.get(inner)
-                if p and p.get("paperId"):
-                    yield p
-            got += len(data)
-            if not page.get("next") or not data:
+            if page is None:
+                request = _page_request(links, got, limit)
+                try:
+                    page = cast("_LinkPage", self._answer(request))
+                except S2Error as e:
+                    if e.code != NOT_FOUND:
+                        raise
+                    warn(f"  S2 has no such paper: {e}")
+                    break
+            rows = page.get("data") or []
+            others = (row.get(_OTHER_END[links.way]) for row in rows)
+            papers += [p for p in others if p and p.get("paperId")]
+            got += len(rows)
+            if not rows or not page.get("next"):
                 break
-
-    def references(self, pid: str, limit: int = 1000) -> Iterator[S2Paper]:
-        """Papers THIS paper cites (backward)."""
-        return self._linked(f"/paper/{pid}/references", "citedPaper", limit)
-
-    def citations(self, pid: str, limit: int = 1000) -> Iterator[S2Paper]:
-        """Papers that cite THIS paper (forward)."""
-        return self._linked(f"/paper/{pid}/citations", "citingPaper", limit)
+            page = None
+        return papers
 
 
 def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:

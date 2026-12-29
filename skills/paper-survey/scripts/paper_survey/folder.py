@@ -71,15 +71,16 @@ class SurveyError(Exception):
 # -- what a survey holds, as callers see it ----------------------------------
 @dataclass(frozen=True)
 class Paper:
-    """One node of the citation graph. Text S2 does not have is "", and a citation
-    count it does not have is 0."""
+    """One node of the citation graph. Text S2 does not have is "", and a count it does
+    not have is 0."""
 
     id: str
     title: str
     year: int | None
     authors: tuple[str, ...]
     venue: str
-    cites: int
+    cites: int  # how many papers cite it
+    references: int  # how many it cites
     influential_cites: int | None
     arxiv: str
     doi: str
@@ -308,6 +309,7 @@ _Node = TypedDict(
         "authors": "list[str] | list[S2Author] | None",
         "venue": "str | None",
         "citationCount": "int | None",
+        "referenceCount": "int | None",
         "influentialCitationCount": "int | None",
         "externalIds": "dict[str, str] | None",
         "url": "str | None",
@@ -486,6 +488,7 @@ def _as_paper(r: _Record) -> Paper:
         authors=tuple(_author_names(r.get("authors"))),
         venue=r.get("venue") or "",
         cites=r.get("citationCount") or 0,
+        references=r.get("referenceCount") or 0,
         influential_cites=r.get("influentialCitationCount"),
         arxiv=str(ids.get("ArXiv") or ""),
         doi=str(ids.get("DOI") or ""),

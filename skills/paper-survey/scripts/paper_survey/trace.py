@@ -37,13 +37,15 @@ from paper_survey.folder import (
     normal_title,
     title_similarity,
 )
-from paper_survey.s2 import NOT_FOUND, S2, S2Error, S2Paper
+from paper_survey.s2 import NOT_FOUND, S2, Links, S2Error, S2Paper
 from paper_survey.status import say_search
 from paper_survey.world import NO_ANSWER, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from paper_survey.folder import Direction
 
 _BIBITEM = re.compile(
     r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
@@ -154,6 +156,12 @@ def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
         say(next_step("asks arXiv again", "trace", survey.dir, *again))
 
 
+def _links(source: Paper, way: Direction) -> Links:
+    if way == "backward":
+        return Links(source.id, "references", source.references)
+    return Links(source.id, "citations", source.cites)
+
+
 def _label(p: Paper) -> str:
     return (p.title or p.id)[:50]
 
@@ -178,7 +186,7 @@ def trace(
         msg = f"nothing to trace: no paper of grade {TO_TRACE} and up yet\n{first}"
         raise SurveyError(msg)
 
-    ways = [w for w in DIRECTIONS if direction in (w, "both")]
+    ways: list[Direction] = [w for w in DIRECTIONS if direction in (w, "both")]
     # Hub guard: never expand FROM generic canon, whose huge citer pool is off-topic
     # and pollutes the graph. Hubs still count in the ranking, for little. (Inciteful
     # degree-cap idiom.)
@@ -186,7 +194,22 @@ def trace(
     survey.skip_hubs(hubs)
     done = survey.open_round.traced  # by a run that was cut short
     skipped = 0  # sources traced in an earlier round, nothing left to do
+    # What this round already finished is done; what an earlier round traced is skipped
+    # unless it is named.
+    todo: dict[str, list[Direction]] = {
+        source.id: [
+            way
+            for way in ways
+            if source.id not in hubs
+            and (source.id, way) not in done
+            and (named or way not in source.traced)
+        ]
+        for source in sources
+    }
     client = S2(world, survey.files.cache)
+    answers = client.links(
+        [_links(source, way) for source in sources for way in todo[source.id]], limit
+    )
     warn(f"tracing {direction} from {len(sources)} paper(s)")
     for i, source in enumerate(sources, 1):
         if source.id in hubs:
@@ -195,29 +218,19 @@ def trace(
                 f"{_label(source)}  (name it to trace it: {survey.short_id(source)})",
             )
             continue
-        # What this round already finished is done; what an earlier round traced
-        # is skipped unless it is named.
-        todo = [
-            w
-            for w in ways
-            if (source.id, w) not in done and (named or w not in source.traced)
-        ]
-        if not todo:
+        if not todo[source.id]:
             skipped += not any((source.id, w) in done for w in ways)
             continue
         title = (source.title or source.id)[:60]
-        warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo)})")
+        warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
         try:
-            if "backward" in todo:
-                refs = list(client.references(source.id, limit=limit))
-                if refs:
-                    survey.add_trace(source.id, "backward", refs)
+            for way in todo[source.id]:
+                found = next(answers)
+                if found or way == "forward":
+                    survey.add_trace(source.id, way, found)
                 else:
-                    found = _from_arxiv(world, client, survey.files.cache, source)
-                    survey.add_bibliography(source.id, found)
-            if "forward" in todo:
-                citers = list(client.citations(source.id, limit=limit))
-                survey.add_trace(source.id, "forward", citers)
+                    listed = _from_arxiv(world, client, survey.files.cache, source)
+                    survey.add_bibliography(source.id, listed)
         except S2Error:
             so_far = survey.open_round
             say(

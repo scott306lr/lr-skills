@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 
 import pytest
-from paper_survey.s2 import ADDRESS, S2, S2Error, paper_ref, retry_wait
+from paper_survey.s2 import ADDRESS, S2, Links, S2Error, paper_ref, retry_wait
 
 from tests.support import KEY, Outside, record, refusal
 
@@ -150,7 +150,7 @@ def test_what_s2_does_not_know_is_nothing_and_no_failure(
 ) -> None:
     client = S2(outside.world())
     outside.fails("p1", lambda: refusal(404))
-    assert list(client.references("p1")) == list(client.citations("p1")) == []
+    assert _links(client, {"p1": 5, "p2": 5}) == {"p1": [], "p2": []}
     outside.fails(f"{ADDRESS}/paper/batch", lambda: refusal(400))
     assert client.batch(["ARXIV:2601.00001"]) == []
     err = capsys.readouterr().err
@@ -161,8 +161,88 @@ def test_what_s2_does_not_know_is_nothing_and_no_failure(
 @pytest.mark.parametrize("code", [400, 403])
 def test_any_other_refusal_of_a_paper_is_a_failure(outside: Outside, code: int) -> None:
     outside.fails("p1", lambda: refusal(code))
-    with pytest.raises(S2Error):
-        _ = list(S2(outside.world()).references("p1"))
+    with pytest.raises(S2Error) as stop:
+        _ = _links(S2(outside.world()), {"p1": 5, "p2": 5})
+    assert stop.value.code == code
+
+
+# -- the links of many papers --------------------------------------------------------
+def _links(
+    client: S2, counts: dict[str, int], limit: int = 1000
+) -> dict[str, list[str]]:
+    """The ids of what cites each paper, asked for with these counts."""
+    asked = [Links(pid, "citations", count) for pid, count in counts.items()]
+    found = client.links(asked, limit)
+    return {
+        pid: [p["paperId"] for p in papers]
+        for pid, papers in zip(counts, found, strict=True)
+    }
+
+
+def _cite(outside: Outside, size: int = 0, **counts: int) -> dict[str, list[str]]:
+    """Let so many papers cite each of these, with an abstract of this size."""
+    for pid, count in counts.items():
+        outside.citations[pid] = [
+            {"paperId": f"{pid}-{i}", "abstract": "x" * size} for i in range(count)
+        ]
+    return {pid: [f"{pid}-{i}" for i in range(n)] for pid, n in counts.items()}
+
+
+def test_links_that_fit_in_one_answer_are_one_request(outside: Outside) -> None:
+    counts = {"p1": 900, "p2": 0, "p3": 700, "p4": 1200, "p5": 900, "p6": 50}
+    all_of_them = _cite(outside, **counts)
+    found = _links(S2(outside.world()), counts)
+    assert found == {**all_of_them, "p4": all_of_them["p4"][:1000]}
+    asked = [address.partition("?")[0].rpartition("v1")[2] for address in outside.asked]
+    # The fourth would not fit in a page, and the fifth not beside those before it.
+    assert asked == ["/paper/batch", "/paper/p4/citations", "/paper/p5/citations"]
+
+
+@pytest.mark.parametrize("limit", [1, 3, 1200, 3000])
+def test_the_limit_holds_for_each_paper(outside: Outside, limit: int) -> None:
+    all_of_them = _cite(outside, p1=3, p2=1500, p3=5)
+    # That so many cite the second now is not known yet.
+    found = _links(S2(outside.world()), {"p1": 3, "p2": 9, "p3": 5}, limit)
+    assert found == {pid: ids[:limit] for pid, ids in all_of_them.items()}
+
+
+def test_no_link_is_lost_when_counts_were_wrong_and_s2_sends_only_some(
+    outside: Outside,
+) -> None:
+    all_of_them = _cite(outside, p1=20, p2=9990, p3=30, p4=40, p5=0)
+    found = _links(S2(outside.world()), dict.fromkeys(all_of_them, 0), 10_000)
+    assert found == all_of_them
+
+
+def test_no_link_is_lost_when_an_answer_would_be_too_large(outside: Outside) -> None:
+    all_of_them = _cite(outside, size=6_000, **{f"p{i}": 500 for i in range(8)})
+    client = S2(outside.world())
+    assert _links(client, dict.fromkeys(all_of_them, 0)) == all_of_them
+    # 24 MB: all eight and then four were too much, and two at a time went through.
+    assert len(outside.asked) == 6
+
+
+@pytest.mark.parametrize("withheld", [5, 1])
+def test_what_s2_counts_and_does_not_send_is_asked_for_by_itself(
+    outside: Outside, withheld: int
+) -> None:
+    all_of_them = _cite(outside, p1=5, p2=withheld, p3=5)
+    outside.withheld, outside.overcounted = {"p2"}, {"p3"}
+    assert _links(S2(outside.world()), {"p1": 5, "p2": 5, "p3": 5}) == all_of_them
+    # But for the third: one less than it counts is all S2 has.
+    assert len(outside.asked) == 2
+    assert "/paper/p2/citations?" in outside.asked[1]
+
+
+def test_the_links_of_a_paper_are_asked_for_once_whatever_it_was_asked_with(
+    outside: Outside, tmp_path: Path
+) -> None:
+    all_of_them = _cite(outside, p1=5, p2=0, p3=5)
+    _ = _links(S2(outside.world(), tmp_path), {"p1": 5, "p2": 0})
+    found = _links(S2(outside.world(), tmp_path), {"p3": 5, "p2": 0, "p1": 5})
+    assert found == {pid: all_of_them[pid] for pid in ("p3", "p2", "p1")}
+    assert len(outside.asked) == 2
+    assert "/paper/p3/citations?" in outside.asked[1]
 
 
 # -- the key -------------------------------------------------------------------------

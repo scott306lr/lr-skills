@@ -19,7 +19,7 @@ from paper_survey import cli
 from paper_survey.world import World
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
     from email.message import Message
 
 Record = dict[str, object]
@@ -28,6 +28,10 @@ SKILL = Path(__file__).parents[1] / "skills" / "paper-survey"
 SCRIPTS = SKILL / "scripts"
 SURVEY_PY = SCRIPTS / "survey.py"
 KEY = "k" * 40
+NOT_FOUND = 404
+# What Semantic Scholar returns at most to one request for the links of many papers.
+MOST_BYTES = 10_000_000
+MOST_CITATIONS = 9999
 
 
 def record(
@@ -58,6 +62,8 @@ class Outside:
         self.titles: dict[str, Record] = {}  # S2's best match, by title asked for
         self.references: dict[str, list[Record]] = {}  # by paperId
         self.citations: dict[str, list[Record]] = {}
+        self.withheld: set[str] = set()  # papers whose links only their own page has
+        self.overcounted: set[str] = set()  # those with one link less than it counts
         self.authors: dict[str, Record] = {}  # by authorId
         self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
         self.sites: dict[str, Mapping[str, object]] = {}  # any other address
@@ -131,11 +137,45 @@ class Outside:
         asked = dict(urllib.parse.parse_qsl(query))
         return json.dumps(self._s2(s2_path, asked, data)).encode()
 
+    def _linked(self, ids: list[str], ways: Collection[str]) -> list[Record | None]:
+        """Papers with their links, as S2 sends them: at most so many citations in all,
+        and it says nothing when it leaves some out."""
+        room = MOST_CITATIONS
+        records: list[Record | None] = []
+        for pid in ids:
+            try:
+                self._check(pid, *(f"{pid}/{way}" for way in ways))
+            except HTTPError as e:
+                if e.code != NOT_FOUND:
+                    raise
+                records.append(None)
+                continue
+            sent: Record = {"paperId": pid}
+            extra = pid in self.overcounted
+            if "references" in ways:
+                cited = self.references.get(pid, [])
+                sent["referenceCount"] = len(cited) + extra
+                sent["references"] = [] if pid in self.withheld else cited
+            if "citations" in ways:
+                citing = self.citations.get(pid, [])
+                sent["citationCount"] = len(citing) + extra
+                sent["citations"] = [] if pid in self.withheld else citing[:room]
+                room -= len(citing[:room])
+            records.append(sent)
+        if len(json.dumps(records)) > MOST_BYTES:
+            raise refusal(400)
+        return records
+
     def _s2(self, path: str, asked: dict[str, str], data: bytes | None) -> object:
         if data:
-            body = cast("dict[str, list[str]]", json.loads(data))
-            known = self.papers if path == "/paper/batch" else self.authors
-            return [known.get(i) for i in body["ids"]]
+            ids = cast("dict[str, list[str]]", json.loads(data))["ids"]
+            if path == "/author/batch":
+                return [self.authors.get(i) for i in ids]
+            fields = asked["fields"].split(",")
+            ways = {field.partition(".")[0] for field in fields if "." in field}
+            if ways:
+                return self._linked(ids, ways)
+            return [self.papers.get(i) for i in ids]
         name = asked.get("query") or urllib.parse.unquote(path.removeprefix("/paper/"))
         self._check(name, name.partition("/")[0])
         if path == "/paper/search":
@@ -165,7 +205,7 @@ def _part(
 
 
 def _missing(address: str) -> NoReturn:
-    raise refusal(404, address=address)
+    raise refusal(NOT_FOUND, address=address)
 
 
 def refusal(code: int, retry_after: str = "", address: str = "x") -> HTTPError:
