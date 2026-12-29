@@ -127,6 +127,19 @@ def test_two_records_of_one_arxiv_paper_are_one_paper(
     assert papers["p1"]["aliases"] == ["p2"]
 
 
+@pytest.mark.parametrize("doi", ["10.48550/arXiv.2401.00001", "10.48550/ARXIV.2401.1"])
+def test_the_doi_of_arxiv_is_the_arxiv_id(
+    folder: Folder, outside: Outside, doi: str
+) -> None:
+    arxiv = doi[len("10.48550/arxiv.") :]
+    by_doi = {**record("p1", "Before its new name"), "externalIds": {"DOI": doi}}
+    folder.enter(by_doi)
+    assert f"https://arxiv.org/abs/{arxiv}\n" in folder.run("show", "p1").out
+    outside.hits["q1"] = [record("p2", "After it", arxiv=arxiv)]
+    _ = folder.run("seed", "--query", "q1")
+    assert folder.papers()["p1"]["aliases"] == ["p2"]
+
+
 def test_an_arxiv_id_marks_a_paper_before_a_doi_and_that_before_a_title(
     folder: Folder, outside: Outside
 ) -> None:

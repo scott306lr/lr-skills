@@ -1016,15 +1016,18 @@ def test_of_duplicates_a_grade_counts_before_a_pass_and_that_before_citations(
 def test_a_doi_or_a_long_title_and_its_year_mark_duplicates(folder: Folder) -> None:
     folder.enter({**record("d1", "One name"), "externalIds": {"DOI": "10.1/X"}})
     folder.enter({**record("d2", "Another"), "externalIds": {"DOI": "10.1/x"}})
+    folder.enter(record("a1", "A preprint", arxiv="2401.1"))
+    arxiv = {"DOI": "10.48550/arXiv.2401.1"}
+    folder.enter({**record("a2", "The same, renamed"), "externalIds": arxiv})
     folder.enter(record("t1", "Sorting: a Survey of Everything"))
     folder.enter(record("t2", "Sorting, A Survey Of Everything"))
     folder.enter(record("t3", "Sorting, A Survey Of Everything", year=2020))
     folder.enter(record("s1", "Mixture-of-Experts"), record("s2", "Mixture of Experts"))
     done = folder.run("dupes")
     certain, similar = done.out.split("next: ", 1)
-    assert "# 2 group(s)" in certain
+    assert "# 3 group(s)" in certain
     found = set(re.findall(r"^  (\w\d)\|", certain, re.MULTILINE))
-    assert found == {"d1", "d2", "t1", "t2"}
+    assert found == {"a1", "a2", "d1", "d2", "t1", "t2"}
     # What is certain is not asked about again; a year far off is no near miss.
     assert "# 0 group(s)" in similar
 

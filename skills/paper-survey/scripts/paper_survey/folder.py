@@ -646,8 +646,15 @@ def _s2_part(p: S2Paper) -> _Record:
     return cast("_Record", cast("object", {"paperId": p["paperId"], **kept}))
 
 
+# The DOI that arXiv gives to every paper it has, which holds the arXiv id.
+_ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.IGNORECASE)
+
+
 def _as_paper(r: _Record) -> Paper:
     ids = r.get("externalIds") or {}
+    doi = str(ids.get("DOI") or "")
+    # Some records of S2 have the arXiv id in their DOI alone.
+    by_doi = _ARXIV_DOI.fullmatch(doi)
     return Paper(
         id=r["paperId"],
         title=r.get("title") or "",
@@ -657,8 +664,8 @@ def _as_paper(r: _Record) -> Paper:
         cites=r.get("citationCount") or 0,
         references=r.get("referenceCount") or 0,
         influential_cites=r.get("influentialCitationCount"),
-        arxiv=str(ids.get("ArXiv") or ""),
-        doi=str(ids.get("DOI") or ""),
+        arxiv=str(ids.get("ArXiv") or (by_doi.group(1) if by_doi else "")),
+        doi=doi,
         url=r.get("url") or "",
         abstract=r.get("abstract") or "",
         tldr=(r.get("tldr") or {}).get("text") or "",
