@@ -10,6 +10,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["skills/paper-survey/scripts"]
+addopts = ["-p", "pytester"]
 
 [tool.basedpyright]
 include = ["skills", "tests"]
