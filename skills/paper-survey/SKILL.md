@@ -66,9 +66,8 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
 
 Judge papers against the scope, the target, which is the system or experiment the survey
 serves, and the criteria. Word these in the terms of the topic, as the lists go by their
-words too. To change the criteria, give all of them. The program leaves out papers from
-outside the years, but for those that `seed --id` names. Every note answers the fields in
-words, and a facet with one of its values.
+words too. The program leaves out papers from outside the years, but for those that `seed
+--id` names. Every note answers the fields in words, and a facet with one of its values.
 
 Done when the human has confirmed the question, threads, scope, years, criteria and
 must-includes as you stated them back, and `init` holds all but the last.
@@ -82,9 +81,9 @@ lists then mark.
 
 If the question touches tools, systems or practice, start a subagent along with the first
 searches, on the output of `brief DIR --web`: citations never lead to documentation, blogs
-and issue threads. It writes `web-sources.md` and names papers and words, which you feed
-to the search with `seed --title` and more queries before the first check-in. A web source
-is never graded or counted.
+and issue threads. It writes `web-sources.md` and names papers that several sources
+rely on. Look these up with `seed --title` before the first check-in, to see that none is
+missing or graded too low. A web source is never graded or counted.
 
 ## 3. Triage
 
@@ -167,9 +166,9 @@ doubt, but the searches have to be made again.
 ## 4. Trace, and repeat
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
-foundations they share, forward to who built on them. What it finds is the next frontier.
-Go back to step 3 until `status DIR` says SATURATED: no paper of grade 4 and up is left to
-trace, and enough papers that new searches returned held no new one.
+foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
+says SATURATED: no paper of grade 4 and up is left to trace, and enough papers that new
+searches returned held no new one.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. Do it sooner when `trace` finds no reference list for many
@@ -192,10 +191,9 @@ trace, and enough papers that new searches returned held no new one.
 ## 5. Read the core
 
 `show DIR survey --to-read` ranks what nobody has read in depth: by grade, and within a
-grade by the ties to the rest of the survey. `--min-grade N` cuts the list, and `--by`
-changes the order within a grade. Choose the top, and add what a ranking cannot judge: a
-central paper of every thread, and the strongest **counter-papers**, since a set of
-supporters only confirms itself.
+grade by the ties to the rest of the survey. `--by` changes the order within a grade.
+Choose the top, and add what a ranking cannot judge: a central paper of every thread, and
+the strongest **counter-papers**, since a set of supporters only confirms itself.
 
 `note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers

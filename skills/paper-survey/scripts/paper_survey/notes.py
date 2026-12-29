@@ -29,6 +29,7 @@ from paper_survey.folder import (
     Paper,
     Survey,
     SurveyError,
+    Thread,
     Triage,
 )
 from paper_survey.world import SKILL, next_step, save_text, say, warn
@@ -578,6 +579,11 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda slot: filled[slot.group(1)], text)
 
 
+def _named(threads: Mapping[str, Thread]) -> str:
+    """Threads as a prompt names them; "" when there are none."""
+    return ", ".join(f"{tid} ({thread.name})" for tid, thread in threads.items())
+
+
 def reader_brief(survey: Survey, thread: str, focus: str) -> int:
     """Print the prompt for the reader of one thread: its notes that are still to be
     read."""
@@ -592,7 +598,7 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
         rank = next_step(why, "show", survey.dir, "survey", "--to-read")
         msg = f"thread {thread} has no note left to fill in\n{rank}"
         raise SurveyError(msg)
-    others = [f"{t} ({has.name})" for t, has in config.threads.items() if t != thread]
+    others = {t: has for t, has in config.threads.items() if t != thread}
     facets = [f"   - `{name}`: {_facet_hint(f)}" for name, f in config.facets.items()]
     slots = {
         "FOCUS": focus,
@@ -600,7 +606,7 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
         "NOTE_FILES": ", ".join(f"@{key}.md" for key in keys),
         "NOTE_KEYS": shlex.join(keys),
         "THREAD": thread,
-        "OTHER_THREADS": ", ".join(others) or "none",
+        "OTHER_THREADS": _named(others) or "none",
         "FACETS": "\n".join(facets) or "   (none)",
     }
     say(_brief(survey, 1, slots))
@@ -609,7 +615,9 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
 
 def web_brief(survey: Survey, focus: str) -> int:
     """Print the prompt for reading what is no paper."""
+    threads = _named(survey.config.threads)
     slots = {
+        "THREADS": threads and f"Threads, the sub-topics to cover: {threads}",
         "FOCUS": focus,
         "WEB_SOURCES": str(survey.files.web_sources.resolve()),
         "NOTES_DIR": str(survey.files.notes.resolve()),

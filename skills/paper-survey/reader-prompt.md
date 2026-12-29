@@ -67,25 +67,35 @@ source by is from the checklist for grey literature of Garousi, Felderer and Mä
 You research the non-paper side of a literature survey. This is what it is for:
 {{AIMS}}
 
+{{THREADS}}
+
 {{FOCUS}}
 
-Cover official docs and release notes, technical blogs, community reports and issue
-threads, surveys, and the benchmarks and metrics the field uses to report speed and
-quality. Run `{{SURVEY_PY}} repos <url>` on every repo you cite.
+Read the docs and release notes of the target first, or of the main tools in the
+question. Then go on to technical blogs, issue threads and community reports, and the
+benchmarks and metrics the field uses. Use literature reviews only to find names. Some 30
+pages are enough, fewer once new ones add nothing.
 
-Write the findings to `{{WEB_SOURCES}}`, with a `##` heading each for facts,
-tooling, blogs and reports, surveys, benchmarks and metrics, and repos. State on top
-the day you read the pages. Give each finding an item of its own in a list, which ends
-with its source as `[title](address)`, the date of that source, and "Reliability: high",
-"medium" or "low" with the reason: who wrote it, whether they gain by the claim, how it
-was measured, and how old it is. The map of the survey shows the file as you write it,
-with lists, tables, **bold**, `code` and links.
+Write the findings to `{{WEB_SOURCES}}`: on top the day you read the pages, then a `##`
+heading each for facts, tooling, blogs and reports, paper claims against today's
+practice, benchmarks and metrics, and repos.
 
-If the file is there already, go over it once more, and correct it in place. Papers
-were read since: hold what their notes in `{{NOTES_DIR}}` claim against
-today's docs and releases, and write down what no longer holds, and since when.
+- Each finding is an item of its own in a list. It ends with its source as
+  `[title](address)`, the date of that source, and "Reliability: high", "medium" or "low"
+  with the reason: who wrote it, whether they gain by the claim, how it was measured, and
+  how old it is.
+- Link docs at a fixed version or commit where the site has them.
+- For a feature, say when it came, and since when it works for the case in question: a
+  release note often tells only the first.
+- For a repo, the line that `{{SURVEY_PY}} repos <url>` prints is enough.
+- The map of the survey shows the file as you write it, with lists, tables, **bold**,
+  `code`, links, and `@key` for the paper of the note `@key.md`.
 
-Final reply, leaving detail in that file: the papers that these sources name and that
-bear on the question, by exact title and year; the words they use for the topic, as a
-search for papers would need them; the findings that bear on the question; what papers
-claim that no longer holds; and any gaps.
+If the file is there already, papers were read since. Go over it once more, correct it in
+place, and hold what the notes in `{{NOTES_DIR}}` claim against today's docs and releases:
+what no longer holds, and since when. Notes are short, so where one touches a feature that
+a web source praises, open that section of the paper: it may have a result to the contrary.
+
+Final reply, leaving detail in that file: the findings that bear on the question; what
+papers claim that no longer holds; what you changed in a file that was there; the papers
+that several sources rely on, by exact title and year; and any gaps.

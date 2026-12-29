@@ -71,7 +71,8 @@ page is detail.
    asks once more after the first round of citations and then runs to the end. For a
    survey without stops, say so when you start.
    When your question is about tools or practice, Claude also reads documentation, blogs
-   and issue threads from the start, for what no paper says and for papers to look up.
+   and issue threads from the start, for what no paper says, and to see that no paper
+   they rely on is missing.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
    and 3 repeat until neither citations nor new searches bring more of them. When a survey
    stops before that, the summary says so.

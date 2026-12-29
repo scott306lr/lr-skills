@@ -819,9 +819,12 @@ def test_the_reader_of_the_web_knows_its_file_and_the_notes(folder: Folder) -> N
     out = folder.run("brief", "--web", "--focus", "Which releases?").out
     here = folder.dir.resolve()
     assert "Question: Q?" in out
-    assert "\nWhich releases?\n" in out
+    assert "\n\nThreads, the sub-topics to cover: A (Alpha), B (Beta)\n\n" in out
+    assert "\n\nWhich releases?\n\n" in out
     assert f"`{here / 'web-sources.md'}`" in out
     assert f"`{here / 'notes'}`" in out
+    folder.set_meta(threads={})
+    assert "Question: Q?\n\nRead the docs" in folder.run("brief", "--web").out
 
 
 def test_there_is_no_brief_without_something_to_read(assigned: Folder) -> None:
