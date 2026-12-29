@@ -369,7 +369,28 @@ def test_a_hub_that_was_passed_over_is_not_waited_for(folder: Folder) -> None:
 def test_a_saturated_survey_that_is_read_goes_on_to_its_summary(folder: Folder) -> None:
     folder.enter(KEEP, grade=4, **TRACED, **{"pass": 2})
     out = search(folder, "one", *known(folder))
-    assert f"status {folder.dir} --provenance " in out
+    assert commands_in(out) == [["status", str(folder.dir), "--provenance"]]
+
+
+def test_every_command_names_the_same_next_step(folder: Folder) -> None:
+    folder.enter(KEEP, grade=4, **{"pass": 2})
+    note = ["note", str(folder.dir), "ID"]
+
+    def named() -> list[list[list[str]]]:
+        asked = [("status",), ("show", "survey", "--min-grade", 4)]
+        return [commands_in(folder.run(*command).out) for command in asked]
+
+    trace = ["trace", str(folder.dir)]
+    assert named() == [[trace], [trace, note]]
+    _ = folder.run("trace")
+    # One paper never shows that the search is done, and the human may end it here.
+    again = ["seed", str(folder.dir), "--query", "..."]
+    assert named() == [[again], [again, note]]
+    ends = "ID  # once you end the search: names the ones to read"
+    assert ends in folder.run("show", "survey").out
+    _ = search(folder, "one", *known(folder))
+    coverage = ["status", str(folder.dir), "--provenance"]
+    assert named() == [[coverage], [note]]
 
 
 def test_a_survey_without_a_paper_to_trace_needs_another_search(folder: Folder) -> None:
@@ -398,7 +419,7 @@ def test_nothing_is_saturated_over_papers_that_were_left_unread_early(
     said += "rule"
     assert f"{said}\n" in out
     # The human chose that, so the survey goes on to its reading.
-    assert commands_in(out) == [["show", str(frontier.dir), "survey"]]
+    assert commands_in(out) == [["show", str(frontier.dir), "survey", "--to-read"]]
     coverage = frontier.run("status", "--provenance").out
     assert "- **Saturation:** not saturated: none is left to trace" in coverage
     assert f"{said}.\n" in coverage

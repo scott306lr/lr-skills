@@ -388,7 +388,15 @@ def test_check_fails_while_a_note_is_unread_and_records_the_others(
     unread.unlink()
     out = read.run("check-notes").out
     assert "1 of 1 note(s) are complete" in out
-    assert commands_in(out) == [["status", str(read.dir), "--provenance"]]
+    # A paper waits to be traced, but the human may end the search there.
+    coverage = ["status", str(read.dir), "--provenance"]
+    assert commands_in(out) == [["trace", str(read.dir)], coverage]
+    known = [record(f"on{n}", f"On the question {n}") for n in range(20)]
+    read.enter(*known, grade=4)
+    read.outside.hits["q"] = known
+    _ = read.run("trace")
+    _ = read.run("seed", "--query", "q")
+    assert commands_in(read.run("check-notes").out) == [coverage]
 
 
 def test_a_paper_read_from_its_abstract_is_done_and_named(read: Folder) -> None:

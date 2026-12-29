@@ -4,7 +4,7 @@ needs attention."""
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from paper_survey.folder import (
     BESIDE_S2,
@@ -108,9 +108,17 @@ def _step(step: Step) -> str:
     return f"{what}: {step.brought}"
 
 
-def _verdict(survey: Survey) -> tuple[str, str]:
-    """Whether the search has run dry, in words that also fit a summary, and the next
-    step. It has when two ways to find papers have, that do not depend on each other:
+class _Standing(NamedTuple):
+    """Where the search for papers stands."""
+
+    verdict: str  # in words that also fit a summary
+    next_line: str
+    has_ended: bool = False  # by the program's own rule; a human may end it sooner
+
+
+def _standing(survey: Survey) -> _Standing:
+    """Whether the search has run dry, and the next step. It has when two ways to find
+    papers have, that do not depend on each other:
 
     - the citations of every paper worth tracing were followed, which is where
       snowballing ends (Wohlin 2014, doi 10.1145/2601248.2601268, section 3.3). Hubs are
@@ -133,7 +141,7 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         doubt = f"{len(older)} grade(s) are from before the {parts} changed"
         first = "lists them, the likeliest to change first"
         again = next_step(first, "show", folder, "regrade")
-        return f"not known yet: {doubt}", again
+        return _Standing(f"not known yet: {doubt}", again)
     search = ("seed", folder, "--query", "...")
     trace = next_step("follows the citations of the new papers", "trace", folder)
     waiting = len(survey.frontier)
@@ -145,26 +153,30 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         if stretch.read and stretch.left and not stretch.takes_all:
             verdict += f"; {stretch.so_far}"
         if stretch.is_enough:
-            return verdict, next_step("leaves the rest unread", "set-aside", folder)
-        return verdict, next_step("lists them", "show", folder, "frontier")
+            return _Standing(
+                verdict, next_step("leaves the rest unread", "set-aside", folder)
+            )
+        return _Standing(verdict, next_step("lists them", "show", folder, "frontier"))
     sources = survey.graded(TO_TRACE)
     if not sources:
         none = f"no paper {_WORTH_TRACING} to trace from"
-        return none, next_step("finds papers", *search)
+        return _Standing(none, next_step("finds papers", *search))
     untraced = sum(not p.is_hub and not _is_traced(p) for p in sources)
     if untraced:
         left = f"{untraced} paper(s) {_WORTH_TRACING} not traced both ways"
-        return f"not saturated: {left}", trace
+        return _Standing(f"not saturated: {left}", trace)
     if unasked := _unasked(survey):
         lists = f"S2 had no reference list for {unasked} traced paper(s)"
         ask = next_step("asks Crossref for them", "trace", folder)
-        return f"not saturated: {lists}, and Crossref was not asked for them yet", ask
+        return _Standing(
+            f"not saturated: {lists}, and Crossref was not asked for them yet", ask
+        )
     if not any(p.traced for p in sources):
         smallest = min(sources, key=lambda p: p.cites)
         verdict = f"not saturated: very many papers cite each one {_WORTH_TRACING}, so"
         follows = "follows the citations of the one with the fewest"
         by_name = next_step(follows, "trace", folder, "--from", smallest.id)
-        return f"{verdict} none was traced", by_name
+        return _Standing(f"{verdict} none was traced", by_name)
     check = survey.last_check
     looked = f"since the last new paper {_WORTH_TRACING}"
     found = f"found {check.again} of the {check.known} known ones again"
@@ -183,9 +195,9 @@ def _verdict(survey: Survey) -> tuple[str, str]:
             if repeat.limit:
                 wanted += ["--limit", str(repeat.limit)]
             repeats = "makes the searches again that were for other years"
-            return stands, next_step(repeats, "seed", folder, *wanted)
+            return _Standing(stands, next_step(repeats, "seed", folder, *wanted))
         checks = "looks where no citation leads, in words not used yet"
-        return stands, next_step(checks, *search)
+        return _Standing(stands, next_step(checks, *search))
     done = (
         f"none is left to trace, and {looked} "
         f"{check.searches} new search(es) {found} and no other"
@@ -196,16 +208,29 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     else:
         done = f"SATURATED: {done}"
     if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
-        return done, next_step("ranks what to read", "show", folder, "survey")
+        rank = next_step("ranks what to read", "show", folder, "survey", "--to-read")
+        return _Standing(done, rank, has_ended=True)
     coverage = "gives the coverage for the summary"
-    return done, next_step(coverage, "status", folder, "--provenance")
+    told = next_step(coverage, "status", folder, "--provenance")
+    return _Standing(done, told, has_ended=True)
 
 
 def say_search(survey: Survey) -> None:
     """End a step of the search with how it stands and what comes next."""
-    verdict, next_line = _verdict(survey)
-    say(f"search: {verdict}")
-    say(next_line)
+    stands = _standing(survey)
+    say(f"search: {stands.verdict}")
+    say(stands.next_line)
+
+
+def say_next(survey: Survey, why: str, *command: object) -> None:
+    """End a command that comes after the search with this `next_step`. Until the search
+    has ended the step that it waits for stands before it, as in every other command.
+    Whoever ends the search sooner, as SKILL.md lets them, goes on from the second."""
+    stands = _standing(survey)
+    if not stands.has_ended:
+        say(stands.next_line)
+        why = f"once you end the search: {why}"
+    say(next_step(why, *command))
 
 
 def titles_in_brackets(papers: Collection[Paper]) -> str:
@@ -295,7 +320,7 @@ def _provenance(survey: Survey) -> str:
         f"- **Steps, each with its new papers {_WORTH_TRACING}:**",
         *(f"  - {_step(step)}" for step in survey.steps),
         f"- **Tracing:** {_traced(survey)}.",
-        f"- **Saturation:** {_verdict(survey)[0]}.",
+        f"- **Saturation:** {_standing(survey).verdict}.",
         f"- **Grades:** {by_grade(p.grade for p in survey.inside)}.",
         f"- **Graded by title alone:** {_by_title(survey)}.",
         f"- **Never read, even by title:** {_unread(survey)}.",
@@ -376,8 +401,8 @@ def status(survey: Survey, *, provenance: bool) -> int:
         for step in steps:
             say(f"    {_step(step)}")
         say(f"  tracing: {_traced(survey)}")
-    verdict, next_line = _verdict(survey)
-    say(f"  search: {verdict}")
+    stands = _standing(survey)
+    say(f"  search: {stands.verdict}")
     absent, dropped = _must_include(survey)
     if absent:
         say(
@@ -389,5 +414,5 @@ def status(survey: Survey, *, provenance: bool) -> int:
             f"  must-include left out: {', '.join(dropped)}. Judge it again, or say in",
             "the summary why it is out.",
         )
-    say(f"\n{_provenance(survey)}" if provenance else next_line)
+    say(f"\n{_provenance(survey)}" if provenance else stands.next_line)
     return 0

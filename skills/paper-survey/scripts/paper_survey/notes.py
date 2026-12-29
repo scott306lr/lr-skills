@@ -32,6 +32,7 @@ from paper_survey.folder import (
     Thread,
     Triage,
 )
+from paper_survey.status import say_next
 from paper_survey.world import SKILL, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
@@ -439,7 +440,7 @@ def check(survey: Survey, keys: Collection[str]) -> int:
         _say_briefs(survey)
     elif not named:
         coverage = "gives the coverage for the summary"
-        say(next_step(coverage, "status", survey.dir, "--provenance"))
+        say_next(survey, coverage, "status", survey.dir, "--provenance")
     return 1 if unread else 0
 
 

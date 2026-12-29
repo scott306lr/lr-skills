@@ -89,7 +89,10 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
     )
     assert "k2|1|0.26|2025|50|5 p1|Keep two\n" in out
     assert "state: grade, reading pass (p0: nobody read it), thread" in out
-    assert f"next: survey.py note {linked.dir} ID " in out
+    assert commands_in(out) == [
+        ["show", str(linked.dir), "frontier"],
+        ["note", str(linked.dir), "ID"],
+    ]
     out = linked.run("show", "left-out").out
     assert out.startswith(
         "# question: Q?\n# left-out (0, 0 shown): papers with a grade below 3"

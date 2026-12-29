@@ -20,7 +20,7 @@ from paper_survey.folder import (
     SurveyError,
     Triage,
 )
-from paper_survey.status import by_grade, rests_on, say_search
+from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
@@ -242,7 +242,7 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
         return 0
     if view == "survey":
         choose = "names the ones to read: some of each thread, and the counter-papers"
-        say(next_step(choose, "note", survey.dir, "ID"))
+        say_next(survey, choose, "note", survey.dir, "ID")
     elif view != "hubs":
         takes = f"takes '{LINE}' lines"
         if view == "frontier" and (
