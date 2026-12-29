@@ -218,15 +218,13 @@ def _must_include(survey: Survey) -> tuple[list[str], list[str]]:
 
 def _provenance(survey: Survey) -> str:
     """Markdown block for SUMMARY.md's provenance footer, so the coverage
-    numbers come from the survey rather than from memory."""
+    numbers come from the survey rather than from memory. People share it, so it does
+    not say where the folder is: that path often has their name in it."""
     papers = survey.papers.values()
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
     depth = ", ".join(f"pass {p}: {n}" for p, n in sorted(passes.items()))
     lines = [
-        (
-            f"- **Survey:** `{survey.dir}`: {len(papers)} papers, "
-            f"{len(survey.citations)} citation edges."
-        ),
+        f"- **Survey:** {len(papers)} papers, {len(survey.citations)} citation edges.",
         f"- **Steps, each with its new papers {_WORTH_TRACING}:**",
         *(f"  - {_step(step)}" for step in survey.steps),
         f"- **Tracing:** {_traced(survey)}.",

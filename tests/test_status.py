@@ -413,6 +413,19 @@ def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> N
     assert f"- **Tracing:** {said}.\n" in out
 
 
+def test_what_people_share_does_not_say_where_the_folder_is(folder: Folder) -> None:
+    folder.enter(KEEP, grade=4)
+    where = str(folder.dir.parent)
+    status, _, coverage = folder.run("status", "--provenance").out.partition("\n\n")
+    assert where in status
+    assert "**Survey:** 1 papers" in coverage
+    assert where not in coverage
+    _ = folder.run("note")
+    _ = folder.run("atlas")
+    shared = [*folder.files().values(), (folder.dir / "atlas.html").read_text("utf-8")]
+    assert not any(where in text for text in shared)
+
+
 def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> None:
     folder.enter(KEEP, record("k2", "Keep two"), grade=4, round=1)
     folder.enter(record("k3", "Keep three"), grade=4, **{"pass": 2})
@@ -428,9 +441,9 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
         auto_rules=[by_rule, {**by_rule, "unless_title": "moe"}, by_eye, by_eye],
     )
     out = folder.run("status", "--provenance").out
-    footer = f"""
+    footer = """
 
-- **Survey:** `{folder.dir}`: 6 papers, 2 citation edges.
+- **Survey:** 6 papers, 2 citation edges.
 - **Steps, each with its new papers of grade 4 and up:**
   - 1 search(es) with 4 new paper(s): 2
   - round 1, from 3 paper(s): 2
