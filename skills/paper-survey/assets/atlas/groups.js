@@ -282,7 +282,7 @@ function ginfoHTML(){
     const top = GROUPS.slice(0, 6);
     const flagged = Object.keys(PEOPLE).filter(function(a){ return PEOPLE[a].merge || (PEOPLE[a].split && PEOPLE[a].core); }).length;
     return '<div class="eyebrow">Research groups</div><h3>' + GROUPS.length + " groups behind " + DATA.papers.length + " works</h3>" +
-      '<p class="hint">A group is a co-author community: authors of mapped works who share papers in the survey store. Size = works on this map; the ring = the group\'s other survey papers; colours = threads. Groups sit in their main thread\'s cluster. Solid links = works co-authored across groups; dashed = citations between their works, shown for the selected group (or all, by the checkbox).</p>' +
+      '<p class="hint">A group is a co-author community: authors of mapped works who share papers in the survey. Size = works on this map; the ring = the group\'s other survey papers; colours = threads. Groups sit in their main thread\'s cluster. Solid links = works co-authored across groups; dashed = citations between their works, shown for the selected group (or all, by the checkbox).</p>' +
       "<dl><dt>Largest</dt><dd class=\"reflist\">" + top.map(function(g){ return gchip(g.id); }).join("") + "</dd>" +
       "<dt>Identity flags</dt><dd>" + flagged + ' author id(s) flagged: <span class="warn-mark">⚠</span> possibly two people under one S2 id, <span class="warn-mark">⇄</span> one person possibly split across ids. Hover a mark for the evidence.</dd></dl>';
   }
@@ -294,7 +294,7 @@ function ginfoHTML(){
       (p.merge ? '<p class="flag">⚠ ' + esc(p.merge) + "</p>" : "") + (p.split ? '<p class="flag">⇄ ' + esc(p.split) + "</p>" : "") +
       "<dl><dt>Group</dt><dd>" + (p.group != null ? gchip(p.group) : "none") + "</dd>" +
       "<dt>Mapped works (" + p.works.length + ')</dt><dd class="reflist">' + p.works.map(refChip).join("") + "</dd>" +
-      "<dt>In the survey store</dt><dd>" + p.papers + " paper(s)</dd></dl>";
+      "<dt>In the survey</dt><dd>" + p.papers + " paper(s)</dd></dl>";
   }
   const g = GROUPS[gstate.sel];
   const years = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);

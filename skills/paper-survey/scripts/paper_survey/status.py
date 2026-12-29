@@ -102,7 +102,7 @@ def _must_include(survey: Survey) -> tuple[list[str], list[str]]:
 
 def _provenance(survey: Survey) -> str:
     """Markdown block for SUMMARY.md's provenance footer, so the coverage
-    numbers come from the store rather than from memory."""
+    numbers come from the survey rather than from memory."""
     papers = survey.papers.values()
     decisions = Counter(p.decision or "—" for p in papers)
     passes = Counter(p.reading_pass for p in survey.decided("keep"))
@@ -112,7 +112,7 @@ def _provenance(survey: Survey) -> str:
     depth = ", ".join(f"pass {p}: {n}" for p, n in sorted(passes.items()))
     lines = [
         (
-            f"- **Store:** `{survey.dir}`: {len(papers)} papers, "
+            f"- **Survey:** `{survey.dir}`: {len(papers)} papers, "
             f"{len(survey.citations)} citation edges."
         ),
         f"- **Seeding:** {len(survey.queries)} queries.",

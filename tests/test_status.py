@@ -163,7 +163,7 @@ def test_the_provenance_for_a_summary_comes_from_the_folder(folder: Folder) -> N
     out = folder.run("status", "--provenance").out
     footer = f"""
 
-- **Store:** `{folder.dir}`: 6 papers, 2 citation edges.
+- **Survey:** `{folder.dir}`: 6 papers, 2 citation edges.
 - **Seeding:** 1 queries.
 - **Tracing:** 1 counted round(s); new keeps by round: r0=1, r1=2 (stop rule k=2).
 - **Triage:** 1 discard, 4 keep, 1 —.
@@ -177,6 +177,6 @@ title.
 - **Duplicates folded:** 2 S2 record(s) merged into existing nodes as aliases.
 """
     assert out.rstrip().endswith(footer.rstrip())
-    assert "**Store:**" not in folder.run("status").out
+    assert "**Survey:**" not in folder.run("status").out
     assert "new keeps by round: r0=1, r1=2, r?=1" in out
     assert "pass:     0=1, 1=4, 2=1" in out

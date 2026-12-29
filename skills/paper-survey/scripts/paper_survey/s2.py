@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 ADDRESS = "api.semanticscholar.org/graph/v1"
 
-# Fields we pull for every paper node. Kept in one place so the store schema
+# Fields we pull for every paper node. Kept in one place so the survey folder
 # and every fetch stay in sync.
 PAPER_FIELDS = (
     "paperId,title,year,abstract,venue,publicationVenue,citationCount,"
