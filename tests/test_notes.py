@@ -433,6 +433,34 @@ def test_a_counter_paper_is_marked_in_words_the_atlas_knows(read: Folder) -> Non
         assert ("counter=yes not in ['true', 'false']" in out) == bool(code)
 
 
+@pytest.mark.parametrize("start", ["", "---\nSetting: a rule, and no frontmatter\n"])
+def test_a_text_by_hand_is_kept_and_its_paper_gets_a_note(
+    folder: Folder, start: str
+) -> None:
+    folder.enter(EXPERTS, decision="keep")
+    _ = folder.run("note")
+    own = folder.note("k1")  # the name that a note of this paper would have
+    text = f"{start}# My own write-up\n\n## Claim\n\nIt holds.\n"
+    _ = own.write_text(text, encoding="utf-8")
+    out = folder.run("check-notes", code=1).out
+    assert f"{own.stem}: no frontmatter. Move its text into the note that" in out
+    assert "not read yet" not in out
+    # The note to move the text to is made beside it, and is the only one to be read.
+    out = folder.run("note").out
+    assert "1 note(s) created, 0 skipped" in out
+    assert folder.note("k1").stem == f"{own.stem}b"
+    assert own.read_text(encoding="utf-8") == text
+    assert f"in no brief: {own.stem.removeprefix('@')}b\n" in out
+    assert "0 note(s) created, 1 skipped" in folder.run("note").out
+    # Once the text is moved and the file deleted, as the check says, all is well.
+    moved = folder.note("k1")
+    _ = folder.edit(moved.stem, "pass=2", "thread=A", "guarantee=lossy")
+    fill(moved)
+    own.unlink()
+    assert "1 of 1 note(s) are complete" in folder.run("check-notes").out
+    assert "0 note(s) created, 1 skipped" in folder.run("note").out
+
+
 def test_a_reader_checks_their_own_notes_only(read: Folder) -> None:
     mine, other = read.note("k1").stem, read.note("k2")
     rewrite(other, ("thread: ", "thread: Z"))

@@ -210,6 +210,12 @@ class Note:
         return int(stated) if stated in _ENUMS["pass"] else 0
 
     @property
+    def is_by_hand(self) -> bool:
+        """Whether it is a text of the user's own, which has no frontmatter to say what
+        paper it is on."""
+        return not self.frontmatter
+
+    @property
     def is_counter(self) -> bool:
         return self.frontmatter.get("counter", "").lower() == "true"
 
@@ -281,7 +287,7 @@ def _section(body: str, title: str) -> str:
 def _parsed(path: Path, asked: Collection[str]) -> Note:
     body = path.read_text(encoding="utf-8")
     head = ""
-    if body.startswith("---"):
+    if body.startswith("---") and "\n---" in body[3:]:
         head, _, body = body.removeprefix("---").partition("\n---")
     lines = filter(None, map(_FM_LINE.match, head.splitlines()))
     return Note(
@@ -312,8 +318,10 @@ def mapped_notes(survey: Survey) -> list[Note]:
 
 def _is_unread(survey: Survey, note: Note) -> bool:
     """Whether a reader still has to fill it in. One that is complete below pass 2 was
-    read from the abstract, as there was no more to read."""
-    return note.reading_pass < DEEP_READ and bool(note.unanswered(survey.config))
+    read from the abstract, as there was no more to read. A text by hand is no form to
+    fill in: `problems` names it."""
+    shallow = note.reading_pass < DEEP_READ
+    return shallow and not note.is_by_hand and bool(note.unanswered(survey.config))
 
 
 def _unread(survey: Survey) -> list[Note]:
@@ -328,13 +336,17 @@ def _thread(survey: Survey, note: Note) -> str:
 
 # -- check ---------------------------------------------------------------------
 def problems(survey: Survey, notes: Collection[Note]) -> list[str]:
-    """What is wrong: every pass is one and every thread one of the survey's; a note
-    that was read is complete, says how deeply, has a thread and has valid facets; no
-    two notes are on one work."""
+    """What is wrong: every note has frontmatter, which says what paper it is on; every
+    pass is one and every thread one of the survey's; a note that was read is complete,
+    says how deeply, has a thread and has valid facets; no two notes are on one work."""
     config = survey.config
     out: list[str] = []
     for note in notes:
         where, stated = f"@{note.key}", note.frontmatter
+        if note.is_by_hand:
+            move = "Move its text into the note that `note` makes for its paper, then"
+            out.append(f"{where}: no frontmatter. {move} delete this file")
+            continue
         read = not _is_unread(survey, note)
         # What a note that was read must have, and what no note may get wrong.
         needed = [*config.facets, "thread"] if read else []
@@ -485,15 +497,15 @@ def _edits(
     """The note and the fields that `KEY field=value ...` changes. Raises
     SurveyError with every problem, a line each."""
     path = _path(survey, key)
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---") or "\n---" not in text[3:]:
+    note = _parsed(path, ())
+    if note.is_by_hand:
         msg = f"{path.name} has no frontmatter"
         raise SurveyError(msg)
     if not pairs:
         msg = f"{path.name}: no field=value given"
         raise SurveyError(msg)
     has = [*_ENUMS, "thread", "short", *survey.config.facets]
-    known = {*has, *_parsed(path, ()).frontmatter}
+    known = {*has, *note.frontmatter}
     edits: list[tuple[str, str]] = []
     wrong: list[str] = []
     for pair in pairs:
@@ -648,9 +660,11 @@ _LETTERS = ascii_lowercase[1:]  # the first of a name goes without one
 
 
 def scaffold(survey: Survey, papers: Iterable[Paper]) -> int:
-    """Write a note for each paper that has none. When a note about another paper has
-    its name, a letter tells them apart."""
-    about = {note.key: survey.get(note.paper_id) for note in read_notes(survey)}
+    """Write a note for each paper that has none. When a note about another paper, or a
+    text by hand, has its name, a letter tells them apart."""
+    notes = read_notes(survey)
+    by_hand = {note.key for note in notes if note.is_by_hand}
+    about = {note.key: survey.get(note.paper_id) for note in notes}
     noted = {paper.id for paper in about.values() if paper}
     made = skipped = 0
     for paper in papers:
@@ -660,7 +674,7 @@ def scaffold(survey: Survey, papers: Iterable[Paper]) -> int:
         name = citekey(paper)
         keys = (name + mark for mark in chain(["", *_LETTERS], map(str, count(2))))
         # A note that does not say which paper it is about has the name of this one.
-        key = next(key for key in keys if not about.get(key))
+        key = next(key for key in keys if key not in by_hand and not about.get(key))
         if key in about:
             skipped += 1
         else:
