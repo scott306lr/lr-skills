@@ -6,10 +6,10 @@ disable-model-invocation: true
 
 # Paper survey
 
-**You find; the human steers and reads.** The human sets the question, the scope and the
-papers that must be in, steers at two check-ins (step 3), and corrects the result at the
-end. You grade every paper yourself and run all the rest without a stop. Ask in between
-only when the direction truly branches, once and with all the options.
+**You find; the human steers and reads.** The human settles the frame with you (step 1),
+steers at two check-ins (step 3), and corrects the result at the end. You grade every
+paper yourself and run all the rest without a stop. Ask in between only when the direction
+truly branches, once and with all the options.
 
 **Never wait where nobody is.** In a headless run, or when a question is refused or comes
 back without an answer, go on with what you recommend, and say so in the summary.
@@ -42,18 +42,23 @@ passes run the `next:` command, which goes on from there.
 
 Look in the working directory for surveys and notes already written: the papers they
 cite are must-includes, and what they cover narrows the question. Then settle with the
-human, recommending an answer to each: the question in a line or two, what is in and out
-of scope, from which years, the must-include papers, what the result is for, and what
-makes one paper on the topic matter more to them than another. Scope found late costs a
-second survey, so do this however briefly they asked. To compare two things takes a
-survey of each: say so, and ask whether one would do.
+human, recommending an answer to each: the question in a line or two, the threads, what is
+in and out of scope, from which years, the must-include papers, what the result is for,
+and what makes one paper on the topic matter more to them than another. Scope found late
+costs a second survey, so do this however briefly they asked. To compare two things takes
+a survey of each: say so, and ask whether one would do.
+
+**Threads** are the sub-topics that a good answer has to cover. Name those you expect
+before you search, as a survey holds little on what nobody searched for. Each gets its own
+searches, reader and lane of the atlas. When papers show a better one, `init DIR --thread
+ID:NAME` adds it, or gives an ID a new name.
 
 `init DIR` records it, and adds to it when you run it again:
 
 ```bash
 python3 .../survey.py init DIR --question "What keeps speculation fast in big batches?" \
   --scope "In: LLM serving. Out: training, vision." --years 2019- \
-  --target "our vLLM server" \
+  --thread "A:Draft length" --thread "B:Batch scheduling" --target "our vLLM server" \
   --criterion "Measured at batch 32 and up" --criterion "Runs on one GPU" \
   --field "Batch result:speedup by batch size, with model and hardware" \
   --facet "control=fixed,adaptive:whether the draft length changes at run time"
@@ -61,19 +66,19 @@ python3 .../survey.py init DIR --question "What keeps speculation fast in big ba
 
 Judge papers against the scope, the target, which is the system or experiment the survey
 serves, and the criteria. Word these in the terms of the topic, as the lists go by their
-words too: "industrial case study" brings up any industry. To change them give them all.
-The program leaves out papers from outside the years, but for those that `seed --id`
-names. Every note answers the fields in words, and a facet with one of its values.
+words too. To change the criteria, give all of them. The program leaves out papers from
+outside the years, but for those that `seed --id` names. Every note answers the fields in
+words, and a facet with one of its values.
 
-Done when the human has confirmed the question, scope, years, criteria and must-includes
-as you stated them back, and `init` holds the first four.
+Done when the human has confirmed the question, threads, scope, years, criteria and
+must-includes as you stated them back, and `init` holds all but the last.
 
 ## 2. Seed
 
-`seed DIR --query "..." --query "..."` with several distinct phrasings of 2 to 4 words:
-other words surface other subfields, and a long phrase finds next to nothing. Give
-`--id` for each must-include paper, which the lists then mark. Read one that S2 does not
-have by yourself, and name it in the summary.
+`seed DIR --query "..." --query "..."` with 2 to 4 words each, as a long phrase finds next
+to nothing. Search every thread at least once, in the words of that sub-topic, and the
+question itself in several phrasings. Give `--id` for each must-include paper, which the
+lists then mark. Read one that S2 does not have by yourself, and name it in the summary.
 
 ## 3. Triage
 
@@ -94,11 +99,11 @@ grade, for how much it matters to that:
   it may a literature review.
 - **1** is off topic.
 
-From 3 up a paper is in the survey: it needs a thread, lifts papers like it in the list
-and puts off the end of the reading. From 4 up `trace` follows its citations. When a
-paper is on the question and its abstract does not show that it meets the criteria, give
-the 3, as the full text may. When it only shares words with the question, give the 2.
-Record grades in batches:
+From 3 up a paper is in the survey: it needs a thread (a new one if none fits), lifts
+papers like it in the list and puts off the end of the reading. From 4 up `trace` follows
+its citations. When a paper is on the question and its abstract does not show that it
+meets the criteria, give the 3, as the full text may. When it only shares words with the
+question, give the 2. Record grades in batches:
 
 ```bash
 python3 .../survey.py triage DIR <<'END'
@@ -109,10 +114,6 @@ END
 
 A list ends with an ID like `rest-9c0d`, which stands for all papers on it that have no
 line of their own: once you have read every title, a last line `rest-9c0d 1` grades them.
-
-Define threads, the sub-topics of the survey, as soon as clusters show
-(`init DIR --thread ID:NAME`), and give every paper in the survey one: each thread gets
-its own reader and its own lane of the atlas.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list, that
 held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
@@ -139,21 +140,22 @@ Done when no grade is in doubt either, and a check-in that is due is over.
 Stop when the first searches are graded, before you trace anything, and again when the
 first traced round is graded, unless the human asked for no stops. The `next:` line does
 not know of this and names the step after it. `show DIR survey --min-grade 4` has the
-papers, and `show DIR left-out --min-grade 2 --top 15` the closest calls. Say on one
-screen:
+papers, `status DIR` how many each thread has, and `show DIR left-out --min-grade 2 --top
+15` the closest calls. Say on one screen:
 
 - the question and the criteria, as you read them now;
 - the most important papers so far, by thread, with a clause each on why it matters;
+- how many papers each thread has, and for a thin one either the searches you would add or
+  why there is little to find;
 - the closest calls that you left out, and why;
-- two or three searches you would add, and what you would widen. Propose to narrow only
-  where the scope or the wish for a small survey calls for it, and say what that drops:
-  how many of the papers so far, and one example.
+- two or three other searches you would add, and what you would widen. Propose to narrow
+  only where the scope or the wish for a small survey calls for it, and say what that
+  drops: how many of the papers so far, and one example.
 
-End with one question that "yes" can answer: whether to go on as you recommend. The human
-may instead raise or lower papers, change the question, scope, years, target or criteria,
-add or drop searches, or say how wide to go. Do that with `init` first, as a grade counts
-for the question of its time, then `triage`, then `seed`, and go on from the `next:` line.
-Other years put no grade in doubt, but the searches have to be made again.
+End with one question that "yes" can answer: whether to go on as you recommend. When the
+human changes something, run `init` first, as a grade counts for the question of its time,
+then `triage`, then `seed`, and go on from the `next:` line. Other years put no grade in
+doubt, but the searches have to be made again.
 
 ## 4. Trace, and repeat
 
@@ -185,11 +187,10 @@ one.
 
 `show DIR survey --to-read` ranks what nobody has read in depth: by grade, and within a
 grade by the ties to the rest of the survey. `--min-grade N` cuts the list, and `--by
-foundations` or `--by recent` changes the order within a grade. How often the world
-cites a paper is shown and never counts, as it says little about your question. Choose
-the top, and add what a ranking cannot judge: a central paper of every thread, and the
-strongest **counter-papers**, since a set of supporters only confirms itself. Most of
-the survey stays unread.
+foundations` or `--by recent` changes the order within a grade. How often the world cites
+a paper is shown and never counts. Choose the top, and add what a ranking cannot judge: a
+central paper of every thread, and the strongest **counter-papers**, since a set of
+supporters only confirms itself.
 
 `note DIR ID ID` makes a note for each paper you chose. A reader gets every unread note
 of a thread, 6 to 10 of them, because one who holds a whole cluster sees where its papers
@@ -242,10 +243,9 @@ timeline with a lane for each thread, and a ranked list. It opens at grade 4 and
 
 The command says which of the other views are missing and how to fill them. What only you
 can write goes into `atlas.json`, from the findings in the summary and citing note keys
-(`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example, and
-`atlas DIR` names every mistake in it at once. Map a facet to the shape of a marker and
-one to its ring. Done when it says `standard views: all present`. Give the human the
-path, and the author records it says to check.
+(`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example. Map
+a facet to the shape of a marker and one to its ring. Done when it says `standard views:
+all present`. Give the human the path, and the author records it says to check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.

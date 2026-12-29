@@ -57,17 +57,19 @@ page is detail.
 
 ## What happens in a survey
 
-1. **Frame.** You agree on the question, the scope, the years, what makes a paper matter
-   to you, and the papers that must be in. Papers from other years stay out, but for those
-   you name.
-2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
-   to 5 by title and abstract. From 3 up it is in the survey. What is tied to it by
-   citations, or reads like it, comes first in the list, and after enough papers in a row
-   that do not belong the rest may stay unread. The summary says how many.
-   **Then you steer.** Claude shows the most important papers so far, the closest calls it
-   left out and the searches it would add. Say yes, or change the question, the criteria,
-   the searches or any grade. It asks once more after the first round of citations and then
-   runs to the end. For a survey without stops, say so when you start.
+1. **Frame.** You agree on the question, the sub-topics that an answer has to cover, the
+   scope, the years, what makes a paper matter to you, and the papers that must be in.
+   Papers from other years stay out, but for those you name.
+2. **Search and triage.** Claude searches the question and each sub-topic, and grades
+   each paper from 1 to 5 by title and abstract. From 3 up it is in the survey. What is
+   tied to it by citations, or reads like it, comes first in the list, and after enough
+   papers in a row that do not belong the rest may stay unread. The summary says how
+   many.
+   **Then you steer.** Claude shows the most important papers so far, how many each
+   sub-topic has, the closest calls it left out and the searches it would add. Say yes,
+   or change the question, the sub-topics, the criteria, the searches or any grade. It
+   asks once more after the first round of citations and then runs to the end. For a
+   survey without stops, say so when you start.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
    and 3 repeat until neither citations nor new searches bring more of them. When a survey
    stops before that, the summary says so.
