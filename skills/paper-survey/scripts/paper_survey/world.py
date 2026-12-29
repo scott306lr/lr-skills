@@ -102,8 +102,12 @@ def warn(*parts: str) -> None:
 
 
 def next_step(why: str, *command: object) -> str:
-    """The line that says what to do next: a command of survey.py to paste, and what it
-    is for. Every message that points to a command does it with such a line."""
+    """The line that says what to do next: a command of survey.py, and what it is for.
+    Every message that points to a command does it with such a line.
+
+    It names the program as a usage line does, without its path. Whoever reads this has
+    just typed that. It would make up most of the line, and it has the user's name in
+    it, in a text that people paste when they ask for help."""
     return f"next: {shlex.join(['survey.py', *map(str, command)])}  # {why}"
 
 

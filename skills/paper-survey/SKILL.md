@@ -23,9 +23,9 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/survey.py" COMMAND DIR ...
 ```
 
 `--help` lists the commands, and `COMMAND --help` explains one and its flags. A `next:`
-line in the output is the command to go on with. DIR is the folder of the survey, which
-the human names (say `./survey-spec-decoding`). The program looks after the files in it;
-you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
+line in the output has the command to go on with, without that path. DIR is the folder of
+the survey, which the human names (say `./survey-spec-decoding`). The program looks after
+the files in it; you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
 
 **First run `check`.** It says whether the Semantic Scholar (S2) key works. If it does
 not, stop and tell the human what it said, with the path of the README it names: the
@@ -34,8 +34,9 @@ terminal. Never ask for the key in the chat, where it would stay on record. If i
 that S2 is busy, the key is fine: tell the human, and run it again in some minutes.
 
 S2 refuses many requests when it is busy, and the program waits and asks again. So
-searches and traces may take minutes; run a long one in the background. When it says `stopped`, S2 did not answer or refused the key: tell the human
-which, and once `check` passes run the `next:` command, which goes on from there.
+searches and traces may take minutes; run a long one in the background. When it says
+`stopped`, S2 did not answer or refused the key: tell the human which, and once `check`
+passes run the `next:` command, which goes on from there.
 
 ## 1. Agree on the frame
 
@@ -237,8 +238,7 @@ never read even by title. Offer next steps only as possibilities.
 ## 7. Atlas, if the human wants a map
 
 `atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey: a
-timeline with a lane for each thread, and a ranked list. The page opens at grade 4 and up,
-and the reader can cut it to the 5s or show all.
+timeline with a lane for each thread, and a ranked list. It opens at grade 4 and up.
 
 The command says which of the other views are missing and how to fill them. What only you
 can write goes into `atlas.json`, from the findings in the summary and citing note keys
