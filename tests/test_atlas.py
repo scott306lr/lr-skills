@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from tests.support import SCRIPTS, Folder, data_block, record
+from tests.support import SCRIPTS, Folder, commands_in, data_block, record
 
 if TYPE_CHECKING:
     from tests.support import Page, Result, Runner, Work
@@ -25,17 +25,17 @@ class Map:
             decision="keep",
         )
         folder.cite(("k2", "k1"))
-        _ = folder.run("notes")
+        _ = folder.run("note")
         self.k1: str = folder.note("k1").stem.removeprefix("@")
         self.k2: str = folder.note("k2").stem.removeprefix("@")
         lines = (
             f"{self.k1} pass=2 thread=A guarantee=lossy\n"
             f"{self.k2} pass=2 thread=B guarantee=lossless\n"
         )
-        _ = folder.notes("set", stdin=lines)
+        _ = folder.run("note-set", stdin=lines)
 
     def build(self, code: int = 0, **config: object) -> Result:
-        """Run atlas.py with this atlas.json."""
+        """Build the page with this atlas.json."""
         text = json.dumps(config, ensure_ascii=False)
         _ = (self.folder.dir / "atlas.json").write_text(text, encoding="utf-8")
         return self.folder.run("atlas", code=code)
@@ -162,10 +162,10 @@ def test_a_page_has_the_name_of_its_folder_however_that_is_given(
 ) -> None:
     Path("My_Survey/notes").mkdir(parents=True)
     here = Folder(Path("My_Survey/notes/.."), runner)
-    _ = here.store("init", "--thread", "A:Alpha")
+    _ = here.run("init", "--thread", "A:Alpha")
     here.enter(record("k1", "Some paper"), decision="keep")
-    _ = here.run("notes")
-    _ = here.notes("set", here.note("k1").stem, "thread=A")
+    _ = here.run("note")
+    _ = here.edit(here.note("k1").stem, "thread=A")
     _ = here.run("atlas")
     assert here.page()["id"] == "my-survey"
 
@@ -180,7 +180,7 @@ def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> No
     }
     papers = [record(pid, title) for pid, title in titles.items()]
     folder.enter(*papers, decision="keep", thread="A")
-    _ = folder.run("notes")
+    _ = folder.run("note")
     assert built(folder)[0]["facets"] == {"guarantee": ""}
     assert labels(folder) == {
         "EAGLE-3",
@@ -212,9 +212,9 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
     folder = two.folder
     paper = {**record("k3", "A third paper", cites=7), **more}
     folder.enter(paper, decision="keep", thread="A")
-    _ = folder.run("notes")
+    _ = folder.run("note")
     key = folder.note("k3").stem
-    _ = folder.notes("set", key, "counter=true", "short=Third", "guarantee=lossy")
+    _ = folder.edit(key, "counter=true", "short=Third", "guarantee=lossy")
     assert key not in two.build().err
     work = {k: v for k, v in two.works()[key[1:]].items() if k != "fields"}
     assert work == {
@@ -242,7 +242,7 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
 
 def test_a_note_keeps_its_place_when_its_paper_is_merged_away(two: Map) -> None:
     two.folder.enter(record("k3", "Same work", arxiv="2402.00002"), decision="keep")
-    _ = two.folder.store("merge", "k3", "k1")
+    _ = two.folder.run("merge", "k3", "k1")
     done = two.build()
     assert "2 works in 2 lanes, 1 citation links" in done.out
     work = two.works()[two.k1]
@@ -256,7 +256,7 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     left = "".join(line for line in lines if '"k1"' not in line)
     _ = papers.write_text(left, encoding="utf-8")
     done = two.build()
-    assert f"@{two.k1}: s2id not in papers.jsonl" in done.err
+    assert f"@{two.k1}: no paper of the survey has its s2id" in done.err
     work = two.works()[two.k1]
     assert work["title"] == "Keep paper about speculative experts"
     assert (work["year"], work["month"], work["approx"]) == (2025, 6, True)
@@ -273,11 +273,11 @@ def test_only_links_between_two_works_are_drawn(two: Map) -> None:
 
 
 def test_a_note_on_no_thread_and_a_thread_without_notes_are_left_out(two: Map) -> None:
-    _ = two.folder.store("init", "--thread", "C:Gamma")
+    _ = two.folder.run("init", "--thread", "C:Gamma")
     two.folder.enter(record("k3", "On no thread"), decision="keep")
-    _ = two.folder.run("notes")
+    _ = two.folder.run("note")
     # The thread in the note decides. That of the paper alone is not enough.
-    _ = two.folder.store("set", "k3", "--thread", "A")
+    _ = two.folder.judge("k3 - - A")
     _ = two.build()
     data = two.data()
     assert {work["key"] for work in data["papers"]} == {two.k1, two.k2}
@@ -287,7 +287,7 @@ def test_a_note_on_no_thread_and_a_thread_without_notes_are_left_out(two: Map) -
 def test_a_paper_without_a_year_needs_a_date_from_the_config(two: Map) -> None:
     undated = {**record("k3", "Undated"), "year": None}
     two.folder.enter(undated, decision="keep", thread="A")
-    _ = two.folder.run("notes")
+    _ = two.folder.run("note")
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build(code=1)
     assert f"@{key}: no year" in done.err
@@ -408,13 +408,6 @@ def test_a_config_that_names_something_unknown_builds_nothing(
     assert not (two.folder.dir / "atlas.html").exists()
 
 
-def test_a_folder_that_is_no_survey_has_no_atlas(
-    tmp_path: Path, runner: Runner
-) -> None:
-    done = Folder(tmp_path / "nothing", runner).run("atlas", code=1)
-    assert "is not initialised" in done.err
-
-
 def test_a_survey_without_threads_has_no_atlas(folder: Folder) -> None:
     folder.set_meta(threads={})
     done = folder.run("atlas", code=1)
@@ -426,7 +419,7 @@ def test_more_lanes_than_colours_are_warned_about(folder: Folder) -> None:
     folder.set_meta(threads=threads)
     for i, thread in enumerate(threads):
         folder.enter(record(f"p{i}", f"Paper{'x' * i}"), decision="keep", thread=thread)
-    _ = folder.run("notes")
+    _ = folder.run("note")
     done = folder.run("atlas")
     assert "11 threads but 10 thread colours" in done.err
 
@@ -500,24 +493,43 @@ def test_the_script_of_the_page_parses(two: Map, pytester: pytest.Pytester) -> N
     assert pytester.run(node, "--check", script).ret == 0
 
 
-def test_two_builds_can_be_compared(two: Map, tmp_path: Path, runner: Runner) -> None:
+def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
+    published = tmp_path / "old.html"
+
+    def changes() -> str:
+        return two.folder.run("atlas-diff", published).out
+
+    def publish() -> None:
+        _ = shutil.copy(two.folder.dir / "atlas.html", published)
+
     _ = two.build()
-    old, new = tmp_path / "old.html", tmp_path / "new.html"
-    _ = shutil.copy(two.folder.dir / "atlas.html", old)
+    publish()
+    assert changes() == "no data changes\n"
     card = {"title": "t", "body": "b"}
     _ = two.build(cards={"possibilities": [card]}, title="Renamed", filters=[])
-    _ = shutil.copy(two.folder.dir / "atlas.html", new)
-    out = runner.run("atlas", "--diff", old, new).out
+    out = changes()
     assert "cards.possibilities: 0 → 1 item(s)" in out
     assert "title: 'Survey atlas' → 'Renamed'" in out
     assert "papers:" not in out
+    publish()
     _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})
-    out = runner.run("atlas", "--diff", new, two.folder.dir / "atlas.html").out
+    out = changes()
     assert f"~1 (e.g. {two.k1})" in out
     assert "cards" not in out
-    assert runner.run("atlas", "--diff", old, old).out.strip() == "no data changes"
-    done = runner.run("atlas", "--diff", old, code=2)
-    assert "usage:" in done.err
+
+
+def test_only_atlas_pages_can_be_compared(two: Map, tmp_path: Path) -> None:
+    page = tmp_path / "page.html"
+    done = two.folder.run("atlas-diff", page, code=1)
+    assert "the survey has no page yet" in done.err
+    assert commands_in(done.err) == [["atlas", str(two.folder.dir)]]
+    _ = two.build()
+    done = two.folder.run("atlas-diff", page, code=1)
+    assert done.err == f"cannot read {page}: No such file or directory\n"
+    for other in ("<html>Something else</html>", "const DATA = oops;\n</script>"):
+        _ = page.write_text(other)
+        done = two.folder.run("atlas-diff", page, code=1)
+        assert done.err == f"{page} is no page that atlas built\n"
 
 
 # -- cards from the summary ----------------------------------------------------------

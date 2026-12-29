@@ -13,7 +13,7 @@ disk, and tells you what it did not read.
 
 You need Claude Code, Python 3.10 or newer, and macOS or Linux.
 
-**1. Install the plugin**
+### 1. Install the plugin
 
 ```bash
 claude plugin marketplace add scott306lr/paper-survey
@@ -22,7 +22,7 @@ claude plugin install paper-survey@paper-survey
 
 To undo, run `claude plugin uninstall paper-survey@paper-survey`.
 
-**2. Set up your Semantic Scholar key**
+### 2. Set up your Semantic Scholar key
 
 A survey sends far more requests than Semantic Scholar allows without a key. Keys
 are free: [request one](https://www.semanticscholar.org/product/api#api-key-form)
@@ -38,7 +38,9 @@ printf '%s\n' "$S2_KEY" > ~/.config/s2/api_key; unset S2_KEY; }
 The key does not show as you paste it. It stays out of your shell history, and only
 your account can read the file.
 
-**3. Start a survey**, inside Claude Code, in the folder where it should live:
+### 3. Start a survey
+
+Inside Claude Code, in the folder where it should live:
 
 ```
 /paper-survey:paper-survey how can speculative decoding stay fast at large batch sizes?
@@ -86,14 +88,16 @@ Each survey is one folder of plain files:
 - The key is sent only to `api.semanticscholar.org`. It is never written into the
   survey folder.
 - A new key allows one request per second. All surveys on your machine share that
-  pace, so a large one takes a while. An interrupted search or trace can be resumed.
+  pace, so a large one takes a while. An interrupted search or trace goes on where it
+  stopped.
 
 | It says | Do this |
 |---|---|
 | no S2 API key | do step 2, or check that Claude Code sees `S2_API_KEY` |
-| the key contains characters that no key has, or has the wrong length | paste it again: something else came along with it |
+| the key contains characters that no key has, or has length N | paste it again: something else came along with it, or part of it is missing |
 | S2 rejected the API key (403) | the key was mistyped or is no longer valid: paste it again or request a new one |
 | rate-limited, or server error | wait; it slows down and tries again by itself |
+| stopped | it gave up waiting: try again later. What was done is kept |
 
 ## What it touches
 

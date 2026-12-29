@@ -1,18 +1,20 @@
 """What the tests stand on: a fake of everything outside, and a survey folder that is
-used the way a person uses it, by running scripts and reading the files."""
+used the way a person uses it, by running survey.py and reading the files."""
 
 from __future__ import annotations
 
 import io
 import itertools
 import json
+import re
+import shlex
 import sys
 import urllib.parse
-from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, NoReturn, TypedDict, cast
 from urllib.error import HTTPError, URLError
 
+import cli
 import pytest
 from world import World
 
@@ -22,7 +24,9 @@ if TYPE_CHECKING:
 
 Record = dict[str, object]
 
-SCRIPTS = Path(__file__).parents[1] / "skills" / "paper-survey" / "scripts"
+SKILL = Path(__file__).parents[1] / "skills" / "paper-survey"
+SCRIPTS = SKILL / "scripts"
+SURVEY_PY = SCRIPTS / "survey.py"
 KEY = "k" * 40
 
 
@@ -46,7 +50,7 @@ def record(
 
 class Outside:
     """Semantic Scholar, arXiv, GitHub and Hugging Face, and the clock. Fill in what
-    they hold, hand `world` to a script, then look at what it did."""
+    they hold, hand `world` to a command, then look at what it did."""
 
     def __init__(self, home: Path) -> None:
         self.papers: dict[str, Record] = {}  # by any id S2 is asked for
@@ -68,8 +72,9 @@ class Outside:
         self.home: Path = home
         self.gh_login: str = ""
 
-    def world(self) -> World:
+    def world(self, stdin: str = "") -> World:
         return World(
+            read_input=lambda: stdin,
             env=self.env,
             home=self.home,
             fetch=self._fetch,
@@ -175,24 +180,30 @@ class Result(NamedTuple):
     err: str
 
 
-_Ended = tuple[int, Result]  # the exit code, and what was printed
-# The scripts that reach the network take the world to reach it through.
-NETWORKED = ("atlas", "repos", "s2", "seed", "trace")
+def commands_in(text: str) -> list[list[str]]:
+    """The arguments of each command that a 'next:' line names."""
+    lines = (ln for ln in text.splitlines() if ln.startswith("next: "))
+    typed = [shlex.split(ln.removeprefix("next: "), comments=True) for ln in lines]
+    if any(program != "survey.py" for program, *_ in typed):
+        pytest.fail(f"a next: line that names another program: {typed}")
+    return [argv for _, *argv in typed]
 
 
-def _expect(code: int, command: str, ended: _Ended) -> Result:
-    if ended[0] != code:
-        pytest.fail(f"{command} ended with {ended[0]}: {ended[1]}")
-    return ended[1]
+def check_command(argv: list[str]) -> None:
+    """Fail the test when survey.py does not take these arguments."""
+    try:
+        _ = cli.parser().parse_args(argv)
+    except SystemExit:
+        pytest.fail(f"no such command line: survey.py {shlex.join(argv)}")
 
 
 class Runner:
-    """Runs a script as its command line would: in a process of its own, or here
-    if it must be handed a fake of the outside. A test fails when its script does,
-    unless it says which exit `code` it expects.
+    """Runs survey.py, with a fake of the outside. A test fails when the command does,
+    unless it says which exit `code` it expects, and when a 'next:' line names a command
+    that does not exist.
 
     The current directory is an empty one of the test's own, for the test and the
-    script alike."""
+    command alike."""
 
     def __init__(
         self,
@@ -204,13 +215,20 @@ class Runner:
         self._capsys: pytest.CaptureFixture[str] = capsys
         self._pytester: pytest.Pytester = pytester
 
-    def run(self, script: str, *argv: object, stdin: str = "", code: int = 0) -> Result:
-        if script not in NETWORKED:
-            return self.run_apart(
-                SCRIPTS / f"{script}.py", *argv, stdin=stdin, code=code
-            )
-        args = [str(a) for a in argv]
-        return _expect(code, f"{script}.py {args}", self._run_here(script, args))
+    def run(self, *argv: object, stdin: str = "", code: int = 0) -> Result:
+        """`survey.py ARGV...`"""
+        _ = self._capsys.readouterr()
+        try:
+            ended = cli.main([str(a) for a in argv], self.outside.world(stdin))
+        except SystemExit as e:  # argparse refusing the arguments, or helping
+            ended = int(e.code or 0)
+        said = self._capsys.readouterr()
+        done = Result(said.out, said.err)
+        if ended != code:
+            pytest.fail(f"survey.py {argv} ended with {ended}: {done}")
+        for command in commands_in(done.out + done.err):
+            check_command(command)
+        return done
 
     def run_apart(
         self, *argv: object, stdin: str = "", code: int = 0, **env: object
@@ -222,24 +240,14 @@ class Runner:
         command += [sys.executable, *map(str, argv)]
         done = self._pytester.run("/usr/bin/env", *command, stdin=stdin.encode())
         result = Result("\n".join(done.outlines), "\n".join(done.errlines))
-        return _expect(code, f"{command}", (int(done.ret), result))
+        if done.ret != code:
+            pytest.fail(f"{command} ended with {done.ret}: {result}")
+        return result
 
     def exit_code(self, *argv: object) -> int:
         """How `python3 ARGV...` ends in a process of its own."""
         done = self._pytester.run(sys.executable, *map(str, argv))
         return int(done.ret)
-
-    def _run_here(self, script: str, args: list[str]) -> _Ended:
-        main = cast(
-            "Callable[[list[str], World], int]", vars(import_module(script))["main"]
-        )
-        _ = self._capsys.readouterr()
-        try:
-            ended = main(args, self.outside.world())
-        except SystemExit as e:  # argparse refusing the arguments
-            ended = int(e.code or 0)
-        printed = self._capsys.readouterr()
-        return ended, Result(printed.out, printed.err)
 
 
 # A line of papers.jsonl, of what the tests look at. Not a class, since `pass` is
@@ -369,7 +377,7 @@ def data_block(page: str) -> str:
 
 
 class Folder:
-    """A survey folder. `run` runs a script on it; the rest reads and writes the
+    """A survey folder. `run` runs a command on it; the rest reads and writes the
     files directly, because the folders people already have hold them just so."""
 
     def __init__(self, path: Path, runner: Runner) -> None:
@@ -377,25 +385,24 @@ class Folder:
         self.outside: Outside = runner.outside
         self._runner: Runner = runner
 
-    def run(self, script: str, *argv: object, stdin: str = "", code: int = 0) -> Result:
-        """`SCRIPT.py DIR ARGV...`"""
-        return self._runner.run(script, self.dir, *argv, stdin=stdin, code=code)
-
-    def store(
+    def run(
         self, command: object, *argv: object, stdin: str = "", code: int = 0
     ) -> Result:
-        """`store.py COMMAND DIR ARGV...`"""
-        return self._runner.run(
-            "store", command, self.dir, *argv, stdin=stdin, code=code
-        )
+        """`survey.py COMMAND DIR ARGV...`"""
+        return self._runner.run(command, self.dir, *argv, stdin=stdin, code=code)
 
-    def notes(
-        self, command: str, *argv: object, stdin: str = "", code: int = 0
-    ) -> Result:
-        """`notes.py COMMAND DIR ARGV...`"""
-        return self._runner.run(
-            "notes", command, self.dir, *argv, stdin=stdin, code=code
-        )
+    def listed(self, view: str, *flags: object) -> list[str]:
+        """The papers a view lists, by the ids it shows and in its order."""
+        out = self.run("show", view, *flags).out
+        return re.findall(r"^(?:- id )?(\w+)(?:\|| · )", out, re.MULTILINE)
+
+    def judge(self, *lines: str, code: int = 0) -> Result:
+        """Triage with these 'ID RELEVANCE DECISION [THREAD]' lines."""
+        return self.run("triage", stdin="\n".join(lines), code=code)
+
+    def edit(self, note: str, *pairs: str, code: int = 0) -> Result:
+        """Set these field=value pairs in the frontmatter of a note."""
+        return self.run("note-set", stdin=shlex.join([note, *pairs]), code=code)
 
     def enter(self, *records: Record, **triage: object) -> None:
         """Put papers in the folder as if a search had found them and they had then
@@ -447,7 +454,7 @@ class Folder:
         return cast("Page", json.loads(data.replace("<\\/", "</")))
 
     def files(self) -> dict[str, str]:
-        """The text of every file a script may change."""
+        """The text of every file a command may change."""
         return {
             path.name: path.read_text(encoding="utf-8")
             for path in [*self.dir.glob("*.json*"), *(self.dir / "notes").glob("*")]

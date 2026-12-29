@@ -17,30 +17,23 @@ Rate: S2 gives a key 1 request per second across all endpoints and requires
 exponential backoff on 429 (semanticscholar.org/product/api, read 2026-11).
 Every request, from every process on this machine, takes its turn at one
 gate file, and a 429 or a server error (5xx) holds the gate shut for the
-backoff, so concurrent scripts share the one budget and back off together.
-
-Usable as a library (import s2) or a CLI for ad-hoc probing:
-  python3 s2.py search "speculative decoding" --limit 5
-  python3 s2.py paper 649def34f8be52c8b66281af98ae884c09aef38b
-  python3 s2.py check          # verify there is a key and it returns 200
+backoff, so concurrent runs share the one budget and back off together.
 """
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import fcntl
 import hashlib
 import json
 import math
 import re
-import sys
 import urllib.parse
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
 
-from world import NO_ANSWER, World, save_text, say, warn
+from world import NO_ANSWER, PLUGIN, World, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -122,6 +115,10 @@ class S2Error(RuntimeError):
 
 
 # -- the key ---------------------------------------------------------------
+KEY_HELP = (
+    "How to get a key and where to put it is under "
+    f"'Set up your Semantic Scholar key' in {PLUGIN / 'README.md'}"
+)
 _KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,64}")
 _NOT_IN_A_KEY = re.compile(r"[^A-Za-z0-9_-]")
 _ASSIGNMENT = re.compile(
@@ -153,18 +150,17 @@ def key_problem(key: str, source: str) -> str | None:
         return None
     bad = sorted({m.group() for m in _NOT_IN_A_KEY.finditer(key)})
     if bad:
-        return (
-            f"key from {source} contains the character(s) "
-            f"{', '.join(repr(c) for c in bad)}; S2 keys use only letters a-z, "
-            "digits, '-' and '_'"
-        )
+        found = f"contains the character(s) {', '.join(map(repr, bad))}"
+        return f"key from {source} {found}; S2 keys use only a-z, 0-9, '-' and '_'"
     return f"key from {source} has length {len(key)}; S2 keys are 20-64 characters"
 
 
 # -- identifiers and waits -------------------------------------------------
 _ARXIV_REF = re.compile(
-    r"(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/|arxiv:)?"
-    r"(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?(?:\.pdf)?$",
+    (
+        r"(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/|arxiv:)?"
+        r"(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?(?:\.pdf)?$"
+    ),
     re.IGNORECASE,
 )
 _DOI_REF = re.compile(
@@ -208,7 +204,7 @@ def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
     one request stays inside the retry budget."""
     asked = _seconds_asked(retry_after, now)
     if math.isnan(asked):
-        asked = 2 ** (attempt + 1)
+        asked = 2 * 2.0**attempt
     return min(max(asked, 2), LONGEST_BACKOFF)
 
 
@@ -265,10 +261,7 @@ class S2:
     def _refusal(self, e: HTTPError, address: str) -> S2Error:
         """The error for an answer that no retry will change."""
         if e.code == FORBIDDEN and self._key:
-            msg = (
-                f"S2 rejected the API key from {self._key_source} (403): "
-                "re-issue or re-paste it"
-            )
+            msg = f"S2 rejected the API key from {self._key_source} (403). {KEY_HELP}"
             return S2Error(msg)
         msg = f"HTTP {e.code} for https://{address}"
         with contextlib.suppress(*NO_ANSWER):  # its text may be cut off
@@ -292,7 +285,7 @@ class S2:
 
         problem = key_problem(self._key, self._key_source)
         if problem:
-            msg = f"{problem}. Fix the key, then re-run."
+            msg = f"{problem}. {KEY_HELP}"
             raise S2Error(msg)
         data = json.dumps(body).encode() if body else None
         headers = {"Accept": "application/json"}
@@ -462,68 +455,19 @@ def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:
                     yield record
 
 
-# -- CLI -------------------------------------------------------------------
+# -- checking the key --------------------------------------------------------
 def check(world: World) -> int:
     """Say whether S2 accepts the key, and if not, why."""
     key, _ = load_api_key(world)
     if not key:
         # A survey makes thousands of requests; the keyless pool answers
         # most of them 429.
-        warn(
-            f"FAIL: no S2 API key. Put one in $S2_API_KEY or {key_file(world)}",
-            "(free: semanticscholar.org/product/api), then re-run check.",
-        )
+        warn(f"FAIL: no S2 API key in $S2_API_KEY or {key_file(world)}. {KEY_HELP}")
         return 1
     try:
-        found = S2(world).search("attention is all you need", limit=1)
+        _ = S2(world).search("attention is all you need", limit=1)
     except S2Error as e:
         warn(f"FAIL: {e}")
         return 1
-    if found:
-        say(
-            f"OK (with key): got {len(found)} result(s);",
-            f"e.g. {found[0].get('title')!r} ({found[0].get('year')})",
-        )
-    else:
-        say("OK (with key) but empty")
+    say("OK: S2 accepts the key")
     return 0
-
-
-class _Args(Protocol):
-    cmd: str
-    query: str
-    limit: int
-    year: str | None
-    id: str
-
-
-def main(argv: list[str], world: World) -> int:
-    ap = argparse.ArgumentParser(description="Semantic Scholar probe")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sp = sub.add_parser("search")
-    _ = sp.add_argument("query")
-    _ = sp.add_argument("--limit", type=int, default=5)
-    _ = sp.add_argument("--year")
-    pp = sub.add_parser("paper")
-    _ = pp.add_argument("id")
-    _ = sub.add_parser("check")
-    args = cast("_Args", cast("object", ap.parse_args(argv)))
-
-    if args.cmd == "check":
-        return check(world)
-    client = S2(world)  # no cache for probes
-    try:
-        if args.cmd == "search":
-            for p in client.search(args.query, limit=args.limit, year=args.year):
-                cites = p.get("citationCount") or 0
-                say(f"{p.get('year')}  {cites:>6}  {p.get('title')}")
-        else:
-            say(json.dumps(client.paper(args.id), indent=2))
-    except S2Error as e:
-        warn(f"FAIL: {e}")
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))

@@ -3,9 +3,6 @@ citation links between the mapped works, a per-paper detail panel, and tabs
 for progression / insights / open questions / possibilities / methods / a
 free-form table / research groups.
 
-  python3 atlas.py DIR                       # DIR/atlas.html
-  python3 atlas.py --diff OLD.html NEW.html  # what changed between two built pages
-
 A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
 It finds the research groups (see authors.py), and turns the numbered lists of
 SUMMARY.md into cards, by itself.
@@ -15,9 +12,8 @@ JS modules in MODULES order, sharing one scope. To add a view, write a module
 that calls addTab() (see core.js), add it to MODULES, and feed it from build().
 
 What lands on the map: every note whose frontmatter `thread:` names a thread
-of the survey (set them with `store.py init --thread ID:NAME:SUB`, and per
-paper with `store.py set-many` or the note itself). Detail fields come
-from the note's `## Survey fields` and `## Interrogation` bullets.
+of the survey. Detail fields come from the note's `## Survey fields` and
+`## Interrogation` bullets.
 
 What a person writes is in atlas.json, and only they write there. It is optional; so
 is every key in it. AtlasConfig below lists them. A section of cards in it is used in
@@ -31,25 +27,23 @@ template loads only Google Fonts) that the Artifact tool can publish as-is.
 
 from __future__ import annotations
 
-import argparse
 import html
 import json
 import re
-import sys
 from collections.abc import Sized
-from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 from authors import Groups, doubtful, find_groups
 from folder import DEEP_READ, Config, Paper, Survey, SurveyError
 from notes import Note, mapped_notes, survey_fields
 from s2 import S2
-from world import World, save_text, say, warn
+from world import SKILL, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
+    from pathlib import Path
 
-ASSETS = Path(__file__).resolve().parent.parent / "assets" / "atlas"
+ASSETS = SKILL / "assets" / "atlas"
 STYLES = ["base.css", "groups.css"]
 MODULES = [
     "core.js",
@@ -295,7 +289,7 @@ def _style_errors(cfg: AtlasConfig, config: Config) -> list[str]:
         facet = style.get("facet", "")
         if facet not in config.facets:
             has = list(config.facets)
-            errors.append(f"{name}.facet {facet!r} is not a meta.json facet {has}")
+            errors.append(f"{name}.facet {facet!r} is not a facet of the survey {has}")
             continue
         values = config.facets[facet].values
         used = {
@@ -324,8 +318,8 @@ def build(
     as 2026.5."""
     config = survey.config
     if not config.threads:
-        hint = "add them with `store.py init DIR --thread ID:NAME[:SUBTITLE]`"
-        return {}, [f"meta.json has no threads: {hint}"], []
+        add = next_step("adds one", "init", survey.dir, "--thread", "ID:NAME")
+        return {}, [f"the survey has no threads\n{add}"], []
     errors: list[str] = []
     warnings: list[str] = []
     works: dict[str, dict[str, object]] = {}  # by note key
@@ -336,7 +330,7 @@ def build(
             key_of[paper.id] = note.key
         else:
             warnings.append(
-                f"@{note.key}: s2id not in papers.jsonl; using note frontmatter only"
+                f"@{note.key}: no paper of the survey has its s2id; taken as it is"
             )
         date = _date(note, paper, (cfg.get("dates") or {}).get(note.key, ""))
         if date:
@@ -505,16 +499,27 @@ def _with_summary(
 _DATA = ("const DATA = ", ";\n</script>")
 
 
-def page_data(page: Path) -> dict[str, object]:
+def _page_data(page: Path) -> dict[str, object]:
     """The data in a built atlas page (a raw build or a saved published copy)."""
-    text = page.read_text(encoding="utf-8")
-    data = text.split(_DATA[0], 1)[1].split(_DATA[1], 1)[0]
-    return cast("dict[str, object]", json.loads(data.replace("<\\/", "</")))
+    try:
+        text = page.read_text(encoding="utf-8")
+        data = text.split(_DATA[0], 1)[1].split(_DATA[1], 1)[0]
+        return cast("dict[str, object]", json.loads(data.replace("<\\/", "</")))
+    except OSError as e:
+        msg = f"cannot read {page}: {e.strerror}"
+        raise SurveyError(msg) from e
+    except (IndexError, ValueError) as e:
+        msg = f"{page} is no page that atlas built"
+        raise SurveyError(msg) from e
 
 
-def diff(old: Path, new: Path) -> int:
-    """Print which parts of the data differ between two built pages."""
-    before, after = page_data(old), page_data(new)
+def diff(survey: Survey, published: Path) -> int:
+    """Print what the page of the survey would change in a published one."""
+    if not survey.files.atlas_page.is_file():
+        build_it = next_step("builds it", "atlas", survey.dir)
+        msg = f"the survey has no page yet\n{build_it}"
+        raise SurveyError(msg)
+    before, after = _page_data(published), _page_data(survey.files.atlas_page)
     changed = [k for k in sorted({*before, *after}) if before.get(k) != after.get(k)]
     for name in changed:
         a, b = before.get(name), after.get(name)
@@ -611,7 +616,7 @@ def atlas(survey: Survey, world: World) -> int:
     )
     to_check = doubtful(groups["people"])
     if to_check:
-        say("author ids to check, as S2 may have merged (⚠) or split (⇄) people:")
+        say("people to check, as S2 may have merged (⚠) or split (⇄) them:")
         say("\n".join(f"  {line}" for line in to_check))
     gaps = missing_views(data)
     if gaps:
@@ -619,32 +624,3 @@ def atlas(survey: Survey, world: World) -> int:
     else:
         say("standard views: all present")
     return 0
-
-
-class _Args(Protocol):
-    dir: str
-
-
-def main(argv: list[str], world: World) -> int:
-    if argv[:1] == ["--diff"]:
-        try:
-            _, old, new = argv
-        except ValueError:
-            warn("usage: atlas.py --diff OLD.html NEW.html")
-            return 2
-        return diff(Path(old), Path(new))
-    ap = argparse.ArgumentParser(
-        description="render the survey atlas page",
-        epilog="atlas.py --diff OLD.html NEW.html compares two built pages",
-    )
-    _ = ap.add_argument("dir")
-    args = cast("_Args", cast("object", ap.parse_args(argv)))
-    try:
-        return atlas(Survey.open(Path(args.dir), world), world)
-    except SurveyError as e:
-        warn(str(e))
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))

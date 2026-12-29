@@ -10,7 +10,7 @@
 Open one with `Survey.open(dir, world)` and read it through plain values (`Paper`,
 `Config`, `Round`). Those are frozen: the only way to change a survey is to call one
 of its methods. Each call reads the folder afresh, makes its whole change and saves it
-before it returns. So there is nothing to remember to save, two scripts can work on
+before it returns. So there is nothing to remember to save, two commands can work on
 one folder, and a run that dies or fails leaves the survey as it was before the call
 or as it is after it.
 """
@@ -23,9 +23,12 @@ import json
 import math
 import re
 import shutil
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
+
+from world import next_step
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -111,11 +114,17 @@ class Config:
 
     question: str = ""
     target: str = ""  # the system or experiment the survey serves
-    queries: tuple[str, ...] = ()
     # name -> what to answer
     fields: Mapping[str, str] = field(default_factory=dict[str, str])
     facets: Mapping[str, Facet] = field(default_factory=dict[str, Facet])
     threads: Mapping[str, Thread] = field(default_factory=dict[str, Thread])
+
+    def no_thread(self, tid: str) -> str:
+        """The problem with a thread the survey does not have; "" with one it has."""
+        if tid in self.threads:
+            return ""
+        has = ", ".join(self.threads) or "none"
+        return f"no thread {tid!r}: the survey has {has}, so define it first"
 
 
 @dataclass(frozen=True)
@@ -123,9 +132,9 @@ class Triage:
     """A judgement of one paper. None leaves that part as it is."""
 
     relevance: int | None = None
-    decision: Decision | None = None
+    decision: Decision | None = None  # a paper someone decided on is at pass 1 at least
     reading_pass: int | None = None
-    thread: str | None = None  # "" clears it
+    thread: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,7 +154,7 @@ class BulkDiscard:
     date: str
     count: int
     max_keeps: int | None  # papers tied to more keeps were spared; None: no such limit
-    unless_title: str  # a regex; matching titles were spared
+    unless_title: str  # what titles were spared, as a regex
     reviewed: bool  # someone had read the titles
 
 
@@ -366,7 +375,6 @@ def _as_config(meta: _Meta) -> Config:
     return Config(
         question=meta.get("question") or "",
         target=meta.get("target") or "",
-        queries=tuple(meta.get("seed_queries") or ()),
         fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
         facets={
             name: Facet(tuple(values), rules.get(name) or "")
@@ -389,8 +397,6 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["question"] = config.question
     if config.target != was.target:
         meta["target"] = config.target
-    if config.queries != was.queries:
-        meta["seed_queries"] = list(config.queries)
     if [*config.fields.items()] != [*was.fields.items()]:
         rows = {f["name"]: f for f in meta.get("fields") or []}
         meta["fields"] = [
@@ -432,6 +438,8 @@ def title_similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, normal_title(a), normal_title(b)).ratio()
 
 
+# Enough of an S2 id, 40 hexadecimal digits, to tell the papers of most surveys apart.
+_SHORT = 8
 # Titles shorter than this ("Mixture-of-Experts") match by accident.
 _TELLING_TITLE = 24
 
@@ -599,6 +607,7 @@ class Survey:
         self._contents: _Contents = _Contents({}, {}, {})
         self._papers: dict[str, Paper] = {}
         self._owner: dict[str, str] = {}
+        self._starts: Counter[str] = Counter()  # how many ids start so
 
     @classmethod
     def open(cls, folder: Path, world: World) -> Survey:
@@ -606,7 +615,8 @@ class Survey:
         brings it up to date. Raises SurveyError when there is none."""
         survey = cls(folder, world)
         if not survey._exists():
-            msg = f"{folder} is not initialised"
+            start = next_step("starts one", "init", folder, "--question", "...")
+            msg = f"there is no survey in {folder}\n{start}"
             raise SurveyError(msg)
         try:
             with survey._lock():
@@ -672,10 +682,31 @@ class Survey:
         if len(hits) == 1:
             return self._papers[hits.pop()]
         if hits:
-            msg = f"ambiguous prefix {token!r} ({len(hits)} matches)"
+            msg = f"{len(hits)} papers have an id that starts with {token!r}: give more"
         else:
-            msg = f"not in graph: {token}"
+            msg = f"no paper of the survey has the id {token!r}"
         raise SurveyError(msg)
+
+    def find_all(self, tokens: Iterable[str]) -> list[Paper]:
+        """The papers that `find` gives, each once. The error names every token that
+        fits no paper, or several."""
+        found: dict[str, Paper] = {}
+        errors: list[str] = []
+        for token in tokens:
+            try:
+                paper = self.find(token)
+            except SurveyError as e:
+                errors.append(str(e))
+            else:
+                found[paper.id] = paper
+        if errors:
+            raise SurveyError("\n".join(errors))
+        return list(found.values())
+
+    def short_id(self, paper: Paper) -> str:
+        """The start of its id when that is enough for `find`, else all of it."""
+        start = paper.id[:_SHORT]
+        return start if self._starts[start] == 1 else paper.id
 
     def connections(self) -> dict[str, Connection]:
         """How each paper, by id, is tied to the keeps."""
@@ -693,15 +724,9 @@ class Survey:
         return {pid: Connection(len(keeps[pid]), weight[pid]) for pid in self._papers}
 
     # -- triage
-    def triage(
-        self,
-        judgements: Iterable[tuple[str, Triage]],
-        *,
-        may_lower_pass: bool = False,
-    ) -> int:
-        """Record judgements of papers, by id, one after the other. A reading pass that
-        is less deep than the one on record counts only if `may_lower_pass`. Returns how
-        many papers changed."""
+    def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
+        """Record judgements of papers, by id, one after the other. Returns how many
+        papers changed."""
         with self._change() as c:
             judged: set[str] = set()
             for pid, t in judgements:
@@ -711,27 +736,26 @@ class Survey:
                     r["relevance"] = t.relevance
                 if t.decision is not None:
                     r["decision"] = t.decision
+                    r["pass"] = max(r.get("pass") or 0, 1)
                 if t.reading_pass is not None:
-                    least = 0 if may_lower_pass else r.get("pass") or 0
-                    r["pass"] = max(least, t.reading_pass)
+                    r["pass"] = t.reading_pass
                 if t.thread is not None:
-                    r["thread"] = t.thread or None
+                    r["thread"] = t.thread
             return sum(_as_paper(c.papers[pid]) != self._papers[pid] for pid in judged)
 
     def discard_rest(
         self,
         *,
         max_keeps: int | None,
-        unless_title: str = "",
+        spare: Collection[str] = (),
         reviewed: bool = False,
         dry_run: bool = False,
     ) -> list[Paper]:
         """Discard the frontier papers tied to at most `max_keeps` keeps (None: however
-        many), and put the rule on record. Spared are titles that match the regex
-        `unless_title`, and always the papers the user named. `reviewed` says that
+        many), and put the rule on record. Spared are titles that have one of the words
+        `spare`, and always the papers the user named. `reviewed` says that
         someone read the titles first. Returns the papers it discards, or with
         `dry_run` would discard."""
-        spared = re.compile(unless_title or r"(?!)", re.IGNORECASE)
 
         def covered() -> list[Paper]:
             ties = self.connections()
@@ -741,7 +765,7 @@ class Survey:
                 for p in self.frontier
                 if (max_keeps is None or ties[p.id].keeps <= max_keeps)
                 and p.id not in named
-                and not spared.search(p.title)
+                and not p.title_has(spare)
             ]
 
         if dry_run:
@@ -759,7 +783,7 @@ class Survey:
                     "date": self._world.today(),
                     "max_conn": max_keeps,
                     "all": everything,
-                    "unless_title": unless_title or None,
+                    "unless_title": "|".join(map(re.escape, spare)) or None,
                     "count": len(hit),
                     "reviewed": reviewed,
                 }
@@ -781,6 +805,11 @@ class Survey:
         ]
 
     # -- seeding
+    @property
+    def queries(self) -> Collection[str]:
+        """The searches that were made."""
+        return self._contents.meta.get("seed_queries") or []
+
     def add_search(self, query: str, found: Sequence[S2Paper]) -> int:
         """Enter the results of a seed query. Returns how many papers are new."""
         with self._change() as c:
@@ -1054,11 +1083,12 @@ class Survey:
         """Let readers see the contents."""
         self._papers = {pid: _as_paper(r) for pid, r in self._contents.papers.items()}
         self._owner = self._contents.owner()
+        self._starts = Counter(pid[:_SHORT] for pid in self._owner)
 
     def _node(self, c: _Contents, pid: str) -> _Record:
         """The record to change for a paper that goes by this id."""
         if pid not in self._owner:
-            msg = f"not in graph: {pid}"
+            msg = f"no paper of the survey has the id {pid!r}"
             raise SurveyError(msg)
         return c.papers[self._owner[pid]]
 

@@ -1,16 +1,10 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.support import Folder, Outside, record, refusal
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from tests.support import Runner
+from tests.support import Folder, Outside, commands_in, record, refusal
 
 NEURON = record("m1", "When can one neuron fix repetition loops")
 SEEDED = record("a1", "First seeded paper with a long title")
@@ -19,7 +13,13 @@ SEEDED = record("a1", "First seeded paper with a long title")
 def test_a_query_enters_what_it_finds(folder: Folder, outside: Outside) -> None:
     outside.hits["mixture of experts"] = [SEEDED]
     done = folder.run("seed", "--query", "mixture of experts")
-    assert "seeded: +1 new papers, 1 total in graph" in done.out
+    assert (
+        done.out
+        == f"""seeded: +1 new papers, 1 in the survey
+search: not known yet: 1 paper(s) wait to be judged
+next: survey.py show {folder.dir} frontier  # lists them
+"""
+    )
     paper = folder.papers()["a1"]
     assert (paper["title"], paper["decision"]) == (SEEDED["title"], None)
     assert (paper["round"], paper["discovered_via"]) == (0, "search:mixture of experts")
@@ -65,20 +65,20 @@ def test_a_record_merged_by_hand_does_not_come_back(
     folder: Folder, outside: Outside
 ) -> None:
     folder.enter(record("a1", "The final title"), record("a2", "A working title"))
-    _ = folder.store("merge", "a1", "a2")
+    _ = folder.run("merge", "a1", "a2")
     outside.hits["q1"] = [record("a2", "A working title")]
     done = folder.run("seed", "--query", "q1")
-    assert "+0 new papers, 1 total" in done.out
+    assert "+0 new papers, 1 in the survey" in done.out
     assert folder.papers()["a1"]["title"] == "The final title"
 
 
 def test_seeding_again_keeps_the_triage(folder: Folder, outside: Outside) -> None:
     outside.hits["q1"] = [SEEDED]
     _ = folder.run("seed", "--query", "q1")
-    _ = folder.store("set", "a1", "--decision", "keep")
+    _ = folder.judge("a1 - keep")
     outside.hits["q2"] = [record("a1", "First seeded paper, retitled")]
     done = folder.run("seed", "--query", "q2")
-    assert "+0 new papers, 1 total" in done.out
+    assert "+0 new papers, 1 in the survey" in done.out
     paper = folder.papers()["a1"]
     assert (paper["title"], paper["decision"]) == (
         "First seeded paper, retitled",
@@ -90,8 +90,8 @@ def test_what_is_done_to_the_survey_while_seeding_is_kept(
     folder: Folder, outside: Outside
 ) -> None:
     def triage() -> None:
-        _ = folder.store("set", "a1", "--decision", "keep")
-        _ = folder.store("init", "--thread", "C:Gamma")
+        _ = folder.judge("a1 - keep")
+        _ = folder.run("init", "--thread", "C:Gamma")
 
     outside.hits = {"q1": [SEEDED], "q2": [record("a2", "Second seeded paper")]}
     outside.meanwhile("q2", triage)
@@ -180,37 +180,40 @@ def test_a_search_can_be_narrowed_to_years(folder: Folder, outside: Outside) -> 
 
 def test_a_query_or_an_id_is_needed(folder: Folder) -> None:
     done = folder.run("seed", code=2)
-    assert "--query" in done.err
+    assert "give at least one --query or --id" in done.err
 
 
-def test_a_folder_that_is_no_survey_is_refused(
-    tmp_path: Path, runner: Runner, outside: Outside
-) -> None:
-    done = Folder(tmp_path / "nothing", runner).run("seed", "--query", "q1", code=1)
-    assert "is not initialised" in done.err
-    assert outside.asked == []
-
-
-# -- S2 stops answering part-way: what is done is kept, and the rest is named --------
-def test_a_stopped_run_keeps_what_it_has_and_names_the_rest(
+# -- S2 stops answering part-way: what is done is kept, and the same again goes on ---
+def test_a_stopped_run_goes_on_when_it_is_started_again(
     folder: Folder, outside: Outside
 ) -> None:
     outside.hits = {"q1": [SEEDED], "q3": [record("a3", "Third seeded paper")]}
+    outside.papers["ARXIV:2606.13705"] = NEURON
     outside.goes_down_for("q2")
     queries = ("--query", "q1", "--query", "q2", "--query", "q3")
-    done = folder.run("seed", *queries, "--limit", "30", "--year", "2019-", code=1)
-    assert set(folder.papers()) == {"a1"}
-    rest = f"seed.py {folder.dir} --query q2 --query q3 --limit 30 --year 2019-"
-    assert rest in done.err
-    assert "q2" not in folder.meta()["seed_queries"]
+    flags = ("--id", "2606.13705", *queries, "--year", "2019-")
+    done = folder.run("seed", *flags, code=1)
+    assert "stopped: " in done.err
+    assert set(folder.papers()) == {"m1", "a1"}
+    assert folder.meta()["seed_queries"] == ["q1"]
+
+    outside.recovers()
+    outside.hits["q2"] = [record("a2", "Second seeded paper")]
+    ((command, survey, *again),) = commands_in(done.err)
+    assert (command, survey) == ("seed", str(folder.dir))
+    before = len(outside.asked)
+    assert "+2 new papers, 4 in the survey" in folder.run("seed", *again).out
+    # What was done is not asked for again.
+    assert ["q2" in outside.asked[before], len(outside.asked)] == [True, before + 2]
+    assert folder.meta()["seed_queries"] == ["q1", "q2", "q3"]
 
 
-def test_a_run_stopped_on_an_id_leaves_it_and_the_queries(
+def test_a_run_stopped_on_an_id_does_not_go_on_to_the_queries(
     folder: Folder, outside: Outside
 ) -> None:
     outside.goes_down_for("ARXIV:2606.13705")
-    done = folder.run("seed", "--id", "2606.13705", "--query", "q1", code=1)
-    assert "--id 2606.13705 --query q1 --limit 40" in done.err
+    _ = folder.run("seed", "--id", "2606.13705", "--query", "q1", code=1)
+    assert not any("q1" in address for address in outside.asked)
     assert "2606.13705" not in folder.meta().get("must_include", {})
 
 
@@ -230,5 +233,5 @@ def test_an_id_s2_refuses_does_not_block_the_queries(
     outside.hits["q1"] = [SEEDED]
     outside.fails("not an id", lambda: refusal(400))
     done = folder.run("seed", "--id", "not an id", "--query", "q1", code=1)
-    assert "refused: --id 'not an id': HTTP 400" in done.err
+    assert "refused: id 'not an id': HTTP 400" in done.err
     assert "a1" in folder.papers()

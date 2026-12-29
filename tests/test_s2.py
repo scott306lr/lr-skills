@@ -3,9 +3,10 @@ from __future__ import annotations
 import email.message
 import email.utils
 import io
-import json
+import re
 from dataclasses import replace
 from http.client import IncompleteRead
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 
@@ -16,7 +17,6 @@ from tests.support import KEY, Outside, record, refusal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from pathlib import Path
 
     from tests.support import Runner
 
@@ -139,6 +139,12 @@ def test_a_refusal_says_why(outside: Outside) -> None:
     assert stop.value.code is None  # as any other request would fare
 
 
+def test_an_id_is_encoded_in_the_address(outside: Outside) -> None:
+    with pytest.raises(S2Error, match="HTTP 404"):
+        _ = S2(outside.world()).paper("no such/id é#1")
+    assert "/paper/no%20such/id%20%C3%A9%231?" in outside.asked[0]
+
+
 def test_what_s2_does_not_know_is_nothing_and_no_failure(
     outside: Outside, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -163,8 +169,8 @@ def test_any_other_refusal_of_a_paper_is_a_failure(outside: Outside, code: int) 
 def test_check_passes_with_a_key_s2_accepts(outside: Outside, runner: Runner) -> None:
     outside.env["S2_API_KEY"] = KEY
     outside.hits[PROBE] = [record("p1", "Attention Is All You Need", 2017)]
-    done = runner.run("s2", "check")
-    assert "OK (with key): got 1 result(s)" in done.out
+    done = runner.run("check")
+    assert done.out == "OK: S2 accepts the key\n"
     assert outside.sent["x-api-key"] == KEY
 
 
@@ -183,7 +189,7 @@ def test_the_key_file_may_be_one_a_shell_could_source(
     path = outside.home / ".config" / "s2" / "api_key"
     path.parent.mkdir(parents=True)
     _ = path.write_text(text.format(key=KEY))
-    _ = runner.run("s2", "check")
+    _ = runner.run("check")
     assert outside.sent["x-api-key"] == KEY
 
 
@@ -201,10 +207,16 @@ def test_check_says_what_is_wrong_with_a_key_without_asking_s2(
     outside: Outside, runner: Runner, key: str, problem: str
 ) -> None:
     outside.env["S2_API_KEY"] = key
-    done = runner.run("s2", "check", code=1)
+    done = runner.run("check", code=1)
     assert problem in done.err
     assert KEY not in done.err
     assert outside.asked == []
+    place = re.search(r"is under '(.+)' in (.+\.md)$", done.err)
+    assert place  # The README is installed with the skill, and has that heading.
+    heading, readme = place.groups()
+    assert re.search(
+        rf"^#+ .*{heading}$", Path(readme).read_text("utf-8"), re.MULTILINE
+    )
 
 
 def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
@@ -215,7 +227,9 @@ def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
     outside.env["S2_API_KEY"] = KEY + "\nexport"
     client = S2(outside.world(), tmp_path)
     assert client.search("x", limit=1) == kept
-    with pytest.raises(S2Error, match=r"key from \$S2_API_KEY .*Fix the key") as stop:
+    with pytest.raises(
+        S2Error, match=r"key from \$S2_API_KEY .*How to get a key"
+    ) as stop:
         _ = client.search("y", limit=1)
     assert KEY not in str(stop.value)
     assert (len(outside.asked), outside.waits) == (1, [])
@@ -224,28 +238,9 @@ def test_a_key_that_cannot_be_right_stops_a_request_and_not_the_cache(
 def test_check_fails_when_s2_refuses_the_key(outside: Outside, runner: Runner) -> None:
     outside.env["S2_API_KEY"] = KEY
     outside.fails(PROBE, lambda: refusal(403))
-    done = runner.run("s2", "check", code=1)
-    assert "FAIL: S2 rejected the API key" in done.err
-
-
-def test_a_probe_s2_refuses_says_why(outside: Outside, runner: Runner) -> None:
-    done = runner.run("s2", "paper", "no such/id é", code=1)
-    assert "HTTP 404" in done.err
-    assert "/paper/no%20such/id%20%C3%A9?" in outside.asked[0]
-
-
-def test_probes_print_what_s2_says(outside: Outside, runner: Runner) -> None:
-    outside.hits["routing"] = [record("p1", "A paper on routing")]
-    outside.papers["p1"] = record("p1", "A paper on routing")
-    assert (
-        "2025      10  A paper on routing" in runner.run("s2", "search", "routing").out
-    )
-    outside.hits["new"] = [{**record("p2", "Just out"), "citationCount": None}]
-    assert "2025       0  Just out" in runner.run("s2", "search", "new").out
-    _ = runner.run("s2", "search", "routing", "--limit", 3, "--year", "2019-")
-    assert "&limit=3&" in outside.asked[-1]
-    assert outside.asked[-1].endswith("&year=2019-")
-    assert json.loads(runner.run("s2", "paper", "p1").out) == outside.papers["p1"]
+    done = runner.run("check", code=1)
+    assert "FAIL: S2 rejected the API key from $S2_API_KEY (403)" in done.err
+    assert "README.md" in done.err
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,5 @@
 """The real World, which every other test replaces. Nothing here leaves the machine:
-the requests end in an opener of ours, and the scripts stop before they send one."""
+the requests end in an opener of ours, and the program stops before it sends one."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from urllib.response import addinfourl
 import pytest
 from world import World, save_text
 
-from tests.support import SCRIPTS
+from tests.support import SCRIPTS, SURVEY_PY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -67,22 +67,14 @@ def test_a_refusal_is_an_error_with_its_code_and_reason(site: Site) -> None:
         _ = World().fetch("example.org/a", None, {})
 
 
-@pytest.mark.parametrize(
-    ("script", "argv", "problem"),
-    [
-        ("atlas", ["nowhere"], "nowhere is not initialised"),
-        ("repos", [], "no repos given"),
-        ("s2", ["check"], "FAIL: key from $S2_API_KEY has length 5"),
-        ("seed", ["nowhere", "--query", "q"], "nowhere is not initialised"),
-        ("trace", ["nowhere"], "nowhere is not initialised"),
-    ],
-)
-def test_each_script_starts_with_the_real_world(
-    runner: Runner, script: str, argv: list[str], problem: str
-) -> None:
-    # A key of this shape is never sent, whatever a script goes on to do.
-    path = SCRIPTS / f"{script}.py"
-    assert problem in runner.run_apart(path, *argv, code=1, S2_API_KEY="short").err
+def test_the_program_starts_with_the_real_world(runner: Runner, tmp_path: Path) -> None:
+    # A key of this shape is never sent.
+    done = runner.run_apart(SURVEY_PY, "check", code=1, S2_API_KEY="short")
+    assert "FAIL: key from $S2_API_KEY has length 5" in done.err
+    survey = tmp_path / "survey"
+    _ = runner.run_apart(SURVEY_PY, "init", survey)
+    done = runner.run_apart(SURVEY_PY, "triage", survey, stdin="z 5 keep", code=1)
+    assert "line 1: no paper of the survey has the id 'z'" in done.err
 
 
 @pytest.mark.parametrize(
@@ -111,8 +103,7 @@ def test_the_key_file_is_looked_for_in_the_real_home(
 ) -> None:
     (tmp_path / ".config" / "s2").mkdir(parents=True)
     _ = (tmp_path / ".config" / "s2" / "api_key").write_text("short")
-    path = SCRIPTS / "s2.py"
-    done = runner.run_apart(path, "check", code=1, HOME=tmp_path, S2_API_KEY="")
+    done = runner.run_apart(SURVEY_PY, "check", code=1, HOME=tmp_path, S2_API_KEY="")
     assert f"key from {tmp_path}/.config/s2/api_key has length 5" in done.err
 
 

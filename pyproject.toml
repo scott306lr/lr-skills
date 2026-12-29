@@ -10,7 +10,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["skills/paper-survey/scripts"]
-# Most tests start a process, so they run side by side; 8 is polite on a shared machine.
+# The tests run side by side; 8 is polite on a shared machine.
 addopts = ["-p", "pytester", "-n", "auto", "--maxprocesses=8"]
 
 [tool.basedpyright]

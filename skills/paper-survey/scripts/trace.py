@@ -1,19 +1,14 @@
-"""Trace the citation graph out from the keep-pile: the survey's expansion step.
+"""Trace the citations of papers: the step that widens the survey.
 
-  backward: papers the sources CITE      (their references → foundations)
-  forward:  papers that CITE the sources (who built on them → latest progress)
+  backward: papers the sources CITE      (their references: foundations)
+  forward:  papers that CITE the sources (who built on them: latest progress)
 
-  python3 trace.py DIR --direction both            # from all keep-pile papers
-  python3 trace.py DIR --direction forward --from ID1 ID2
-  python3 trace.py DIR --direction backward --limit 200
-
-New candidates land as pass 0 (untriaged) for the next Pass-1 sweep. Edges are
-recorded both ways so worksheet.py can rank candidates by how many keep-pile
-papers connect to them (co-citation).
+What it finds waits on the frontier for triage. Citations are recorded both ways, so
+that candidates can be ranked by how many keeps they are tied to.
 
 S2 often has no references yet for a fresh arXiv preprint (referenceCount 0).
 For such a source, backward tracing falls back to the bibliography of its
-arXiv HTML page (cached in DIR/.cache): arXiv ids found there resolve through
+arXiv HTML page (cached in the folder): arXiv ids found there resolve through
 /paper/batch, the other entries through a title match that must be >= 0.9
 similar. The summary counts the sources that had no references either way.
 
@@ -27,14 +22,10 @@ was traced for the first time and answered for, or a new citation came up.
 
 from __future__ import annotations
 
-import argparse
 import html
 import re
-import shlex
-import sys
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Literal
 from urllib.error import HTTPError
 
 from folder import (
@@ -46,10 +37,12 @@ from folder import (
     title_similarity,
 )
 from s2 import NOT_FOUND, S2, S2Error, S2Paper
-from world import NO_ANSWER, World, save_text, say, warn
+from status import say_search
+from world import NO_ANSWER, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
 _BIBITEM = re.compile(
     r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
@@ -85,7 +78,7 @@ def fetch_arxiv_html(world: World, arxiv_id: str, cache: Path) -> str | None:
         if _END_OF_PAGE in page:  # else half a page, left by a run that was killed
             return page
     world.wait(_ARXIV_PAUSE)
-    agent = {"User-Agent": "paper-survey trace.py (stdlib urllib)"}
+    agent = {"User-Agent": "paper-survey (Python urllib)"}
     try:
         answer = world.fetch(f"arxiv.org/html/{arxiv_id}", None, agent)
     except HTTPError as e:
@@ -148,123 +141,65 @@ def _from_arxiv(
     return found
 
 
-def _sources(survey: Survey, tokens: Sequence[str]) -> list[Paper]:
-    """The papers named, each once, or every keep when none are."""
-    if not tokens:
-        return sorted(survey.decided("keep"), key=lambda p: p.id)
-    named: dict[str, Paper] = {}
-    for token in tokens:
-        try:
-            paper = survey.find(token)
-        except SurveyError as e:
-            warn(f"warning: {e}, skipped")
-        else:
-            named[paper.id] = paper
-    return list(named.values())
-
-
-class _Args(Protocol):
-    dir: str
-    direction: str
-    sources: list[str]
-    limit: int
-    force: bool
-    max_cite: int
-
-
-def say_unanswered(d: str, sources: Sequence[Paper]) -> None:
+def _say_unanswered(survey: Survey, sources: Sequence[Paper]) -> None:
     """Name the sources arXiv did not answer for, and how to ask again. After the
     round nothing in the survey remembers them."""
-    if not sources:
-        return
-    again = ["trace.py", d, "--direction", "backward", "--force", "--from"]
-    say(
-        f"arXiv did not answer for {len(sources)} source(s) without S2 references:",
-        f"{'; '.join(map(_label, sources))}. To ask again, once no round is",
-        f"unfinished: `{shlex.join([*again, *(p.id for p in sources)])}`",
-    )
+    if sources:
+        say(
+            f"arXiv did not answer for {len(sources)} paper(s) without S2 references:",
+            "; ".join(map(_label, sources)),
+        )
+        again = ("--direction", "backward", "--from", *(p.id for p in sources))
+        say(next_step("asks arXiv again", "trace", survey.dir, *again))
 
 
 def _label(p: Paper) -> str:
     return (p.title or p.id)[:50]
 
 
-def main(argv: list[str], world: World) -> int:
-    ap = argparse.ArgumentParser(description="backward/forward citation trace")
-    _ = ap.add_argument("dir")
-    _ = ap.add_argument("--direction", choices=[*DIRECTIONS, "both"], default="both")
-    _ = ap.add_argument(
-        "--from",
-        dest="sources",
-        nargs="*",
-        default=[],
-        help="explicit source paperIds; default = all keep-pile papers",
-    )
-    _ = ap.add_argument(
-        "--limit",
-        type=int,
-        default=1000,
-        help="max references/citations to pull per source paper",
-    )
-    _ = ap.add_argument(
-        "--force",
-        action="store_true",
-        help="re-trace sources already traced (default: skip them)",
-    )
-    _ = ap.add_argument(
-        "--max-cite",
-        type=int,
-        default=5000,
-        help=(
-            "skip tracing FROM any source above this citation count (generic canon "
-            "explodes the graph with off-topic papers; consume hubs as down-weighted "
-            "features instead). 0 disables."
-        ),
-    )
-    args = cast("_Args", cast("object", ap.parse_args(argv)))
-    try:
-        survey = Survey.open(Path(args.dir), world)
-    except SurveyError as e:
-        warn(str(e))
-        return 1
-    sources = _sources(survey, args.sources)
+def trace(
+    survey: Survey,
+    world: World,
+    direction: Literal["backward", "forward", "both"],
+    named: Sequence[str],
+    limit: int,
+    max_cite: int,
+) -> int:
+    """Trace the papers `named`, or every keep not traced yet when none are. A paper
+    that is named is traced even if it was before, or is a hub: cited by more than
+    `max_cite`. At most `limit` papers are entered per source and direction. When S2
+    stops answering its S2Error goes to the caller, and the same call then goes on
+    with the round."""
+    keeps = sorted(survey.decided("keep"), key=lambda p: p.id)
+    sources = survey.find_all(named) or keeps
     if not sources:
-        warn(
-            "no source papers (keep-pile empty and no --from given).",
-            "Triage some papers to decision=keep first.",
-        )
-        return 1
+        first = next_step("says what comes before that", "status", survey.dir)
+        msg = f"nothing to trace: no paper is kept yet\n{first}"
+        raise SurveyError(msg)
 
-    ways = [w for w in DIRECTIONS if args.direction in (w, "both")]
+    ways = [w for w in DIRECTIONS if direction in (w, "both")]
     # Hub guard: never expand FROM generic canon, whose huge citer pool is off-topic
-    # and pollutes the graph. Consume hubs as down-weighted features (worksheet IDF
-    # ranking) instead. (Inciteful degree-cap idiom.)
-    hubs = [
-        p.id
-        for p in sources
-        if args.max_cite and p.cites > args.max_cite and not args.force
-    ]
+    # and pollutes the graph. Hubs still count in the ranking, for little. (Inciteful
+    # degree-cap idiom.)
+    hubs = [p.id for p in sources if p.cites > max_cite and not named]
     survey.skip_hubs(hubs)
     done = survey.open_round.traced  # by a run that was cut short
     skipped = 0  # sources traced in an earlier round, nothing left to do
     client = S2(world, survey.files.cache)
-    warn(
-        f"tracing {args.direction} from {len(sources)} source paper(s)"
-        + ("…" if args.force else " (skipping already-traced)…")
-    )
+    warn(f"tracing {direction} from {len(sources)} paper(s)")
     for i, source in enumerate(sources, 1):
         if source.id in hubs:
             warn(
-                f"  [{i}/{len(sources)}] SKIP hub ({source.cites}c > {args.max_cite}):",
-                f"{_label(source)}  (--force or --max-cite 0 to override)",
+                f"  [{i}/{len(sources)}] skipped, as {source.cites} papers cite it:",
+                f"{_label(source)}  (name it to trace it: {survey.short_id(source)})",
             )
             continue
         # What this round already finished is done; what an earlier round traced
-        # is skipped unless --force.
+        # is skipped unless it is named.
         todo = [
             w
             for w in ways
-            if (source.id, w) not in done and (args.force or w not in source.traced)
+            if (source.id, w) not in done and (named or w not in source.traced)
         ]
         if not todo:
             skipped += not any((source.id, w) in done for w in ways)
@@ -273,66 +208,54 @@ def main(argv: list[str], world: World) -> int:
         warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo)})")
         try:
             if "backward" in todo:
-                refs = list(client.references(source.id, limit=args.limit))
+                refs = list(client.references(source.id, limit=limit))
                 if refs:
                     survey.add_trace(source.id, "backward", refs)
                 else:
                     found = _from_arxiv(world, client, survey.files.cache, source)
                     survey.add_bibliography(source.id, found)
             if "forward" in todo:
-                citers = list(client.citations(source.id, limit=args.limit))
+                citers = list(client.citations(source.id, limit=limit))
                 survey.add_trace(source.id, "forward", citers)
-        except S2Error as e:
-            warn(f"stopped: {e}")
+        except S2Error:
             so_far = survey.open_round
             say(
-                f"round {so_far.number} is unfinished: {so_far.sources} source(s)",
-                "traced so far. Re-run to resume; the round is recorded when a run",
-                "gets through.",
+                f"round {so_far.number} is unfinished: {so_far.sources} paper(s)",
+                "traced so far",
             )
-            say_unanswered(args.dir, so_far.unanswered)
-            return 1
+            raise
 
-    closed = survey.close_round(args.direction, skipped=skipped, hubs=len(hubs))
+    closed = survey.close_round(direction, skipped=skipped, hubs=len(hubs))
     if not closed.is_evidence:
         say(
-            f"nothing new: {skipped + closed.sources} source(s) traced before,",
-            f"{len(hubs)} hub-skipped (>{args.max_cite}c). No round recorded.",
+            f"nothing new: {skipped + closed.sources} paper(s) traced before,",
+            f"{len(hubs)} hub(s) skipped (>{max_cite} cites). No round recorded.",
         )
         if closed.unanswered:
-            say_unanswered(args.dir, closed.unanswered)
+            _say_unanswered(survey, closed.unanswered)
         else:
-            say(
-                "Tracing a paper again reads the same answers. Add new keeps, or",
-                "--max-cite 0 to expand hubs.",
-            )
+            say("Tracing a paper again reads the same answers.")
+        say_search(survey)
         return 0
 
-    hub_note = f", {len(hubs)} hub(s) skipped (>{args.max_cite}c)" if hubs else ""
     say(
-        f"\ntrace done (round {closed.number}): {closed.sources}",
-        f"source(s) traced, {skipped} already-traced{hub_note} — {closed.found}",
-        f"refs/cites seen, {closed.new} new papers, {closed.new_citations} new edges",
+        f"round {closed.number}: {closed.sources} paper(s) traced, {skipped} already",
+        f"traced, {len(hubs)} hub(s) skipped (>{max_cite} cites)",
+    )
+    say(
+        f"  {closed.found} citing or cited papers seen, {closed.new} of them new;",
+        f"{closed.new_citations} new citations",
     )
     if closed.without_references:
         none, lost = len(closed.without_references), closed.lost
         names = "; ".join(map(_label, lost[:_TITLES_SHOWN]))
         say(
-            f"{none} source(s) had no S2 references: {none - len(lost)}",
+            f"  {none} paper(s) had no S2 references: {none - len(lost)}",
             "recovered from the arXiv HTML bibliography,",
-            f"{len(lost)} still without backward edges"
+            f"{len(lost)} still without"
             + (f": {names}" if lost else "")
             + (" …" if len(lost) > _TITLES_SHOWN else ""),
         )
-    say_unanswered(args.dir, closed.unanswered)
-    say(
-        f"next: triage → then `store.py stats {args.dir}` shows new-keeps-by-round.",
-        "STOP when a traced round adds 0 new keeps (Wohlin).",
-        f"`worksheet.py {args.dir} --frontier` to triage the",
-        f"{len(survey.frontier)} untriaged.",
-    )
+    _say_unanswered(survey, closed.unanswered)
+    say_search(survey)
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))

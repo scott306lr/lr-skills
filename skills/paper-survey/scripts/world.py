@@ -1,13 +1,14 @@
-"""Everything the scripts share with the outside: the network, the clock, the
-machine's settings, standard output, and writes that survive a crash.
+"""Everything the program shares with the outside: the network, the clock, the
+machine's settings, standard input and output, and writes that survive a crash.
 
-A script takes its World as an argument, so a test hands it one of its own and
+A command takes its World as an argument, so a test hands it one of its own and
 has nothing else to fake.
 """
 
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -23,6 +24,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from http.client import HTTPResponse
 
+
+# Where the plugin is installed, and in it the skill.
+SKILL = Path(__file__).resolve().parents[1]
+PLUGIN = SKILL.parents[1]
 
 # What it looks like when a site gives no answer that can be read: `fetch` raises the
 # first two, and reading what it returned raises the others. HTTPError, a refusal, is
@@ -57,6 +62,10 @@ def _gh_token() -> str:
     return "" if asked.returncode else asked.stdout.strip()
 
 
+def _read_input() -> str:
+    return sys.stdin.read()
+
+
 def _wait(seconds: float) -> None:
     # The one place that really waits. Nothing ever sets this event.
     _ = threading.Event().wait(seconds)
@@ -64,7 +73,7 @@ def _wait(seconds: float) -> None:
 
 @dataclass(frozen=True)
 class World:
-    """What a script cannot control. `World()` is the real one."""
+    """What the program cannot control. `World()` is the real one."""
 
     env: Mapping[str, str] = field(default_factory=lambda: os.environ)
     home: Path = field(default_factory=Path.home)
@@ -73,6 +82,7 @@ class World:
     fetch: Callable[[str, bytes | None, Mapping[str, str]], bytes] = _fetch
     # The github.com token of a logged-in GitHub CLI, or "".
     gh_token: Callable[[], str] = _gh_token
+    read_input: Callable[[], str] = _read_input
     now: Callable[[], float] = time.time
     wait: Callable[[float], None] = _wait
 
@@ -89,6 +99,12 @@ def say(*parts: str) -> None:
 def warn(*parts: str) -> None:
     """Print a line of progress or trouble, on stderr."""
     _ = sys.stderr.write(" ".join(parts) + "\n")
+
+
+def next_step(why: str, *command: object) -> str:
+    """The line that says what to do next: a command of survey.py to paste, and what it
+    is for. Every message that points to a command does it with such a line."""
+    return f"next: {shlex.join(['survey.py', *map(str, command)])}  # {why}"
 
 
 def save_text(path: Path, text: str) -> None:

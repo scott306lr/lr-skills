@@ -1,0 +1,559 @@
+"""The commands of survey.py: what each is called, takes, and runs.
+
+What a command works on is positional, DIR first; what adds to it or narrows it is a
+flag, even where it takes one of several to do anything. The work, and the wording of
+what is said, is in the other modules, except for `init`, which is all about its flags.
+Nothing there knows the command line, but for `next_step`, which names a command.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import trace
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, Protocol, cast
+
+import atlas
+import notes
+import repos
+import s2
+import seed
+import status
+import triage
+from folder import DIRECTIONS, Config, Facet, Survey, SurveyError, Thread
+from world import World, next_step, say, warn
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+class _Args(Protocol):
+    """What the command line gives; each command has its own part of it."""
+
+    run: Callable[[_Args, World], int]
+    usage: argparse.ArgumentParser
+    dir: Path
+    # init
+    question: str
+    target: str
+    fields: list[str]
+    facets: list[str]
+    threads: list[str]
+    thread_keywords: list[str]
+    # seed, trace
+    queries: list[str]
+    ids: list[str]
+    limit: int
+    year: str | None
+    direction: Literal["backward", "forward", "both"]
+    max_cite: int
+    # show, discard-rest
+    view: triage.View
+    title: tuple[str, ...]
+    not_title: tuple[str, ...]
+    min_conn: int
+    max_conn: int | None
+    top: int | None
+    full: bool
+    reviewed: bool
+    dry_run: bool
+    # status
+    provenance: bool
+    # note, brief, note-find, atlas-diff, repos
+    thread: str | None
+    web: bool
+    focus: str
+    texts: list[str]
+    page: Path
+
+
+def _words(text: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in text.split(",") if part.strip())
+
+
+def _count(text: str) -> int:
+    if not text.isdecimal() or int(text) < 1:
+        msg = f"want a number from 1 up, got {text!r}"
+        raise argparse.ArgumentTypeError(msg)
+    return int(text)
+
+
+# -- init ----------------------------------------------------------------------------
+def _split(spec: str, mark: str) -> tuple[str, str | None]:
+    """What stands before the mark and after it: None when there is no mark, which
+    leaves that part as it is, and "" when there is nothing after it."""
+    name, marked, rest = spec.partition(mark)
+    return name.strip(), rest.strip() if marked else None
+
+
+def _extended(config: Config, args: _Args) -> Config:
+    """`config` with what the flags add to it. A repeated name replaces."""
+    errors: list[str] = []
+    fields = dict(config.fields)
+    for spec in args.fields:
+        name, help_text = _split(spec, ":")
+        if not name:
+            errors.append(f"--field {spec!r}: want NAME[:HELP]")
+        old = fields.pop(name, "")  # a replaced field moves to the end
+        fields[name] = old if help_text is None else help_text
+    facets = dict(config.facets)
+    for spec in args.facets:
+        name, rest = _split(spec, "=")
+        values, rule = _split(rest or "", ":")
+        if not name or not _words(values):
+            errors.append(f"--facet {spec!r}: want NAME=VALUE,VALUE[:RULE]")
+        if rule is None:
+            rule = facets[name].rule if name in facets else ""
+        facets[name] = Facet(_words(values), rule)
+    threads = dict(config.threads)
+    for spec in args.threads:
+        tid, rest = _split(spec, ":")
+        name, sub = _split(rest or "", ":")
+        # An ID goes into lines where a space, '#' and '-' have a meaning.
+        if not re.fullmatch(r"\w[\w.-]*", tid):
+            form = "ID:NAME[:SUBTITLE], ID of letters and digits"
+            errors.append(f"--thread {spec!r}: want {form}")
+        was = threads.get(tid, Thread(tid))
+        threads[tid] = replace(
+            was,
+            name=was.name if rest is None else name or tid,
+            sub=was.sub if sub is None else sub,
+        )
+    for spec in args.thread_keywords:
+        tid, keywords = _split(spec, "=")
+        if tid in threads:
+            threads[tid] = replace(threads[tid], keywords=_words(keywords or ""))
+        else:
+            problem = f"--thread-keywords {spec!r}: no thread {tid!r}"
+            errors.append(f"{problem} (define it with --thread ID:NAME)")
+    if errors:
+        raise SurveyError("\n".join([*errors, "nothing written"]))
+    return Config(
+        question=args.question or config.question,
+        target=args.target or config.target,
+        fields=fields,
+        facets=facets,
+        threads=threads,
+    )
+
+
+def _init(args: _Args, world: World) -> int:
+    survey = Survey.init(args.dir, world, lambda config: _extended(config, args))
+    config = survey.config
+    say(f"survey: {args.dir}")
+    say(f"  question: {config.question or '(unset)'}")
+    say(f"  target: {config.target or '(unset)'}")
+    for name, help_text in config.fields.items():
+        say(f"  field {name}" + (f": {help_text}" if help_text else ""))
+    for name, facet in config.facets.items():
+        rule = f" ({facet.rule})" if facet.rule else ""
+        say(f"  facet {name}: {', '.join(facet.values)}{rule}")
+    for tid, thread in config.threads.items():
+        sub = f" ({thread.sub})" if thread.sub else ""
+        words = f" [{', '.join(thread.keywords)}]" if thread.keywords else ""
+        say(f"  thread {tid}: {thread.name}{sub}{words}")
+    if not survey.papers:
+        say(next_step("finds papers", "seed", args.dir, "--query", "..."))
+    return 0
+
+
+# -- the other commands --------------------------------------------------------------
+def _seed(args: _Args, world: World) -> int:
+    if not args.queries and not args.ids:
+        args.usage.error("give at least one --query or --id")
+    survey = _open(args, world)
+    client = s2.S2(world, survey.files.cache)
+    return seed.seed(survey, client, args.ids, args.queries, args.limit, args.year)
+
+
+def _trace(args: _Args, world: World) -> int:
+    survey = _open(args, world)
+    return trace.trace(
+        survey, world, args.direction, args.ids, args.limit, args.max_cite
+    )
+
+
+def _show(args: _Args, world: World) -> int:
+    only = triage.Filter(args.title, args.not_title, args.min_conn, args.top)
+    return triage.show(_open(args, world), args.view, only, full=args.full)
+
+
+def _discard_rest(args: _Args, world: World) -> int:
+    if args.max_conn is None and not args.reviewed:
+        args.usage.error("give --max-conn for the unread tail, or --reviewed")
+    return triage.discard_rest(
+        _open(args, world),
+        args.max_conn,
+        args.not_title,
+        reviewed=args.reviewed,
+        dry_run=args.dry_run,
+    )
+
+
+def _note(args: _Args, world: World) -> int:
+    survey = _open(args, world)
+    papers = survey.find_all(args.ids) or survey.decided("keep")
+    return notes.scaffold(survey, papers)
+
+
+def _brief(args: _Args, world: World) -> int:
+    if bool(args.thread) == args.web:
+        args.usage.error("give either a THREAD or --web")
+    if args.thread:
+        return notes.reader_brief(_open(args, world), args.thread, args.focus)
+    return notes.web_brief(_open(args, world), args.focus)
+
+
+def _open(args: _Args, world: World) -> Survey:
+    return Survey.open(args.dir, world)
+
+
+def parser() -> argparse.ArgumentParser:
+    """The whole command line. What it returns has the function to run as `run`."""
+    ap = argparse.ArgumentParser(
+        prog="survey.py",
+        usage="survey.py COMMAND DIR ...",
+        formatter_class=lambda prog: argparse.HelpFormatter(prog, max_help_position=18),
+        description="Survey a research field. DIR is the folder of the survey.",
+        epilog=(
+            "Exit code: 0 done; 1 not done, or something to mend, and the message says "
+            "what; 2 not a command line this program takes. A 'next:' line is the "
+            "command to go on with."
+        ),
+        allow_abbrev=False,
+    )
+    commands = ap.add_subparsers(
+        title="commands, in the order of a survey", metavar="COMMAND", required=True
+    )
+
+    def add(
+        name: str,
+        takes: str,
+        run: Callable[[_Args, World], int],
+        does: str,
+        more: str = "",
+    ) -> argparse.ArgumentParser:
+        p = commands.add_parser(
+            name,
+            # argparse would put the flags first, and one that takes several values
+            # would then swallow DIR.
+            usage=f"survey.py {name} {takes}".rstrip(),
+            help=does,
+            description=f"{does[0].upper()}{does[1:]}. {more}",
+            allow_abbrev=False,
+        )
+        p.set_defaults(run=run, usage=p)
+        if takes.startswith("DIR"):
+            _ = p.add_argument("dir", metavar="DIR", type=Path)
+        return p
+
+    _ = add(
+        "check",
+        "",
+        lambda _, world: s2.check(world),
+        "say whether the Semantic Scholar key works",
+    )
+
+    p = add(
+        "init",
+        "DIR [flags]",
+        _init,
+        "create a survey, or add to its question and threads",
+        (
+            "Run it again to add or replace. What you leave out stays as it is, and so "
+            "does the part in [] of a value; a colon with nothing after it clears that."
+        ),
+    )
+    _ = p.add_argument("--question", default="", help="what the survey answers")
+    _ = p.add_argument(
+        "--target", default="", help="what the survey serves; every view shows it"
+    )
+    _ = p.add_argument(
+        "--thread",
+        dest="threads",
+        action="append",
+        default=[],
+        metavar="ID:NAME[:SUBTITLE]",
+        help="a sub-topic, which gets a reader and a lane of the atlas (repeatable)",
+    )
+    _ = p.add_argument(
+        "--thread-keywords",
+        action="append",
+        default=[],
+        metavar="ID=WORD,WORD",
+        help="title words of a thread; status then counts the discards that have one",
+    )
+    _ = p.add_argument(
+        "--field",
+        dest="fields",
+        action="append",
+        default=[],
+        metavar="NAME[:HELP]",
+        help="a question every note answers in words (repeatable)",
+    )
+    _ = p.add_argument(
+        "--facet",
+        dest="facets",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE,VALUE[:RULE]",
+        help=(
+            "a question every note answers with one of these values, and how to choose "
+            "(repeatable)"
+        ),
+    )
+
+    p = add(
+        "seed",
+        "DIR (--query WORDS | --id ID) ... [flags]",
+        _seed,
+        "bring in papers by searches or by id",
+        "What S2 answers is kept, so the same command goes on after a stop.",
+    )
+    _ = p.add_argument(
+        "--query",
+        dest="queries",
+        action="append",
+        default=[],
+        metavar="WORDS",
+        help="a search (repeatable)",
+    )
+    _ = p.add_argument(
+        "--id",
+        dest="ids",
+        action="append",
+        default=[],
+        metavar="ID",
+        help=(
+            "a must-include paper by arXiv id, DOI, link to either or S2 id "
+            "(repeatable); no rule discards it"
+        ),
+    )
+    _ = p.add_argument(
+        "--limit", type=_count, default=40, metavar="N", help="papers per search (40)"
+    )
+    _ = p.add_argument("--year", metavar="YEARS", help="as in 2019- or 2018-2022")
+
+    p = add(
+        "show",
+        "DIR VIEW [flags]",
+        _show,
+        "list papers: frontier, maybes, discarded, keeps, core or hubs",
+    )
+    _ = p.add_argument(
+        "view",
+        choices=triage.VIEWS,
+        metavar="VIEW",
+        help="; ".join(f"{view}: {what}" for view, what in triage.VIEWS.items()),
+    )
+    _ = p.add_argument(
+        "--title",
+        type=_words,
+        default=(),
+        metavar="WORD,WORD",
+        help="only titles with one of these",
+    )
+    _add_not_title(p, "no titles with one of these")
+    _ = p.add_argument(
+        "--min-conn",
+        type=int,
+        default=0,
+        metavar="N",
+        help="only papers that cite or are cited by at least N keeps",
+    )
+    _ = p.add_argument("--top", type=_count, metavar="N", help="only the first N")
+    _ = p.add_argument(
+        "--full", action="store_true", help="with abstract, venue, link and whole id"
+    )
+
+    _ = add(
+        "triage",
+        "DIR < LINES",
+        lambda args, world: triage.triage(_open(args, world), world.read_input()),
+        "record decisions from standard input",
+        (
+            f"One line per paper: {triage.LINE}. ID may be the start of one, RELEVANCE "
+            "is 1-5 (5 = core), DECISION is keep, maybe or discard, and '-' leaves a "
+            "part as it is."
+        ),
+    )
+
+    p = add(
+        "discard-rest",
+        "DIR [--max-conn N] [--reviewed] [flags]",
+        _discard_rest,
+        "discard what is left of the frontier by a rule",
+        "The rule goes into the coverage that status reports. Must-includes stay.",
+    )
+    _ = p.add_argument(
+        "--max-conn",
+        type=int,
+        metavar="N",
+        help="only papers that cite or are cited by at most N keeps",
+    )
+    _ = p.add_argument(
+        "--reviewed",
+        action="store_true",
+        help="you read every title this discards; alone it discards the whole frontier",
+    )
+    _add_not_title(p, "leave papers whose title has one of these")
+    _ = p.add_argument("--dry-run", action="store_true", help="only count them")
+
+    p = add(
+        "trace",
+        "DIR [flags]",
+        _trace,
+        "follow the citations of the keeps, both ways",
+        "Traces the keeps not traced yet; one run is one round.",
+    )
+    _ = p.add_argument(
+        "--from",
+        dest="ids",
+        nargs="+",
+        default=[],
+        metavar="ID",
+        help="only these papers, even if traced before or cited by very many",
+    )
+    _ = p.add_argument("--direction", choices=[*DIRECTIONS, "both"], default="both")
+    _ = p.add_argument(
+        "--max-cite",
+        type=int,
+        default=5000,
+        metavar="N",
+        help=(
+            "pass over papers that more than N cite, as their citers are off-topic "
+            "(5000)"
+        ),
+    )
+    _ = p.add_argument(
+        "--limit",
+        type=_count,
+        default=1000,
+        metavar="N",
+        help="papers per source and direction (1000)",
+    )
+
+    p = add(
+        "status",
+        "DIR [flags]",
+        lambda args, world: status.status(
+            _open(args, world), provenance=args.provenance
+        ),
+        "say where the survey stands and what comes next",
+    )
+    _ = p.add_argument(
+        "--provenance", action="store_true", help="also the coverage, for the summary"
+    )
+
+    _ = add(
+        "dupes",
+        "DIR",
+        lambda args, world: triage.dupes(_open(args, world)),
+        "report papers that are one work, or may be",
+    )
+    p = add(
+        "merge",
+        "DIR [ID ID ...]",
+        lambda args, world: triage.merge(_open(args, world), args.ids),
+        "fold records of one work into one paper",
+        "Without ids it folds the groups that dupes is certain of.",
+    )
+    _ = p.add_argument(
+        "ids", nargs="*", metavar="ID", help="the paper to keep, then the others"
+    )
+
+    p = add(
+        "note",
+        "DIR [ID ...]",
+        _note,
+        "make an empty note for each paper to read in depth",
+    )
+    _ = p.add_argument(
+        "ids", nargs="*", metavar="ID", help="papers; without any, every keep"
+    )
+    p = add(
+        "brief",
+        "DIR (THREAD | --web) [--focus TEXT]",
+        _brief,
+        "print the prompt for one reader",
+        "It covers the notes of a thread that are not read in depth yet.",
+    )
+    _ = p.add_argument("thread", nargs="?", metavar="THREAD")
+    _ = p.add_argument(
+        "--web", action="store_true", help="for sources that are no papers, instead"
+    )
+    _ = p.add_argument(
+        "--focus", default="", metavar="TEXT", help="what matters most to this survey"
+    )
+    _ = add(
+        "note-set",
+        "DIR < LINES",
+        lambda args, world: notes.set_fields(_open(args, world), world.read_input()),
+        "edit the frontmatter of notes from standard input",
+        f"One line per note: {notes.EDIT}, as in: smith2025fast pass=2 thread=A",
+    )
+    p = add(
+        "note-find",
+        "DIR TEXT ...",
+        lambda args, world: notes.find(_open(args, world), args.texts),
+        "look up the KEY of a note by method name or title",
+    )
+    _ = p.add_argument("texts", nargs="+", metavar="TEXT")
+    _ = add(
+        "check-notes",
+        "DIR",
+        lambda args, world: notes.check(_open(args, world)),
+        "check that the notes are complete, and record what was read",
+    )
+
+    _ = add(
+        "atlas",
+        "DIR",
+        lambda args, world: atlas.atlas(_open(args, world), world),
+        "build the interactive map",
+        "It says which of its views are still missing, and how to fill them.",
+    )
+    p = add(
+        "atlas-diff",
+        "DIR PAGE",
+        lambda args, world: atlas.diff(_open(args, world), args.page),
+        "say what the map would change in a published copy",
+    )
+    _ = p.add_argument("page", metavar="PAGE", type=Path, help="the copy, as HTML")
+
+    p = add(
+        "repos",
+        "REPO ...",
+        lambda args, world: repos.repos(world, args.texts),
+        "print live facts about code repos and models",
+    )
+    _ = p.add_argument(
+        "texts", nargs="+", metavar="REPO", help="a GitHub or Hugging Face link"
+    )
+    return ap
+
+
+def _add_not_title(p: argparse.ArgumentParser, does: str) -> None:
+    _ = p.add_argument(
+        "--not-title", type=_words, default=(), metavar="WORD,WORD", help=does
+    )
+
+
+def main(argv: list[str], world: World) -> int:
+    """Run one command. Returns the exit code."""
+    args = cast("_Args", cast("object", parser().parse_args(argv)))
+    try:
+        return args.run(args, world)
+    except SurveyError as e:
+        warn(str(e))
+    except s2.S2Error as e:
+        warn(f"stopped: {e}")
+        warn(next_step("goes on from there, as what is done is kept", *argv))
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:], World()))

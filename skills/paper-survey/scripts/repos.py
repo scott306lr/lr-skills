@@ -1,46 +1,39 @@
-"""Live-check GitHub repos and Hugging Face models named in a survey: stars or
-likes, last push or modification, archived, stale, renamed. Prints a markdown
-table to paste into SUMMARY.md / web-sources.md.
-
-  python3 repos.py owner/repo https://github.com/owner/other ...
-  python3 repos.py --file repos.txt [--stale-days 365]
-  python3 repos.py --from-notes DIR     # every repo link in the survey's notes
-  python3 repos.py https://huggingface.co/Qwen/Qwen3.5-35B-A3B   # HF model
+"""Live facts about GitHub repos and Hugging Face models: stars or likes, last push or
+modification, archived, stale, renamed. They come as a markdown table to paste into a
+note or a report, with the date of the check, because such facts change.
 
 Uses $GITHUB_TOKEN, else the token of a logged-in gh CLI. With neither, or when
-GitHub rejects the token, it allows 60 requests an hour. Every row carries the
-check date, because stars and pushes are volatile facts.
+GitHub rejects the token, it allows 60 requests an hour.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
-import sys
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.error import HTTPError
 
-from folder import Survey, SurveyError
+from folder import SurveyError
 from world import NO_ANSWER, World, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Iterable
 
 _NAME = r"[A-Za-z0-9_.-]+"
-_URL = re.compile(rf"https?://(?:github\.com|huggingface\.co)/{_NAME}/{_NAME}")
+_OWNER = r"[A-Za-z0-9_-]+"  # on GitHub, where a dot is a sign of another site's address
+_GITHUB = r"(?:https?://)?(?:www\.)?github\.com/|git@github\.com:"
 # Hugging Face keeps other things than models under names that look like an owner.
 _NOT_MODELS = "datasets|spaces|papers|collections|docs|blog"
 _MODEL = re.compile(rf"huggingface\.co/(?!(?:{_NOT_MODELS})/)({_NAME}/{_NAME})")
 _TOKEN = re.compile(r"[!-~]+")
-_REPO = re.compile(rf"(?:github\.com/)?({_NAME})/({_NAME}?)(?:\.git)?(?:[/#?].*)?$")
+_REPO = re.compile(rf"(?:{_GITHUB})?({_OWNER})/({_NAME}?)(?:\.git)?(?:[/#?].*)?")
 _NO_OWNERS = ("orgs", "topics", "search")
 # What each site answers for a name it does not have. From GitHub, 401 is about the
 # token.
 _UNAUTHORIZED, _NOT_FOUND = 401, 404
+_STALE_DAYS = 365
 _GITHUB_ABSENT = (_NOT_FOUND,)
 _HUGGING_FACE_ABSENT = (_UNAUTHORIZED, _NOT_FOUND)
 
@@ -75,12 +68,12 @@ class Row:
         return f"| {' | '.join(cells)} |"
 
 
-def _stale(updated: str, today: date, stale_days: int, event: str) -> list[str]:
+def _stale(updated: str, today: date, event: str) -> list[str]:
     age = (today - date.fromisoformat(updated)).days if updated else 0
-    return [f"**stale** ({age // 30} months since {event})"] * (age > stale_days)
+    return [f"**stale** ({age // 30} months since {event})"] * (age > _STALE_DAYS)
 
 
-def repo_row(repo: str, info: _Answer, stale_days: int, today: date) -> Row:
+def _repo_row(repo: str, info: _Answer, today: date) -> Row:
     stars = info.get("stargazers_count")
     pushed = (info.get("pushed_at") or "")[:10]
     name = info.get("full_name") or repo
@@ -93,13 +86,13 @@ def repo_row(repo: str, info: _Answer, stale_days: int, today: date) -> Row:
         archived="yes" if archived else "no",
         notes=(
             *(["**archived**"] if archived else []),
-            *_stale(pushed, today, stale_days, "push"),
+            *_stale(pushed, today, "push"),
             *([f"moved to {name}"] if name.lower() != repo.lower() else []),
         ),
     )
 
 
-def model_row(model: str, info: _Answer, stale_days: int, today: date) -> Row:
+def _model_row(model: str, info: _Answer, today: date) -> Row:
     modified = (info.get("lastModified") or "")[:10]
     return Row(
         name=f"HF {model}",
@@ -109,7 +102,7 @@ def model_row(model: str, info: _Answer, stale_days: int, today: date) -> Row:
         archived="n/a",
         notes=(
             f"{info.get('downloads', 0):,} downloads/month",
-            *_stale(modified, today, stale_days, "update"),
+            *_stale(modified, today, "update"),
             *(["gated"] if info.get("gated") else []),
         ),
     )
@@ -120,7 +113,7 @@ def named(text: str) -> tuple[str, str] | None:
     if "huggingface.co/" in text:
         model = _MODEL.search(text)
         return ("model", model.group(1)) if model else None
-    repo = _REPO.search(text.strip().rstrip("/)].,;"))
+    repo = _REPO.fullmatch(text.strip().rstrip("/)].,;"))
     if not repo or repo.group(1) in _NO_OWNERS:
         return None
     return "repo", f"{repo.group(1)}/{repo.group(2)}"
@@ -169,73 +162,42 @@ def look_up(
     return answer, ""
 
 
-class _Args(Protocol):
-    repos: list[str]
-    file: str | None
-    from_notes: str | None
-    stale_days: int
-
-
-def main(argv: list[str], world: World) -> int:
-    ap = argparse.ArgumentParser(description="live GitHub repo check for a survey")
-    _ = ap.add_argument("repos", nargs="*", help="owner/repo or github.com URLs")
-    _ = ap.add_argument("--file", help="one repo or URL per line")
-    _ = ap.add_argument(
-        "--from-notes", metavar="DIR", help="scan a survey's notes for repo links"
-    )
-    _ = ap.add_argument("--stale-days", type=int, default=365)
-    args = cast("_Args", cast("object", ap.parse_args(argv)))
-
-    texts = list(args.repos)
-    if args.file:
-        texts += Path(args.file).read_text(encoding="utf-8").splitlines()
-    if args.from_notes:
-        try:
-            survey = Survey.open(Path(args.from_notes), world)
-        except SurveyError as e:
-            warn(str(e))
-            return 1
-        for path in sorted(survey.files.notes.glob("*.md")):
-            links = _URL.finditer(path.read_text(encoding="utf-8"))
-            texts += [link.group() for link in links]
+def repos(world: World, given: Iterable[str]) -> int:
+    """Print the table for repos and models, given by link or as owner/name."""
     found: dict[tuple[str, str], str] = {}  # one row per name, however it is spelled
-    for kind, name in filter(None, map(named, texts)):
-        _ = found.setdefault((kind, name.lower()), name)
-    if not found:
-        warn("no repos given")
-        return 1
+    for text in given:
+        name = named(text)
+        if not name:
+            msg = f"{text!r} is no GitHub repo or Hugging Face model"
+            raise SurveyError(msg)
+        _ = found.setdefault((name[0], name[1].lower()), name[1])
 
     token = source = ""
     if any(kind == "repo" for kind, _ in found):
         token, source = github_token(world)
     if token and not _TOKEN.fullmatch(token):
-        warn(
-            f"the GitHub token from {source} holds a character that no token has:",
-            "a space, a line break or one that is not ASCII. Set it again, or",
-            "unset it.",
+        msg = (
+            f"the GitHub token from {source} holds a character that no token has: a "
+            "space, a line break or one that is not ASCII. Set it again, or unset it."
         )
-        return 1
+        raise SurveyError(msg)
     github = ask_github(world, token, source)
 
     def hugging_face(name: str) -> bytes:
         return world.fetch(f"huggingface.co/api/models/{name}", None, {})
 
     today = date.fromisoformat(world.today())
-    say(f"Checked live on {today} (stale = no push in {args.stale_days} days).\n")
+    say(f"Checked live on {today} (stale = no push in {_STALE_DAYS} days).\n")
     say("| Repo / model | Stars / likes | Last push / update | Archived | Note |")
     say("|---|---|---|---|---|")
     for (kind, _), name in sorted(found.items(), key=lambda item: item[0][0] != "repo"):
         if kind == "repo":
             info, problem = look_up(github, name, _GITHUB_ABSENT)
-            row = repo_row(name, info, args.stale_days, today)
+            row = _repo_row(name, info, today)
         else:
             info, problem = look_up(hugging_face, name, _HUGGING_FACE_ABSENT)
-            row = model_row(name, info, args.stale_days, today)
+            row = _model_row(name, info, today)
         if problem:
             row = Row(row.name, notes=(f"**{problem}**",))
         say(row.markdown())
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))

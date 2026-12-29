@@ -1,42 +1,20 @@
-"""Generate and check per-paper deep-read notes.
+"""The notes of a survey: a file per paper that is read in depth.
 
-  python3 notes.py DIR                 # one note per keep-pile paper (skips existing)
-  python3 notes.py DIR --decision maybe
-  python3 notes.py DIR --id PAPERID    # a specific paper
-  python3 notes.py DIR --check         # lint notes (exit 1 on problems), then copy
-                                       # their pass/thread into papers.jsonl
-  python3 notes.py set DIR KEY field=value ...    # edit one note's frontmatter
-  python3 notes.py set DIR < edits.txt            # lines: KEY field=value ...
-  python3 notes.py brief DIR --thread T [--focus "..."]   # a reader's filled brief
-  python3 notes.py find DIR TEXT [TEXT ...]  # note keys by method name or title
-
-Writes notes/@<citekey>.md, mirroring the Obsidian pile note (Pass 1/2/3 +
-Interrogation) plus a `## Survey fields` block whose bullets are the survey's
-fields and frontmatter lines for its facets, each with a hint that carries the
-facet's rule. Never overwrites an existing note. Readers write into the note;
---check carries their pass/thread back to the store, once every note is in order, so
-stats and the provenance footer agree.
-
-`set` validates every edit first (facet values, thread ids, pass, decision,
-relevance) and writes nothing if any is bad. It touches only the frontmatter:
-a field's line is replaced, or appended when the note lacks it.
-
-`brief` renders the reader brief from reader-prompt.md for one sub-thread:
-the survey question and target, that thread's notes below pass 2, the thread
-ids, the facets with their rules, and the skill and survey paths.
+A note is `@<citekey>.md`: Pass 1/2/3 and an Interrogation, a `## Survey fields` block
+whose bullets are the survey's fields, and a frontmatter with a line for each of its
+facets. Readers write into it, and `check` carries their pass and thread into the
+survey, so that its counts say what was read.
 """
 
 from __future__ import annotations
 
-import argparse
 import re
 import shlex
 import sys
 from dataclasses import dataclass
 from itertools import chain, count
-from pathlib import Path
 from string import ascii_lowercase
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING
 
 from folder import (
     DECISIONS,
@@ -44,17 +22,17 @@ from folder import (
     PASSES,
     RELEVANCES,
     Config,
-    Decision,
     Facet,
     Paper,
     Survey,
     SurveyError,
     Triage,
 )
-from world import World, save_text, say, warn
+from world import SKILL, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
+    from pathlib import Path
 
 DEFAULT_FIELDS = {
     "Setting": "models, hardware, batch size / scale",
@@ -291,6 +269,16 @@ def mapped_notes(survey: Survey) -> list[Note]:
     return [note for note in read_notes(survey) if note.thread in threads]
 
 
+def _unread(survey: Survey) -> list[Note]:
+    return [note for note in read_notes(survey) if note.reading_pass < DEEP_READ]
+
+
+def _thread(survey: Survey, note: Note) -> str:
+    """The thread in a note, and when it has none that of its paper."""
+    paper = survey.get(note.paper_id)
+    return note.thread or (paper.thread if paper else "")
+
+
 # -- check ---------------------------------------------------------------------
 def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
     """What is missing or wrong: every pass is one and every thread one of the survey's;
@@ -328,8 +316,8 @@ def problems(survey: Survey, notes: Iterable[Note]) -> list[str]:
             )
             papers = {pid for _, pid in about}
             if len(papers) > 1:  # else the paper without a note gets one again
-                fold = f"`store.py dupes {survey.dir} --merge` folds them"
-                shared += f"; the survey has it as {len(papers)} papers, and {fold}"
+                fold = next_step("folds them into one", "merge", survey.dir)
+                shared += f"; the survey has it as {len(papers)} papers\n{fold}"
             out.append(shared)
     return out
 
@@ -346,26 +334,25 @@ def check(survey: Survey) -> int:
         return 1
     changed = survey.triage(
         (
-            (
-                note.paper_id,
-                Triage(
-                    reading_pass=note.reading_pass or None, thread=note.thread or None
-                ),
-            )
-            for note in notes
-            if survey.get(note.paper_id)
-        ),
-        may_lower_pass=True,
+            note.paper_id,
+            Triage(reading_pass=note.reading_pass or None, thread=note.thread or None),
+        )
+        for note in notes
+        if survey.get(note.paper_id)
     )
-    deep = sum(note.reading_pass >= DEEP_READ for note in notes)
+    unread = [f"@{note.key}" for note in notes if note.reading_pass < DEEP_READ]
     say(
-        f"ok: {deep} note(s) at pass >= 2 are complete;",
+        f"ok: {len(notes) - len(unread)} note(s) at pass >= 2 are complete;",
         f"{changed} paper(s) updated from their notes",
     )
+    if unread:
+        say(f"not read in depth yet: {', '.join(unread)}")
+    coverage = "gives the coverage for the summary"
+    say(next_step(coverage, "status", survey.dir, "--provenance"))
     return 0
 
 
-# -- set: frontmatter edits ---------------------------------------------------
+# -- frontmatter edits ----------------------------------------------------------
 _FIELD = re.compile(r"[A-Za-z_][\w-]*")
 _ENUMS = {
     "decision": DECISIONS,
@@ -378,8 +365,8 @@ def edit_problem(config: Config, field: str, value: str) -> str | None:
     """Why `field: value` cannot go into a note's frontmatter, or None."""
     if not _FIELD.fullmatch(field):
         return f"bad field name {field!r}"
-    if "\n" in value or re.search(r"(^|\s)#", value):
-        return f"{field}: value must be one line without ' #' (that starts a comment)"
+    if re.search(r"(^|\s)#", value):
+        return f"{field}: value must be without ' #', which starts a comment"
     allowed = _ENUMS.get(field, ())
     if field == "thread":
         allowed = tuple(config.threads)
@@ -436,80 +423,88 @@ def _edits(
     return path, edits
 
 
-def set_fields(survey: Survey, jobs: Iterable[tuple[str, str]]) -> int:
-    """Apply `KEY field=value ...` edits, all validated before any note is written.
-    Each comes with a label saying where it was given, for error messages."""
+EDIT = "KEY field=value ..."
+
+
+def set_fields(survey: Survey, text: str) -> int:
+    """Make the frontmatter edits in `text`, a line for each note ('#' starts a
+    comment). When one is wrong none is made."""
     planned: dict[Path, list[tuple[str, str]]] = {}
     errors: list[str] = []
-    for where, line in jobs:
+    for n, line in enumerate(text.splitlines(), 1):
         try:
             words = shlex.split(line, comments=True)
             if words:
                 path, edits = _edits(survey, words[0], words[1:])
                 planned.setdefault(path, []).extend(edits)
         except (SurveyError, ValueError) as e:  # ValueError: an unbalanced quote
-            errors += [where + problem for problem in str(e).splitlines()]
+            errors += [f"line {n}: {problem}" for problem in str(e).splitlines()]
     if errors:
-        warn("\n".join(errors))
-        warn(f"nothing written ({len(errors)} problem(s))")
-        return 1
+        raise SurveyError("\n".join([*errors, "no note changed"]))
+    if not planned:
+        msg = f"nothing to change: write a '{EDIT}' line per note to standard input"
+        raise SurveyError(msg)
     for path, edits in planned.items():
         save_text(path, set_frontmatter(path.read_text(encoding="utf-8"), edits))
-    say(
-        f"set {sum(map(len, planned.values()))} field(s) in {len(planned)} note(s);",
-        f"`notes.py {survey.dir} --check` carries pass/thread to the store",
-    )
+    say(f"set {sum(map(len, planned.values()))} field(s) in {len(planned)} note(s)")
+    say(next_step("records pass and thread", "check-notes", survey.dir))
     return 0
 
 
-# -- brief: a reader's filled prompt ------------------------------------------
-SKILL_DIR = Path(__file__).resolve().parent.parent
-
-
-def thread_notes(survey: Survey, thread: str) -> list[str]:
-    """Note files of one thread below pass 2. A note's own `thread:` wins; a
-    blank one falls back to the paper's thread in the store."""
-    out: list[str] = []
-    for note in read_notes(survey):
-        paper = survey.get(note.paper_id)
-        known = note.thread or (paper.thread if paper else "")
-        if known == thread and note.reading_pass < DEEP_READ:
-            out.append(note.path.name)
-    return out
-
-
-def brief(survey: Survey, thread: str, focus: str = "") -> str:
-    """reader-prompt.md's block between its first two '---' rules with every
-    {{SLOT}} filled."""
+# -- briefs: filled prompts for readers ---------------------------------------
+def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
+    """The prompt in reader-prompt.md with this number, every {{SLOT}} filled. An empty
+    slot that has a line to itself goes with that line. Prompts and the remarks on them
+    take turns there, between '---' rules."""
     config = survey.config
-    if thread not in config.threads:
-        msg = f"no thread {thread!r} in meta.json (have {list(config.threads)})"
+    # The Python that runs this one, as another may be too old.
+    program = [sys.executable, str(SKILL / "scripts" / "survey.py")]
+    filled = {
+        "QUESTION": (config.question or "(unset)")
+        + (f"\nTarget: {config.target}" if config.target else ""),
+        "SURVEY_PY": shlex.join(program),
+        "SURVEY_DIR": shlex.quote(str(survey.dir.resolve())),
+        **slots,
+    }
+    prompts = (SKILL / "reader-prompt.md").read_text(encoding="utf-8")
+    text = prompts.split("\n---\n")[number * 2 - 1].strip("\n")
+    for name, value in filled.items():
+        if not value:
+            text = text.replace(f"\n{{{{{name}}}}}\n", "")
+    return re.sub(r"\{\{(\w+)\}\}", lambda slot: filled[slot.group(1)], text)
+
+
+def reader_brief(survey: Survey, thread: str, focus: str) -> int:
+    """Print the prompt for the reader of one thread: its notes below pass 2."""
+    config = survey.config
+    if problem := config.no_thread(thread):
+        define = next_step("defines one", "init", survey.dir, "--thread", "ID:NAME")
+        msg = f"{problem}\n{define}"
         raise SurveyError(msg)
-    files = thread_notes(survey, thread)
+    unread = _unread(survey)
+    files = [note.path.name for note in unread if _thread(survey, note) == thread]
     if not files:
-        msg = (
-            f"thread {thread} has no notes below pass 2: scaffold them with "
-            f"`notes.py {survey.dir}` and give the papers thread {thread}"
-        )
+        rank = next_step("ranks what to read", "show", survey.dir, "core")
+        msg = f"thread {thread} has no note left to fill in\n{rank}"
         raise SurveyError(msg)
     facets = [f"   - `{name}`: {_facet_hint(f)}" for name, f in config.facets.items()]
     slots = {
-        "QUESTION": (config.question or "(unset)")
-        + (f"\nTarget: {config.target}" if config.target else ""),
         "FOCUS": focus,
         "NOTES_DIR": str(survey.files.notes.resolve()),
         "NOTE_FILES": ", ".join(files),
         "THREAD": thread,
         "THREAD_IDS": ", ".join(config.threads),
         "FACETS": "\n".join(facets) or "   (none)",
-        "SKILL_DIR": str(SKILL_DIR),
-        "SURVEY_DIR": str(survey.dir.resolve()),
     }
-    prompt = (SKILL_DIR / "reader-prompt.md").read_text(encoding="utf-8")
-    text = prompt.split("\n---\n")[1].strip("\n")
-    if not focus:
-        text = text.replace("\n{{FOCUS}}\n", "")
-    return re.sub(r"\{\{(\w+)\}\}", lambda slot: slots[slot.group(1)], text)
+    say(_brief(survey, 1, slots))
+    return 0
+
+
+def web_brief(survey: Survey, focus: str) -> int:
+    """Print the prompt for reading what is no paper."""
+    sources = str(survey.dir.resolve() / "web-sources.md")
+    say(_brief(survey, 2, {"FOCUS": focus, "WEB_SOURCES": sources}))
+    return 0
 
 
 # -- find: note keys for card refs ---------------------------------------------
@@ -568,151 +563,30 @@ def scaffold(survey: Survey, papers: Iterable[Paper]) -> int:
             path = survey.files.notes / f"@{key}.md"
             save_text(path, render(paper, survey.config))
             made += 1
-            warn(f"  wrote {path.relative_to(survey.dir)}")
+            warn(f"  wrote {path.name}")
         about[key] = paper
         noted.add(paper.id)
     say(
-        f"\n{made} note(s) created, {skipped} skipped (already existed)",
+        f"{made} note(s) created, {skipped} skipped (already there)",
         f"in {survey.files.notes}",
     )
+    _say_briefs(survey)
     return 0
 
 
-def _chosen(survey: Survey, ids: Sequence[str], decision: Decision) -> list[Paper]:
-    """The papers named by id, or those with a decision when none are."""
-    if not ids:
-        return survey.decided(decision)
-    out: list[Paper] = []
-    errors: list[str] = []
-    for token in ids:
-        try:
-            out.append(survey.find(token))
-        except SurveyError as e:
-            errors.append(str(e))
-    if errors:
-        raise SurveyError("\n".join([*errors, "nothing written"]))
-    return out
-
-
-class _Args(Protocol):
-    dir: str
-    # scaffold, --check
-    decision: Decision
-    ids: list[str]
-    check: bool
-    # find
-    text: list[str]
-    # set
-    key: str | None
-    pairs: list[str]
-    # brief
-    thread: str
-    focus: str
-
-
-def _parser(command: str) -> argparse.ArgumentParser:
-    if command == "find":
-        ap = argparse.ArgumentParser(
-            prog="notes.py find",
-            description=(
-                "look up note keys (for atlas.json refs) by key, short label or "
-                "title text"
-            ),
-        )
-        _ = ap.add_argument("dir")
-        _ = ap.add_argument(
-            "text",
-            nargs="+",
-            help="method names or title words, e.g. VIA-SD AcceptMoE",
-        )
-    elif command == "set":
-        ap = argparse.ArgumentParser(
-            prog="notes.py set",
-            description=(
-                "edit note frontmatter; with no KEY, read 'KEY field=value ...' lines "
-                "from stdin. Facet values, thread ids, pass, decision and relevance "
-                "are validated; any problem writes nothing."
-            ),
-        )
-        _ = ap.add_argument("dir")
-        _ = ap.add_argument(
-            "key", nargs="?", help="note key, e.g. smith2025foo (or @smith2025foo.md)"
-        )
-        _ = ap.add_argument("pairs", nargs="*", metavar="field=value")
-    elif command == "brief":
-        ap = argparse.ArgumentParser(
-            prog="notes.py brief",
-            description=(
-                "print the deep-reader brief (reader-prompt.md, slots filled) for one "
-                "sub-thread"
-            ),
-        )
-        _ = ap.add_argument("dir")
-        _ = ap.add_argument("--thread", required=True, help="thread id from meta.json")
-        _ = ap.add_argument(
-            "--focus",
-            default="",
-            help="one or two lines on what matters for this cluster",
-        )
-    else:
-        ap = argparse.ArgumentParser(
-            description="generate per-paper reading notes",
-            epilog=(
-                "subcommands: `notes.py set --help`, `notes.py brief --help`, "
-                "`notes.py find --help`"
-            ),
-        )
-        _ = ap.add_argument("dir")
-        _ = ap.add_argument("--decision", choices=DECISIONS, default="keep")
-        _ = ap.add_argument(
-            "--id",
-            action="append",
-            default=[],
-            dest="ids",
-            metavar="ID",
-            help=(
-                "repeatable; a paperId or unique prefix, as `worksheet.py --core` "
-                "prints them (overrides --decision)"
-            ),
-        )
-        _ = ap.add_argument(
-            "--check",
-            action="store_true",
-            help="lint the notes; when all are in order, copy their pass/thread",
-        )
-    return ap
-
-
-def _run(command: str, args: _Args, world: World) -> int:
-    survey = Survey.open(Path(args.dir), world)
-    if command == "find":
-        return find(survey, args.text)
-    if command == "set":
-        jobs = ((f"line {n}: ", line) for n, line in enumerate(sys.stdin, 1))
-        if args.key:
-            jobs = [("", shlex.join([args.key, *args.pairs]))]
-        return set_fields(survey, jobs)
-    if command == "brief":
-        say(brief(survey, args.thread, args.focus))
-        return 0
-    if args.check:
-        return check(survey)
-    if not survey.papers:
-        warn(f"{survey.dir} has no papers")
-        return 1
-    return scaffold(survey, _chosen(survey, args.ids, args.decision))
-
-
-def main(argv: list[str], world: World) -> int:
-    command = argv[0] if argv and argv[0] in ("find", "set", "brief") else ""
-    ap = _parser(command)
-    args = cast("_Args", cast("object", ap.parse_args(argv[1:] if command else argv)))
-    try:
-        return _run(command, args, world)
-    except SurveyError as e:
-        warn(str(e))
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], World()))
+def _say_briefs(survey: Survey) -> None:
+    """Name the brief that covers each note still to be read, and the notes that none
+    covers."""
+    threads: dict[str, list[str]] = {}
+    for note in _unread(survey):
+        thread = _thread(survey, note)
+        known = thread if thread in survey.config.threads else ""
+        threads.setdefault(known, []).append(note.key)
+    for thread in survey.config.threads:
+        if thread in threads:
+            why = f"a prompt for the reader of {len(threads[thread])} note(s)"
+            say(next_step(why, "brief", survey.dir, thread))
+    if "" in threads:
+        say(f"on no thread of the survey, so in no brief: {', '.join(threads[''])}")
+        assign = "takes 'KEY thread=ID' lines"
+        say(next_step(assign, "note-set", survey.dir))

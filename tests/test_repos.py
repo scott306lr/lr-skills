@@ -8,9 +8,7 @@ import pytest
 from tests.support import refusal
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    from tests.support import Folder, Outside, Runner
+    from tests.support import Outside, Runner
 
 # The outside clock stands at 2027-01-15.
 FRESH = {"full_name": "a-b/c.d", "stargazers_count": 1234, "pushed_at": "2027-01-01T0"}
@@ -22,6 +20,8 @@ FRESH = {"full_name": "a-b/c.d", "stargazers_count": 1234, "pushed_at": "2027-01
         "a-b/c.d",
         "https://github.com/a-b/c.d/tree/main",
         "https://github.com/a-b/c.d.git",
+        "git@github.com:a-b/c.d.git",
+        "www.github.com/a-b/c.d/tree/main",
     ],
 )
 def test_a_repo_may_be_given_by_name_or_link(
@@ -45,8 +45,6 @@ def test_a_stale_archived_or_moved_repo_is_marked(
     row = runner.run("repos", "old/name").out.splitlines()[-1]
     notes = "**archived**; **stale** (37 months since push); moved to new/name"
     assert row.endswith(f"| yes | {notes} |")
-    row = runner.run("repos", "old/name", "--stale-days", "9999").out.splitlines()[-1]
-    assert "stale" not in row
 
 
 def test_a_hugging_face_model_has_likes_and_downloads(
@@ -81,12 +79,17 @@ def test_what_a_site_leaves_out_is_left_open(outside: Outside, runner: Runner) -
         "https://huggingface.co/datasets/nvidia/SPEED-Bench",
         "https://huggingface.co/spaces/a/b",
         "https://huggingface.co/papers/2401.00001",
+        "https://gitlab.com/foo/bar",
+        "gitlab.com/foo/bar",
+        "https://arxiv.org/abs/2401.00001",
+        "https://github.com/openai",
+        "github.com/openai",
         "a word",
     ],
 )
 def test_a_link_to_something_else_is_no_repo(runner: Runner, other: str) -> None:
     done = runner.run("repos", other, code=1)
-    assert done.err == "no repos given\n"
+    assert done.err == f"{other!r} is no GitHub repo or Hugging Face model\n"
 
 
 def test_what_cannot_be_checked_says_so(outside: Outside, runner: Runner) -> None:
@@ -109,18 +112,10 @@ def test_a_401_means_no_such_model_but_a_bad_token_for_github(
     assert "| HF a/b | — | — | — | **not found** |" in out
 
 
-def test_repos_come_from_a_file_or_the_notes_of_a_survey(
-    folder: Folder, outside: Outside, runner: Runner, tmp_path: Path
-) -> None:
+def test_a_repo_given_twice_is_one_row(outside: Outside, runner: Runner) -> None:
     outside.sites["api.github.com/repos/a-b/c.d"] = FRESH
-    listed = tmp_path / "repos.txt"
-    _ = listed.write_text("a-b/c.d\n\nhttps://github.com/A-B/c.d\n")
-    from_file = runner.run("repos", "--file", listed).out
-    note = folder.dir / "notes" / "@k2025.md"
-    _ = note.write_text("- **Code**: [repo](https://github.com/a-b/c.d).\n")
-    from_notes = runner.run("repos", "--from-notes", folder.dir).out
-    assert from_file == from_notes
-    assert from_file.count("| [a-b/c.d]") == 1
+    out = runner.run("repos", "a-b/c.d", "https://github.com/A-B/c.d").out
+    assert len(out.splitlines()) == len(runner.run("repos", "a-b/c.d").out.splitlines())
 
 
 def test_github_is_asked_with_the_token_there_is(

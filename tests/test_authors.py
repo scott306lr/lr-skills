@@ -53,9 +53,9 @@ def field(folder: Folder) -> Folder:
     """A survey of nine papers, of which the notes put four on the map."""
     folder.enter(*(paper(p, who) for p, who in MAPPED.items()), decision="keep")
     folder.enter(*(paper(p, who) for p, who in OTHERS.items()), decision="discard")
-    _ = folder.run("notes")
+    _ = folder.run("note")
     for pid, thread in THREADS.items():
-        _ = folder.notes("set", folder.note(pid).stem, f"thread={thread}")
+        _ = folder.edit(folder.note(pid).stem, f"thread={thread}")
     return folder
 
 
@@ -171,7 +171,7 @@ def test_a_group_and_its_people_are_described(folder: Folder) -> None:
     few = {**paper("o1", "a z"), "citationCount": 1, "year": None}
     folder.enter(*on_map.values(), decision="keep", thread="A")
     folder.enter(few, paper("o2", "b a"))
-    _ = folder.run("notes")
+    _ = folder.run("note")
     folder.cache("papers.json", [few, paper("o2", "b a"), *on_map.values()])
     ada_now = {
         "authorId": "a",
