@@ -87,9 +87,8 @@ missing or graded too low. A web source is never graded or counted.
 
 ## 3. Triage
 
-`show DIR frontier` lists what nobody has judged, the most promising first. Every batch of
-grades makes the order better, so record the grades of a whole list in one call, and list
-again.
+`show DIR frontier` lists what nobody has judged, the most promising first. Grade a whole
+list in one call and list again, as every batch makes the order better.
 
 Judge by title, and where that does not settle it by abstract: `show DIR ID ID`. The
 criteria, which every list shows, say what the question asks for, and a paper gets one
@@ -117,36 +116,31 @@ python3 .../survey.py triage DIR <<'END'
 END
 ```
 
-A list ends with an ID like `rest-9c0d`, which stands for all papers on it that have no
-line of their own: once you have read every title, a last line `rest-9c0d 1` grades them.
-
-Many papers have no abstract. Treat one whose title is on the question like one whose
-abstract does not show enough, and give more only when the title alone shows it. The
-coverage says how many grades rest on a title.
+A paper on the question that has no abstract gets a 3 too, unless its title alone shows a 4
+or 5. A list ends with an ID like `rest-9c0d`: once you have read every title, a last line
+`rest-9c0d 1` grades all papers on it without a line of their own.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list, that
 held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
-counts as never read. The count stops at the first paper that you pass over, so grade the
-top of the list without gaps. Two flags do not wait for it: `--reviewed` when you read
-every title that is left and none matters, and `--early` when the human wants a small
-survey.
+counts as never read. The row ends at the first paper you pass over, so leave no gaps. Two
+flags do not wait for it: `--reviewed` when you read every title left and none matters,
+and `--early` when the human wants a small survey.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
 and `show DIR regrade` lists them, the likeliest to change first. Grade every paper
 listed, the same again if it holds, until two lists in a row move none in or out of the
-survey. Then `init DIR --grades-hold` keeps the rest. That order does not know the scope,
-so find what a wider one lets in with `--title WORDS`. When only the wording changes, give
-`--grades-hold` along with it.
+survey. Then `init DIR --grades-hold` keeps the rest; give the flag at once when only the
+wording changes. That order misses what a wider scope lets in: find it with `--title WORDS`.
 
 Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work.
-`merge DIR` folds the certain ones. Check each group that is only alike: `merge DIR ID ID`
-folds a real one, and `dupes DIR --apart ID ID` keeps the others off the list.
+`merge DIR` folds the certain ones. Check each other group, and run the one of its two
+commands that fits.
 
 Done when no grade is in doubt either, and a check-in that is due is over.
 
 ### Check in, twice
 
-Stop when the first searches are graded, before you trace anything, and again when the
+Stop when the first searches are graded, before you trace, and again when the
 first traced round is graded, unless the human asked for no stops. The `next:` line does
 not know of this and names the step after it. `show DIR survey --min-grade 4` has the
 papers, `status DIR` how many each thread has, and `show DIR left-out --min-grade 2 --top
@@ -159,40 +153,36 @@ papers, `status DIR` how many each thread has, and `show DIR left-out --min-grad
 - the closest calls that you left out, and why;
 - what the web adds, in a line or two;
 - two or three other searches you would add, and what you would widen. Propose to narrow
-  only where the scope or the wish for a small survey calls for it, and say what that
-  drops: how many of the papers so far, and one example.
+  only where the scope or a wish for a small survey asks for it, with how many papers so
+  far that drops, and one example.
 
 End with one question that "yes" can answer: whether to go on as you recommend. When the
 human changes something, run `init` first, as a grade counts for the question of its time,
-then `triage`, then `seed`, and go on from the `next:` line. Other years put no grade in
-doubt, but the searches have to be made again.
+then `triage`, then `seed`, and go on from the `next:` line.
 
 ## 4. Trace, and repeat
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
-says SATURATED. Then none of these is left to trace, and each list was read to its end or to
-where `set-aside` lets the rest go. And new searches since the last new one returned so many
-of those you have that more than a few missing ones would have shown.
+says SATURATED: the lists were read to where `set-aside` lets the rest go, none of these is
+left to trace, and searches since the last new one found so many of them again that others
+would have shown, if many were missing.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
-  when `trace` finds no reference list for many papers, in S2, Crossref or arXiv: it then
-  finds only who cites them.
+  when `trace` finds no reference list for many papers, as it then finds only who cites
+  them.
 - **Claim saturation only when `status` does**, and check it first: the top of
-  `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
-  you have a reason to leave out.
-- **Watch for drift**: a round whose new papers all belong to one downstream sub-field
-  that cites the topic but does not answer the question. List it with
-  `show DIR frontier --title WORDS`, and give none more than a 3, so that `trace` leaves
-  them alone.
+  `show DIR hubs`, what the survey cites most, should be in it, or left out for a reason.
+- **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
+  topic but does not answer the question. Give none more than a 3, so that `trace` leaves
+  them alone; `show DIR frontier --title WORDS` lists them.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
-- **You may stop sooner** when the human wants a small survey, when each step in `status`
-  brings few new papers for what it looked at, or when there are fewer than 5 papers of
-  grade 4 and up, which are too few to tell by. Empty the frontier first, with
-  `set-aside DIR --early` if need be, and say beside the "not saturated" of the coverage
-  why you stopped.
+- **You may stop sooner** when the human wants a small survey, when the steps in `status`
+  bring few new papers, or when fewer than 5 have grade 4 and up, too few to tell by.
+  Empty the frontier first, if need be with `set-aside DIR --early`, and say beside the
+  "not saturated" of the coverage why you stopped.
 - When Crossref or arXiv did not answer, run the command it prints later.
 
 ## 5. Read the core
