@@ -152,12 +152,49 @@ def test_papers_with_the_same_name_get_a_letter(folder: Folder) -> None:
     )
 
 
-def test_a_paper_goes_without_a_note_when_its_name_is_taken(folder: Folder) -> None:
+def test_a_paper_whose_name_another_has_gets_a_letter_too(folder: Folder) -> None:
     folder.enter(record("k1", "Experts k1"), record("k2", "Experts k2"))
     _ = folder.run("notes", "--id", "k1")
+    _ = folder.run("notes", "--id", "k2")
+    assert folder.note("k1").stem == "@lovelace2025experts"
+    assert folder.note("k2").stem == "@lovelace2025expertsb"
     done = folder.run("notes", "--id", "k2")
-    # Wrong: the note that exists is about k1, so k2 should get the next letter.
     assert "0 note(s) created, 1 skipped (already existed)" in done.out
+
+
+def test_more_papers_than_letters_can_have_one_name(folder: Folder) -> None:
+    folder.enter(*(record(f"p{n}", f"Experts {n}") for n in range(28)), decision="keep")
+    assert "28 note(s) created" in folder.run("notes").out
+    names = {path.stem for path in (folder.dir / "notes").glob("@*.md")}
+    assert {"@lovelace2025expertsz", "@lovelace2025experts3"} < names
+
+
+def test_a_note_that_names_no_paper_is_taken_for_the_one_it_is_called_after(
+    noted: Folder,
+) -> None:
+    rewrite(noted.note("k1"), ("s2id: k1", "s2id:"))
+    assert "0 note(s) created, 2 skipped" in noted.run("notes").out
+    # It is the note of one paper only.
+    noted.enter(record("k3", "Keep another paper"), decision="keep")
+    assert "1 note(s) created, 2 skipped" in noted.run("notes").out
+    assert noted.note("k3").stem == "@lovelace2025keepb"
+
+
+def test_a_paper_named_twice_gets_one_note(folder: Folder) -> None:
+    folder.enter(EXPERTS, ROUTING)
+    _ = folder.store("merge", "k1", "k2")
+    done = folder.run("notes", "--id", "k1", "--id", "k1", "--id", "k2")
+    assert "1 note(s) created, 2 skipped" in done.out
+    assert len(list((folder.dir / "notes").glob("@*.md"))) == 1
+
+
+def test_a_paper_has_its_note_under_whatever_name(noted: Folder) -> None:
+    _ = noted.note("k1").rename(noted.dir / "notes" / "@mine.md")
+    assert "0 note(s) created, 2 skipped" in noted.run("notes").out
+    _ = noted.store("merge", "k2", "k1")
+    noted.enter(record("k3", "Routing", arxiv="2402.00002"), decision="keep")
+    _ = noted.store("merge", "k3", "k2")
+    assert "0 note(s) created, 1 skipped" in noted.run("notes").out
 
 
 def test_a_survey_without_papers_has_no_notes(folder: Folder) -> None:
@@ -177,6 +214,14 @@ def test_a_note_says_how_to_choose_a_facet(folder: Folder) -> None:
     assert f"guarantee:   # {hint}\n" in text
     done = folder.store("init", "--facet-rule", "nope=x", code=1)
     assert "no facet 'nope'" in done.err
+
+
+def test_a_title_may_hold_the_signs_that_mean_something_in_a_note(
+    folder: Folder,
+) -> None:
+    folder.enter(record("k1", "Ranked # 1 --- in Everything"), decision="keep")
+    _ = folder.run("notes")
+    assert "pass=1  Ranked # 1 --- in Everything" in folder.notes("find", "ranked").out
 
 
 def test_a_written_note_is_left_alone(read: Folder) -> None:
@@ -221,7 +266,7 @@ def test_check_wants_facets_to_have_a_value_of_the_survey(read: Folder) -> None:
 def test_check_finds_answers_in_the_ways_readers_write_them(read: Folder) -> None:
     rewrite(
         read.note("k1"),
-        ("guarantee: lossy", "guarantee: 'lossy'"),
+        ("guarantee: lossy", "guarantee: 'lossy'  # by its own proof"),
         ("- **Main result**: \n", "- **Main result (speed)?**\n  1.3x, and\n  2x\n"),
     )
     done = read.run("notes", "--check")
@@ -241,14 +286,50 @@ def test_check_finds_answers_wherever_they_were_written(read: Folder) -> None:
     _ = read.run("notes", "--check")
 
 
-def test_check_takes_a_trimmed_line_for_an_answer(noted: Folder) -> None:
+def test_check_takes_no_hint_for_an_answer(noted: Folder) -> None:
     note = noted.note("k1")
     _ = noted.notes("set", note.stem, "pass=2", "thread=A", "guarantee=lossy")
     rewrite(note, ("- **Setting** (models): \n", "- **Setting** (models):\n"))
     out = noted.run("notes", "--check", code=1).out
-    # Wrong: an editor that trims lines makes the hint `(models):` the answer.
-    assert "'Setting' is empty" not in out
+    assert "'Setting' is empty" in out
     assert "'Main result' is empty" in out
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "GPU: which?",
+        "models, hardware (GPU: type)",
+        "sizes (small (7B): yes): all",
+        "a) models: names, or b) sizes",
+        "one line\nand another: long",
+    ],
+)
+def test_check_takes_no_hint_for_an_answer_whatever_it_says(
+    folder: Folder, hint: str
+) -> None:
+    _ = folder.store("init", "--field", f"Setting:{hint}")
+    folder.enter(EXPERTS, decision="keep")
+    _ = folder.run("notes")
+    _ = folder.notes("set", folder.note("k1").stem, "pass=2", "thread=A")
+    assert "'Setting' is empty" in folder.run("notes", "--check", code=1).out
+
+
+def test_check_knows_the_hint_a_field_had_before(noted: Folder) -> None:
+    note = noted.note("k1")
+    _ = noted.notes("set", note.stem, "pass=2")
+    rewrite(note, ("**Setting** (models): ", "**Setting** (models (GPU: type)): "))
+    assert "'Setting' is empty" in noted.run("notes", "--check", code=1).out
+    rewrite(note, ("(GPU: type)): ", "(GPU: type)): 7B"))
+    assert "'Setting' is empty" not in noted.run("notes", "--check", code=1).out
+
+
+def test_check_wants_a_pass_that_is_one(read: Folder) -> None:
+    rewrite(read.note("k1"), ("pass: 2", "pass: two"))
+    done = read.run("notes", "--check", code=1)
+    assert "pass=two not in ['0', '1', '2', '3']" in done.out
+    assert "synced 1 paper(s)" in read.run("notes", "--sync").out  # its thread
+    assert read.papers()["k1"]["pass"] == 1
 
 
 def test_check_wants_a_thread_of_the_survey(read: Folder) -> None:
@@ -296,12 +377,29 @@ def test_sync_never_undoes_what_the_survey_knows(noted: Folder) -> None:
     assert noted.papers()["k2"]["pass"] == 2
 
 
-def test_sync_passes_over_the_note_of_a_paper_merged_away(read: Folder) -> None:
+def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
+    read: Folder,
+) -> None:
     _ = read.store("merge", "k2", "k1")
-    done = read.run("notes", "--sync")
-    assert "synced 0 paper(s)" in done.out
-    # Wrong: the atlas follows this note to k2, and sync should too.
-    assert {p: n["pass"] for p, n in read.papers().items()} == {"k2": 1}
+    assert "synced 1 paper(s)" in read.run("notes", "--sync").out
+    assert {p: n["pass"] for p, n in read.papers().items()} == {"k2": 2}
+    assert "paper k2 has 2 notes: " in read.run("notes", "--check", code=1).out
+
+
+def test_the_own_note_of_a_paper_decides_its_thread_after_a_merge(
+    read: Folder,
+) -> None:
+    _ = read.notes("set", read.note("k2").stem, "thread=B", "pass=3")
+    _ = read.store("merge", "k1", "k2")
+    _ = read.run("notes", "--sync")
+    paper = read.papers()["k1"]
+    assert (paper["thread"], paper["pass"]) == ("A", 3)
+
+
+def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
+    _ = noted.store("set", "k2", "--thread", "A")
+    _ = noted.store("merge", "k2", "k1")
+    assert f"{noted.note('k1').name}, " in noted.notes("brief", "--thread", "A").out
 
 
 # -- set -----------------------------------------------------------------------------
@@ -339,6 +437,7 @@ def test_set_reads_many_lines(noted: Folder) -> None:
         (["guarantee"], "want field=value, got 'guarantee'"),
         (["two words=x"], "bad field name 'two words'"),
         (["short=Fast # MoE"], "short: value must be one line without ' #'"),
+        (["short=#1"], "short: value must be one line without ' #'"),
         (["short=Fast\nMoE"], "short: value must be one line without ' #'"),
         (["guarantee="], "guarantee=(blank) not in ['lossless', 'lossy']"),
         (["relevance=6"], "relevance=6 not in"),

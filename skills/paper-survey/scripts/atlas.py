@@ -195,7 +195,7 @@ def _work(
     """What the page knows about one work."""
     stated = note.frontmatter
     title = (paper.title if paper else "") or stated.get("title") or note.key
-    byline = stated.get("authors", "").split(",")[:1]
+    byline = stated.get("authors", "").split(",")
     names = (paper.authors if paper else ()) or byline
     reading_pass = note.reading_pass
     if paper and not stated.get("pass"):

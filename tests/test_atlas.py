@@ -153,6 +153,9 @@ def test_the_answers_in_a_note_are_on_the_page(two: Map) -> None:
     ):
         assert prompt in text
         text = text.replace(prompt, f"{prompt} {answer}")
+    prompt = " — what must hold, strongest objection:"
+    assert prompt in text
+    text = text.replace(prompt, " — it needs a draft model")
     # A field of the survey counts before a bullet of that name elsewhere.
     text = text.replace("- **Claim**", "- **Setting**: elsewhere\n- **Claim**")
     _ = note.write_text(text, encoding="utf-8")
@@ -161,11 +164,43 @@ def test_the_answers_in_a_note_are_on_the_page(two: Map) -> None:
     assert work["fields"] == {
         "Problem": "Verifying costs too much",
         "Setting": "Qwen3-30B on A100",
-        # Wrong: nobody answered these two. notes.py strips a prompt only when text
-        # follows its colon, so an unanswered prompt is taken for its own answer.
-        "Claim": "what exactly is asserted new (state precisely):",
-        "Limitations": "what must hold, strongest objection:",
+        "Limitations": "it needs a draft model",
     }
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "1.3x (batch 32: 1.1x)",
+        "1.3x over auto-regressive: 2x",
+        "1.3x — with a draft: 2x",
+        "-12% latency",
+        "-12% latency: 2x throughput",
+        "(1.3x, no draft)",
+    ],
+)
+@pytest.mark.parametrize(
+    ("label", "prompt"),
+    [
+        ("Main result", ": "),
+        ("Setting", " (models): "),
+        ("Problem", " — what problem, why it matters: "),
+        ("Problem", ": "),
+        ("Problem", ":"),
+        ("Problem", " — "),
+        ("Problem", " "),
+    ],
+)
+def test_an_answer_is_shown_whole(
+    two: Map, label: str, prompt: str, answer: str
+) -> None:
+    note = two.folder.note("k1")
+    text = note.read_text(encoding="utf-8")
+    was = next(ln for ln in text.splitlines() if ln.startswith(f"- **{label}**"))
+    text = text.replace(was, f"- **{label}**{prompt}{answer}")
+    _ = note.write_text(text, encoding="utf-8")
+    _ = two.build()
+    assert two.works()[two.k1]["fields"] == {label: answer}
 
 
 def built(folder: Folder) -> list[Work]:
@@ -201,14 +236,7 @@ def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> No
     papers = [record(pid, title) for pid, title in titles.items()]
     folder.enter(*papers, decision="keep", thread="A")
     _ = folder.run("notes")
-    # Wrong: the hint of every blank line in a new note is read as its value. As the
-    # label it is shown until cleared; as a facet it is a value the survey has not.
-    hint = "# 1-3 word label for the atlas; blank = derived from the title"
-    assert labels(folder) == {hint}
-    facets = [work["facets"] for work in built(folder)]
-    assert facets[0] == {"guarantee": "# one of: lossless | lossy"}
-    cleared = "".join(f"{folder.note(pid).stem} short=\n" for pid in titles)
-    _ = folder.notes("set", stdin=cleared)
+    assert built(folder)[0]["facets"] == {"guarantee": ""}
     assert labels(folder) == {
         "EAGLE-3",
         "Mixtral of Experts",
@@ -288,8 +316,7 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert work["title"] == "Keep paper about speculative experts"
     assert (work["year"], work["month"], work["approx"]) == (2025, 6, True)
     assert work["venue"] == "Preprint"
-    # Wrong: the note names a second author, so this should end in "et al.".
-    assert work["authors"] == "Ada Lovelace"
+    assert work["authors"] == "Ada Lovelace et al."
     assert two.data()["edges"] == []
 
 
