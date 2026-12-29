@@ -138,6 +138,11 @@ class Folder:
             for src, dst in edges:
                 _ = f.write(json.dumps({"src": src, "dst": dst, "rel": "cites"}) + "\n")
 
+    def cache(self, name: str, answer: object) -> None:
+        """Leave an answer of S2 where a run that got it would have."""
+        text = json.dumps(answer, ensure_ascii=False)
+        _ = (self.dir / ".cache" / name).write_text(text, encoding="utf-8")
+
     def papers(self) -> dict[str, Node]:
         nodes = cast("list[Node]", self._rows("papers.jsonl"))
         return {n["paperId"]: n for n in nodes}
