@@ -167,12 +167,14 @@ doubt, but the searches have to be made again.
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
 foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
-says SATURATED: no paper of grade 4 and up is left to trace, and enough papers that new
-searches returned held no new one.
+says SATURATED. Then none of these is left to trace, and each list was read to its end or to
+where `set-aside` lets the rest go. And new searches since the last new one returned so many
+of those you have that more than a few missing ones would have shown.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
-  5 use and no search had yet. Do it sooner when `trace` finds no reference list for many
-  papers, in S2, Crossref or arXiv: it then finds only who cites them.
+  5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
+  when `trace` finds no reference list for many papers, in S2, Crossref or arXiv: it then
+  finds only who cites them.
 - **Claim saturation only when `status` does**, and check it first: the top of
   `show DIR hubs`, what the survey cites most, should be papers that are in it, or that
   you have a reason to leave out.
@@ -182,8 +184,9 @@ searches returned held no new one.
   them alone.
 - **Stop after 6 rounds.** Not saturated by then means the question is too broad:
   narrow it with the human.
-- **You may stop sooner** when the human wants a small survey, or when each step in
-  `status` brings few new papers for what it looked at. Empty the frontier first, with
+- **You may stop sooner** when the human wants a small survey, when each step in `status`
+  brings few new papers for what it looked at, or when there are fewer than 5 papers of
+  grade 4 and up, which are too few to tell by. Empty the frontier first, with
   `set-aside DIR --early` if need be, and say beside the "not saturated" of the coverage
   why you stopped.
 - When Crossref or arXiv did not answer, run the command it prints later.

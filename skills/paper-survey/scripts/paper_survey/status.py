@@ -27,11 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
 
-# How many papers new searches have to return, each counted once and none of them a new
-# one to trace, before the search has run dry. Nobody has validated it. In the example
-# of SYMBALS (van Haastrecht et al. 2021, doi 10.3389/frma.2021.685591) snowballing ends
-# after as many references with less than 5 that belong.
-SEARCHED_ENOUGH = 100
 # The papers that the stop rule counts, which are those that a trace starts from.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
 _FEW = 8  # papers that a line names
@@ -114,16 +109,16 @@ def _verdict(survey: Survey) -> tuple[str, str]:
     - the citations of every paper worth tracing were followed, which is where
       snowballing ends (Wohlin 2014, doi 10.1145/2601248.2601268, section 3.3). Hubs are
       passed over, but not when there is nothing else;
-    - since the last paper worth tracing came in, new searches returned
-      SEARCHED_ENOUGH papers.
+    - since the last paper worth tracing came in, new searches found so many of these
+      papers again that more than a few missing ones would have shown.
 
     Citations alone stay in the part of a field that the first searches found, and many
     papers have no reference list to follow. It does not matter which papers were traced
     in one round, so that tracing some more by hand proves nothing.
 
-    Neither proves anything of papers that were found and that nobody read. So a survey
-    that left them unread early is not called saturated, though its next step is the
-    same: the human chose to stop there."""
+    Both rest on the grades of what was found, so every paper has to be judged, or left
+    by leave of the stop rule. A survey that left some unread early is not called
+    saturated, though its next step is the same: the human chose to stop there."""
     folder = survey.dir
     if older := survey.to_regrade:
         # First of all, as the order of the frontier learns from the grades.
@@ -170,9 +165,16 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         return f"{verdict} none was traced", by_name
     check = survey.last_check
     looked = f"since the last new paper {_WORTH_TRACING}"
-    if check.papers < SEARCHED_ENOUGH:
-        so_far = f"new searches returned {check.papers} of the {SEARCHED_ENOUGH} papers"
-        stands = f"not saturated: none is left to trace, but {looked} {so_far} it takes"
+    found = f"found {check.again} of the {check.known} known ones again"
+    if not check.is_enough:
+        share = f"1 in {FOUND_PER_MISSED + 1}"
+        stands = f"not saturated: none is left to trace, but {looked} new searches "
+        stands += f"{found}, and "
+        stands += (
+            f"it takes {check.enough}"
+            if check.enough
+            else f"so few cannot show that fewer than {share} are missing"
+        )
         repeat = survey.to_repeat
         if repeat.queries:
             wanted = [part for query in repeat.queries for part in ("--query", query)]
@@ -184,11 +186,11 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         return stands, next_step(checks, *search)
     done = (
         f"none is left to trace, and {looked} "
-        f"{check.searches} new search(es) returned {check.papers} papers"
+        f"{check.searches} new search(es) {found} and no other"
     )
     if survey.is_cut_short:
-        done = f"not saturated: {done}, but the reading ended before the stop rule "
-        done += "allowed it"
+        done = f"not saturated: {done}, but papers were left unread without leave of "
+        done += "the stop rule"
     else:
         done = f"SATURATED: {done}"
     if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):

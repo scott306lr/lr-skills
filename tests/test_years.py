@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from tests.support import Folder, Outside, commands_in, record
+
+if TYPE_CHECKING:
+    from tests.support import Record
 
 TRACED = {"traced_back": True, "traced_fwd": True}
 OLD = record("old", "An early paper", year=1999)
@@ -166,12 +171,19 @@ def test_a_paper_from_outside_is_on_the_map_only_for_its_thread(folder: Folder) 
     assert titles == {OLD["title"], NOW["title"]}
 
 
+def found_again(folder: Folder) -> list[Record]:
+    """Twenty traced papers of grade 4, which the search for "q" returns. Ten of them
+    are enough to end the search."""
+    papers = [record(f"p{n}", f"On the question {n}") for n in range(20)]
+    folder.enter(*papers, grade=4, **TRACED)
+    folder.outside.hits["q"] = papers
+    return papers
+
+
 def test_searches_from_before_the_years_were_on_record_still_count(
-    folder: Folder, outside: Outside
+    folder: Folder,
 ) -> None:
-    folder.enter(NOW, grade=4, **TRACED)
-    outside.hits["q"] = [record(f"p{n}", f"Off topic {n}") for n in range(100)]
-    folder.enter(*outside.hits["q"], grade=1)
+    _ = found_again(folder)
     seed = ("seed", "--query", "q", "--limit", 100)
     _ = folder.run(*seed)
     told = {"query": "q", "limit": 100, "made_for": 0, "after_round": 0}
@@ -180,54 +192,45 @@ def test_searches_from_before_the_years_were_on_record_still_count(
     assert "SATURATED" in folder.run(*seed).out
 
 
-def test_searches_of_other_years_prove_nothing(
-    folder: Folder, outside: Outside
-) -> None:
-    folder.enter(NOW, grade=4, **TRACED)
-    found = [record(f"p{n}", f"Off topic {n}") for n in range(100)]
-    folder.enter(*found, grade=1)
-    outside.hits["q"] = found
-    _ = folder.run("seed", "--query", "q", "--limit", 40)
-    done = folder.run("seed", "--query", "q", "--limit", 100)
+def test_searches_of_other_years_prove_nothing(folder: Folder) -> None:
+    _ = found_again(folder)
+    _ = folder.run("seed", "--query", "q", "--limit", 9)
+    done = folder.run("seed", "--query", "q", "--limit", 10)
     assert "SATURATED" in done.out
     _ = folder.run("init", "--years", "2015-")
     out = folder.run("status").out
-    assert "returned 0 of the 100" in out
+    assert "found 0 of the 20" in out
     (again,) = commands_in(out)
-    assert again == ["seed", str(folder.dir), "--query", "q", "--limit", "100"]
+    assert again == ["seed", str(folder.dir), "--query", "q", "--limit", "10"]
     assert "SATURATED" in folder.run("seed", *again[2:]).out
 
 
 def test_a_search_counts_for_the_years_that_it_asked_for(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(NOW, grade=4, **TRACED)
-    outside.hits["q"] = [record(f"p{n}", f"Off topic {n}") for n in range(100)]
-    folder.enter(*outside.hits["q"], grade=1)
+    _ = found_again(folder)
     outside.meanwhile("q", lambda: folder.run("init", "--years", "2015-"))
     out = folder.run("seed", "--query", "q", "--limit", 100).out
-    assert "returned 0 of the 100" in out
+    assert "found 0 of the 20" in out
     assert commands_in(out)[0][2:4] == ["--query", "q"]
 
 
 def test_searches_from_before_the_record_are_made_again_for_other_years(
     folder: Folder, outside: Outside
 ) -> None:
-    folder.enter(NOW, grade=4, **TRACED)
     folder.set_meta(seed_queries=["one", "two"])
-    outside.hits["one"] = [record(f"p{n}", f"Off topic {n}") for n in range(40)]
-    folder.enter(*outside.hits["one"], grade=1)
+    outside.hits["one"] = found_again(folder)[:9]
     _ = folder.run("init", "--years", "2015-")
     (again,) = commands_in(folder.run("status").out)
     assert again == ["seed", str(folder.dir), "--query", "one", "--query", "two"]
     out = folder.run("seed", *again[2:]).out
-    assert "returned 40 of the 100" in out
+    assert "found 9 of the 20" in out
     assert commands_in(out) == [["seed", str(folder.dir), "--query", "..."]]
     # Without years it is a search of before again.
     _ = folder.run("init", "--years", "")
     out = folder.run("status").out
     assert commands_in(out) == [["seed", str(folder.dir), "--query", "..."]]
-    assert "returned 0 of the 100" in folder.run("seed", *again[2:]).out
+    assert "found 0 of the 20" in folder.run("seed", *again[2:]).out
 
 
 @pytest.mark.parametrize("keep", ["old", "now"])

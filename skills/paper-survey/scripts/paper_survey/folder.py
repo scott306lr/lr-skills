@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from paper_survey.stopping import enough
+from paper_survey.stopping import enough, enough_again
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
 from paper_survey.world import next_step, save_text
@@ -278,10 +278,9 @@ class SetAside:
 
     @property
     def is_early(self) -> bool:
-        """Whether the papers were left unread before the stop rule allowed it. Of a
-        rule from before that one nobody can say."""
-        too_soon = self.stretch is not None and not self.stretch.is_enough
-        return too_soon and not self.reviewed
+        """Whether the papers were left unread without leave of the stop rule, as they
+        were by any rule from before it."""
+        return not self.reviewed and not (self.stretch and self.stretch.is_enough)
 
 
 @dataclass(frozen=True)
@@ -382,10 +381,19 @@ class Repeat:
 
 @dataclass(frozen=True)
 class Check:
-    """What was searched for since the last paper worth tracing came in."""
+    """What the searches since the last paper worth tracing came in say of those that
+    are still missing. They found no new one, or it would be the last."""
 
     searches: int
-    papers: int  # that these returned, each once, and known ones too
+    again: int  # how many papers worth tracing these returned, each counted once
+    known: int  # how many there are
+    # How many of them, found again, show that the search is done. None when `known` are
+    # too few to show it.
+    enough: int | None
+
+    @property
+    def is_enough(self) -> bool:
+        return self.enough is not None and self.again >= self.enough
 
 
 @dataclass(frozen=True)
@@ -1867,16 +1875,20 @@ class Survey:
         Searches that are not on record were made before that, for all that is known."""
         searches = self._contents.meta.get("searches") or []
         nodes = self._contents.papers
-        came_in = [nodes[p.id].get("after_search") or 0 for p in self.graded(TO_TRACE)]
+        known = [nodes[p.id] for p in self.graded(TO_TRACE)]
         for_another = [
             number
             for number, s in enumerate(searches, 1)
             if not self._contents.still_proves(s)
         ]
+        came_in = (r.get("after_search") or 0 for r in known)
         since = max([0, *came_in, *for_another])
-        returned = sum((r.get("last_search") or 0) > since for r in nodes.values())
-        made = sum(not s["is_again"] for s in searches[since:])
-        return Check(made, returned)
+        return Check(
+            searches=sum(not s["is_again"] for s in searches[since:]),
+            again=sum((r.get("last_search") or 0) > since for r in known),
+            known=len(known),
+            enough=enough_again(len(known)),
+        )
 
     # -- duplicates
     #

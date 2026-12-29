@@ -253,6 +253,38 @@ on the same runs, each review with the mean over its starts:
   may look better here than it is. On all records of the 15 quick reviews it reads
   56.7 [49.7, 60.5], finds 97.3 [95.9, 97.8], and 92.5 in the worst.
 
+## When to stop searching
+
+A survey calls its search done when nothing is left to trace and new searches found enough of
+the papers of grade 4 and up again, and no new one. How many are enough is the same test as
+above, on what searches return in place of what is read: 13 of 96, and 5 of 5. Before, new
+searches had to return 100 papers of any kind.
+
+Two more surveys were made on 2026-12-29, on the questions of the two under [whole
+surveys](#whole-surveys). Their searches were made again from the kept answers, 2000 times,
+each time in another order. The table has how often each rule ended the search, and what
+share of the papers of grade 4 and up that any search finds was held by then. Tracing is
+left out. The replay is not in the repo, as the kept answers of S2 are not. For the last
+three rows as many searches were mixed in that return 40 papers off
+topic each:
+
+| ends after | ended, code smells | held: median, a tenth less than | ended, testing | held |
+| --- | ---: | ---: | ---: | ---: |
+| 1 search without a new one | 100% | 30, 8 | 100% | 10, 2 |
+| 100 papers without a new one | 100% | 80, 58 | 96% | 48, 12 |
+| enough found again (the program) | 95% | 89, 72 | 0% | - |
+| *with searches off topic:* 1 search | 100% | 8, 2 | 100% | 6, 2 |
+| 100 papers | 100% | 22, 4 | 100% | 12, 4 |
+| enough found again | 96% | 89, 72 | 0% | - |
+
+- Searches off topic end the others sooner, and do nothing to this one.
+- In the survey on testing 41 searches found 48 of the 79 papers of grade 4 and up, and
+  citations the others. The last 16 searches found 8 again, where it takes 13. So it is not
+  done, and it is also the topic of which the survey before had only 22 of 48 papers.
+- What two searches in like words find is alike, so papers that no such words lead to stay
+  unseen. No rule that looks at the searches can tell of these.
+- Two surveys, graded by Claude, show how the rules differ and not how much a survey misses.
+
 ## The grades
 
 `sheet REVIEW` draws up to 70 included and 70 rejected records with an abstract, mixes
