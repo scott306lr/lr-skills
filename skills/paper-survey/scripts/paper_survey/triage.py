@@ -356,8 +356,15 @@ def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
 
 
 # -- records of one work -------------------------------------------------------------
-def dupes(survey: Survey) -> int:
-    """Report the papers that are one work, and those that may be."""
+def dupes(survey: Survey, apart: Sequence[str]) -> int:
+    """Report the papers that are one work, and those that may be, once those that are
+    `apart` are noted."""
+    if apart:
+        papers = survey.find_all(apart)
+        if len(papers) == 1:
+            msg = "name the papers of a group that are works of their own, two or more"
+            raise SurveyError(msg)
+        survey.keep_apart(papers)
     ties = survey.connections()
 
     def report(same: Duplicates) -> list[str]:
@@ -377,6 +384,7 @@ def dupes(survey: Survey) -> int:
     for same in alike:
         ids = report(same)
         say(next_step("if they are one work", "merge", survey.dir, *ids))
+        say(next_step("if they are not", "dupes", survey.dir, "--apart", *ids))
     return 0
 
 

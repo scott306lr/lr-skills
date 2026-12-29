@@ -139,8 +139,8 @@ so find what a wider one lets in with `--title WORDS`. When only the wording cha
 `--grades-hold` along with it.
 
 Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work.
-`merge DIR` folds the certain ones; check each group that is only alike, and fold a real
-one with `merge DIR ID ID`.
+`merge DIR` folds the certain ones. Check each group that is only alike: `merge DIR ID ID`
+folds a real one, and `dupes DIR --apart ID ID` keeps the others off the list.
 
 Done when no grade is in doubt either, and a check-in that is due is over.
 

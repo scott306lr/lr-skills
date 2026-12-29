@@ -1158,7 +1158,7 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     folder.enter(undated)
     # Any year may be the year of ee. The most alike come first.
     commands = commands_in(folder.run("dupes").out)
-    pairs = [set(argv[2:]) for argv in commands if argv[2:]]
+    pairs = [set(ids) for command, _, *ids in commands if command == "merge"]
     assert pairs[0] == {"aa", "ee"}
     assert sum("ee" in pair for pair in pairs) == 3
 
@@ -1211,9 +1211,52 @@ def test_a_retitled_work_is_known_by_its_name_and_first_author(folder: Folder) -
     out = folder.run("dupes").out
     assert "# 1 group(s) that may be one work by their titles" in out
     assert "\none name and first author:\n  a1|" in out
-    assert commands_in(out) == [["merge", str(folder.dir), "a1", "a2", "a3"]]
+    group = ["a1", "a2", "a3"]
+    assert commands_in(out) == [
+        ["merge", str(folder.dir), *group],
+        ["dupes", str(folder.dir), "--apart", *group],
+    ]
     _ = folder.run("merge", "a1", "a2", "a3")
     assert "# 0 group(s) that may be" in folder.run("dupes").out
+
+
+def test_papers_that_were_found_to_be_two_works_are_not_reported_again(
+    folder: Folder,
+) -> None:
+    def named(pid: str, title: str) -> Record:
+        return {**record(pid, title), "authors": [{"name": "Zikun Li"}]}
+
+    folder.enter(
+        named("a1", "AdaServe: SLO-Customized LLM Serving"),
+        named("a2", "AdaServe: Accelerating Multi-SLO Serving"),
+        named("a3", "AdaServe: Fine-Grained Decoding"),
+    )
+    apart = ["dupes", str(folder.dir), "--apart", "a1", "a2", "a3"]
+    assert apart in commands_in(folder.run("dupes").out)
+    # Two of the group are one work, and the other is not.
+    _ = folder.run("merge", "a1", "a2")
+    assert "# 0 group(s) that may be" in folder.run("dupes", "--apart", "a2", "a3").out
+    assert "# 0 group(s) that may be" in folder.run("dupes").out
+    # A record that nobody has compared with them is.
+    folder.enter(named("a4", "AdaServe: Extended Version"))
+    out = folder.run("dupes").out
+    assert ["merge", str(folder.dir), "a1", "a3", "a4"] in commands_in(out)
+
+
+def test_two_works_with_one_title_are_not_folded(folder: Folder) -> None:
+    title = "Editorial of the Special Issue on Testing"
+    folder.enter(record("a1", title), record("a2", title))
+    assert "# 1 group(s) with one arXiv id" in folder.run("dupes").out
+    assert "# 0 group(s) with one" in folder.run("dupes", "--apart", "a1", "a2").out
+    assert "nothing to fold" in folder.run("merge").out
+    assert set(folder.papers()) == {"a1", "a2"}
+
+
+def test_works_of_their_own_are_two_or_more(doubled: Folder) -> None:
+    before = doubled.files()
+    done = doubled.run("dupes", "--apart", "keep1", "keep1", code=1)
+    assert "two or more" in done.err
+    assert doubled.files() == before
 
 
 def test_a_merge_needs_two_papers(doubled: Folder) -> None:

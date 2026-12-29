@@ -586,11 +586,19 @@ def parser() -> argparse.ArgumentParser:
         "--provenance", action="store_true", help="also the coverage, for the summary"
     )
 
-    _ = add(
+    p = add(
         "dupes",
-        "DIR",
-        lambda args, world: triage.dupes(_open(args, world)),
+        "DIR [--apart ID ID ...]",
+        lambda args, world: triage.dupes(_open(args, world), args.ids),
         "report papers that are one work, or may be",
+    )
+    _ = p.add_argument(
+        "--apart",
+        dest="ids",
+        nargs="+",
+        default=(),
+        metavar="ID",
+        help="these are works of their own, so do not report them as a group again",
     )
     p = add(
         "merge",

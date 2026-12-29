@@ -596,6 +596,7 @@ class _Meta(TypedDict, total=False):
     # version traced them that only counted them, and did not ask Crossref. Missing when
     # there were none.
     unlisted: int
+    apart: list[list[str]]  # ids of papers that look like one work and are not
 
 
 # What a node keeps of an S2 record, in the order it is written.
@@ -1904,7 +1905,8 @@ class Survey:
     def duplicates(self) -> list[Duplicates]:
         """Papers that share an arXiv id, a DOI, or a title and year. The reason is
         what they share. Two groups may have a paper in common; merging each folds
-        them all into one, since a merged paper still goes by its old id."""
+        them all into one, since a merged paper still goes by its old id. Those that
+        are known to be apart are no group."""
         holders: dict[str, list[Paper]] = {}
         for p in self._papers.values():
             for key in _identity(p):
@@ -1913,14 +1915,19 @@ class Survey:
         for key, same in sorted(holders.items()):
             if len(same) > 1:
                 _ = groups.setdefault(tuple(same), key)
-        return [Duplicates(key, _best_first(same)) for same, key in groups.items()]
+        apart = self._apart()
+        return [
+            Duplicates(key, _best_first(same))
+            for same, key in groups.items()
+            if not any(known.issuperset(same) for known in apart)
+        ]
 
     def look_alikes(self, threshold: float) -> list[Duplicates]:
         """Papers that may be one work, to check by hand, without those that
-        `duplicates` is certain of: first the groups with one name before the colon of
-        the title and one first author, as a retitled preprint has. Then pairs whose
-        titles are at least `threshold` similar (0-1) and whose years are equal or
-        adjacent, the most similar first.
+        `duplicates` is certain of and those known to be apart: first the groups with
+        one name before the colon of the title and one first author, as a retitled
+        preprint has. Then pairs whose titles are at least `threshold` similar (0-1)
+        and whose years are equal or adjacent, the most similar first.
 
         A group of which every paper is out of the survey is not worth a check, and late
         in a survey these are nearly all. But two that the survey cites may be one hub,
@@ -1930,6 +1937,7 @@ class Survey:
         a_hub_has = in_cites[LISTED - 1] if len(in_cites) >= LISTED else 0
         out_of_it = {p.id for p in (*self.left_out, *self.outside)}
         groups = {frozenset(same.papers) for same in self.duplicates()}
+        groups.update(self._apart())
         out: list[Duplicates] = []
 
         def needs_a_check(papers: Collection[Paper]) -> bool:
@@ -1987,6 +1995,18 @@ class Survey:
         for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0]):
             add(f"titles {ratio:.3f} alike", (self._papers[a], self._papers[b]))
         return out
+
+    def _apart(self) -> list[frozenset[Paper]]:
+        return [
+            frozenset(p for pid in ids if (p := self.get(pid)))
+            for ids in self._contents.meta.get("apart") or []
+        ]
+
+    def keep_apart(self, papers: Iterable[Paper]) -> None:
+        """Note that these are works of their own, however alike. With a record that
+        comes later they may be a group again."""
+        with self._change() as c:
+            c.meta.setdefault("apart", []).append([p.id for p in papers])
 
     def merge(self, keep: str, drops: Iterable[str]) -> None:
         """Fold papers into `keep`, by id: their ids become its aliases, and it
