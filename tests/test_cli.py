@@ -69,7 +69,9 @@ def test_a_folder_that_is_no_survey_is_refused(
         ("survey",),
         ("stats", "DIR"),  # no such command
         ("status",),  # no DIR
-        ("show", "DIR", "everything"),
+        ("show", "DIR"),
+        ("show", "DIR", "aaaa1111", "--top", 3),  # a flag that is for a view
+        ("show", "DIR", "aaaa1111", "--by", "recent"),
         ("show", "DIR", "survey", "--top", 0),
         ("show", "DIR", "survey", "--min-conn", "two"),
         ("show", "DIR", "survey", "--min-grade", 9),

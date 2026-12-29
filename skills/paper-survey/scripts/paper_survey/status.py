@@ -109,7 +109,7 @@ def _verdict(survey: Survey) -> tuple[str, str]:
         parts = " and ".join(dict.fromkeys(part for c in changes for part in c.parts))
         doubt = f"{len(older)} grade(s) are from before the {parts} changed"
         first = "lists them, the likeliest to change first"
-        again = next_step(first, "show", folder, "regrade", "--top", "50")
+        again = next_step(first, "show", folder, "regrade")
         return f"not known yet: {doubt}", again
     search = ("seed", folder, "--query", "...")
     trace = next_step("follows the citations of the new papers", "trace", folder)

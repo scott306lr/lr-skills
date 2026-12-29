@@ -83,12 +83,11 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 
 `show DIR frontier` lists what nobody has judged, the most promising first: papers tied
 to the survey, or that read like those you graded 3 and up. Every batch of grades makes
-the order better, so read fifty or so from the top with `--top`, record all their grades
-in one call, and list again.
+the order better, so record the grades of a whole list in one call, and list again.
 
-Judge by title, and by abstract with `show DIR frontier --full`. The criteria, which every
-list shows, say what the question asks for, and a paper gets one grade, for how much it
-matters to that:
+Judge by title, and where that does not settle it by abstract: `show DIR ID ID`. The
+criteria, which every list shows, say what the question asks for, and a paper gets one
+grade, for how much it matters to that:
 
 - **5** answers the question itself, which for a comparison takes both sides: the survey
   would be wrong without it.
@@ -124,7 +123,7 @@ every title that is left and none matters, and `--early` when the human wants a 
 survey.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
-and `show DIR regrade --top 50` lists them, the likeliest to change first. Grade every paper
+and `show DIR regrade` lists them, the likeliest to change first. Grade every paper
 listed, the same again if it holds, until two lists in a row move none in or out of the
 survey. Then `init DIR --grades-hold` keeps the rest. That order does not know the scope,
 so find what a wider one lets in with `--title WORDS`. When only the wording changes, give

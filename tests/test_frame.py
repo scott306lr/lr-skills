@@ -51,7 +51,7 @@ def test_grades_are_in_doubt_once_what_they_go_by_changes(
     assert to_regrade(graded) == 0
     out = graded.run("init", flag, "Something else").out
     doubt = f"not known yet: 4 grade(s) are from before the {part} changed\n"
-    step = ["show", str(graded.dir), "regrade", "--top", "50"]
+    step = ["show", str(graded.dir), "regrade"]
     assert (f"search: {doubt}" in out, commands_in(out)) == (True, [step])
     out = graded.run("status").out
     assert (out.count("from before"), commands_in(out)) == (1, [step])

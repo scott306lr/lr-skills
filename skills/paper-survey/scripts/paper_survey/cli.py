@@ -71,7 +71,7 @@ class _Args(Protocol):
     direction: Literal["backward", "forward", "both"]
     max_cite: int
     # show, set-aside
-    view: triage.View
+    what: list[str]
     title: tuple[str, ...]
     not_title: tuple[str, ...]
     min_conn: int
@@ -90,6 +90,11 @@ class _Args(Protocol):
     focus: str
     texts: list[str]
     page: Path
+
+
+# How many papers a list has unless told otherwise. Claude sees the output of a command
+# up to some 30,000 characters, which 15 abstracts come near to.
+_MOST, _MOST_FULL = 50, 15
 
 
 def _words(text: str) -> tuple[str, ...]:
@@ -220,8 +225,9 @@ def _trace(args: _Args, world: World) -> int:
 
 
 def _show(args: _Args, world: World) -> int:
-    if args.by and args.view in triage.OWN_ORDER:
-        args.usage.error(f"{args.view} has an order of its own, so leave out --by")
+    view = triage.view_named(args.what)
+    if args.by and view in triage.OWN_ORDER:
+        args.usage.error(f"{view} has an order of its own, so leave out --by")
     only = triage.Filter(
         title=args.title,
         not_title=args.not_title,
@@ -230,8 +236,13 @@ def _show(args: _Args, world: World) -> int:
         to_read=args.to_read,
         top=args.top,
     )
+    if not view:
+        if args.by or only != triage.Filter():
+            args.usage.error("the flags narrow a view, and ids need none")
+        return triage.show_papers(_open(args, world), args.what)
+    only = replace(only, top=args.top or (_MOST_FULL if args.full else _MOST))
     survey = _open(args, world)
-    return triage.show(survey, args.view, only, args.by or "links", full=args.full)
+    return triage.show(survey, view, only, args.by or "links", full=args.full)
 
 
 def _note(args: _Args, world: World) -> int:
@@ -420,9 +431,9 @@ def parser() -> argparse.ArgumentParser:
 
     p = add(
         "show",
-        "DIR VIEW [flags]",
+        "DIR (VIEW [flags] | ID ...)",
         _show,
-        f"list papers: {', '.join(triage.VIEWS)}",
+        f"list papers: {', '.join(triage.VIEWS)}; or those with these ids, in full",
         (
             "The survey is listed by grade, and within a grade as --by says. In the "
             "frontier and left-out a paper comes first when it is tied to the survey, "
@@ -434,8 +445,8 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     _ = p.add_argument(
-        "view",
-        choices=triage.VIEWS,
+        "what",
+        nargs="+",
         metavar="VIEW",
         help="; ".join(f"{view}: {what}" for view, what in triage.VIEWS.items()),
     )
@@ -480,7 +491,12 @@ def parser() -> argparse.ArgumentParser:
         metavar="N",
         help="only papers with a conn, the ties to the survey, of at least N",
     )
-    _ = p.add_argument("--top", type=_count, metavar="N", help="only the first N")
+    _ = p.add_argument(
+        "--top",
+        type=_count,
+        metavar="N",
+        help=f"the first N ({_MOST}, or {_MOST_FULL} with --full)",
+    )
     _ = p.add_argument(
         "--full",
         action="store_true",

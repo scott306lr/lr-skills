@@ -96,6 +96,35 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
     assert "next:" not in out
 
 
+@pytest.mark.parametrize("view", ["frontier", "left-out", "hubs"])
+def test_a_list_is_cut_to_what_can_be_read_at_once(folder: Folder, view: str) -> None:
+    grade = None if view == "frontier" else 2
+    papers = [record(f"p{n}", f"Paper {n}") for n in range(60)]
+    folder.enter(*papers, grade=grade)
+    folder.enter(record("in", "One that belongs"), grade=4)
+    folder.cite(*(("in", f"p{n}") for n in range(60)))
+    assert f"# {view} (60, 50 shown)" in folder.run("show", view).out
+    assert f"# {view} (60, 15 shown)" in folder.run("show", view, "--full").out
+    assert len(folder.listed(view, "--full", "--top", 55)) == 55
+
+
+def test_papers_are_shown_in_full_by_their_ids(linked: Folder) -> None:
+    linked.enter({**record("a1", "Of interest"), "abstract": "What it found."})
+    out = linked.run("show", "a1", "k3").out
+    assert re.findall(r"^### (.*)$", out, re.MULTILINE) == [
+        "1. Of interest",
+        "2. Keep read",
+    ]
+    assert "- What it found.\n" in out
+    assert commands_in(out) == [["triage", str(linked.dir)]]
+
+
+def test_what_is_neither_a_view_nor_an_id_is_told_both(linked: Folder) -> None:
+    done = linked.run("show", "everything", code=1)
+    assert "no paper of the survey has the id 'everything'" in done.err
+    assert "takes one view: frontier, survey, left-out, hubs, regrade" in done.err
+
+
 # -- what the views list -------------------------------------------------------------
 @pytest.fixture
 def linked(folder: Folder) -> Folder:
@@ -610,7 +639,7 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
     assert re.search(
         r"Set aside unread \(\d{4}-\d\d-\d\d\):\*\* 4 papers, after 96", out
     )
-    assert "|1 p0|" in long.run("show", "left-out").out
+    assert "|1 p0|" in long.run("show", "left-out", "--top", 101).out
     assert long.listed("frontier") == []
 
 

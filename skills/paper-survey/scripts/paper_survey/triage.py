@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import zip_longest
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from paper_survey import notes
 from paper_survey.folder import (
@@ -34,6 +34,13 @@ VIEWS: Mapping[View, str] = {
     "hubs": "what the survey builds on, whatever its grade: the papers it cites most",
     "regrade": "papers graded before the question, scope, target or criteria changed",
 }
+
+
+def view_named(words: Sequence[str]) -> View | None:
+    """The view that these words of the command line name, or None, as when they are
+    ids."""
+    is_view = len(words) == 1 and words[0] in VIEWS
+    return cast("View", words[0]) if is_view else None
 
 
 class _GoesBy(NamedTuple):
@@ -199,6 +206,19 @@ def _block(survey: Survey, entry: Entry, rank: int) -> str:
         f"- id {p.id} · {_state(p)} · via {p.found_via or '?'} · {link}\n"
         f"- {about}\n"
     )
+
+
+def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
+    """The papers with these ids, a paragraph for each."""
+    try:
+        papers = survey.find_all(tokens)
+    except SurveyError as e:
+        msg = f"{e}\nbesides ids, show takes one view: {', '.join(VIEWS)}"
+        raise SurveyError(msg) from e
+    for rank, entry in enumerate(_entries(survey, papers), 1):
+        say(_block(survey, entry, rank))
+    say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
+    return 0
 
 
 def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) -> int:
