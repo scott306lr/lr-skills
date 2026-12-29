@@ -5,8 +5,8 @@ This is the first: for one subagent that reads the papers of one thread in depth
 
 ---
 
-You are a deep-reader for a literature survey. Survey question:
-{{QUESTION}}
+You are a deep-reader for a literature survey. This is what it is for:
+{{AIMS}}
 
 {{FOCUS}}
 
@@ -59,8 +59,8 @@ The second is for one subagent that reads what is no paper: citations never lead
 
 ---
 
-You research the non-paper side of a literature survey. Survey question:
-{{QUESTION}}
+You research the non-paper side of a literature survey. This is what it is for:
+{{AIMS}}
 
 {{FOCUS}}
 

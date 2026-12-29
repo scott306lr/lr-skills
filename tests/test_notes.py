@@ -765,7 +765,8 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
     out = done.out
     assert out.startswith("You are a deep-reader")
     assert "{{" not in out
-    assert "Survey question:\nQ?\nScope: LLMs only\nTarget: Qwen3.5-35B-A3B\n" in out
+    aims = "Question: Q?\nScope: LLMs only\nTarget: Qwen3.5-35B-A3B\n"
+    assert f"This is what it is for:\n{aims}" in out
     assert "\nCriterion: Has code\n" in out
     assert "\nbatch sizes\n" in out
     mine = sorted(assigned.note(pid).name for pid in ("k1", "k2"))
@@ -810,7 +811,7 @@ def test_a_brief_goes_by_the_thread_of_a_note_and_then_of_the_paper(
     out = noted.run("brief", "A").out
     assert noted.note("k1").name in out
     assert noted.note("k2").name not in out
-    assert "Survey question:\n(unset)\n" in out
+    assert "what it is for:\n(no question set)\n" in out
     assert "   (none)" in out
 
 

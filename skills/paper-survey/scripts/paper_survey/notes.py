@@ -561,16 +561,11 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
     """The prompt in reader-prompt.md with this number, every {{SLOT}} filled. An empty
     slot that has a line to itself goes with that line. Prompts and the remarks on them
     take turns there, between '---' rules."""
-    config = survey.config
+    aims = [f"{name.capitalize()}: {text}" for name, text in survey.config.aims]
     # The Python that runs this one, as another may be too old.
     program = [sys.executable, str(SKILL / "scripts" / "survey.py")]
     filled = {
-        "QUESTION": "\n".join(
-            [
-                config.question or "(unset)",
-                *(f"{name.capitalize()}: {text}" for name, text in config.aims),
-            ]
-        ),
+        "AIMS": "\n".join(aims or ["(no question set)"]),
         "SURVEY_PY": shlex.join(program),
         "SURVEY_DIR": shlex.quote(str(survey.dir.resolve())),
         **slots,

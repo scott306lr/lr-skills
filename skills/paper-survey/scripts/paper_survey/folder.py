@@ -137,7 +137,8 @@ class Config:
     @property
     def aims(self) -> list[tuple[str, str]]:
         """What to judge a paper against, each line with its name."""
-        lines = [("scope", self.scope), ("target", self.target)]
+        lines = [("question", self.question)]
+        lines += [("scope", self.scope), ("target", self.target)]
         lines += [("criterion", criterion) for criterion in self.criteria]
         return [(name, " ".join(text.split())) for name, text in lines if text]
 

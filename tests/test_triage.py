@@ -35,11 +35,12 @@ def test_every_view_is_headed_by_what_to_judge_a_paper_against(
     folder: Folder, view: str
 ) -> None:
     folder.enter(record("k1", "Keep paper on speculative experts"), grade=4)
-    assert folder.run("show", view).out.startswith(f"# {view} (")
+    assert folder.run("show", view).out.startswith(f"# question: Q?\n# {view} (")
     scope = "In: LLM serving.\nOut: vision."
     _ = folder.run("init", "--target", "Qwen3.5-35B-A3B", "--scope", scope)
     _ = folder.run("init", "--criterion", "Real\nhardware", "--criterion", "Has code")
-    heading = "# scope: In: LLM serving. Out: vision.\n# target: Qwen3.5-35B-A3B\n"
+    heading = "# question: Q?\n# scope: In: LLM serving. Out: vision.\n"
+    heading += "# target: Qwen3.5-35B-A3B\n"
     heading += "# criterion: Real hardware\n# criterion: Has code\n"
     assert folder.run("show", view).out.startswith(heading)
 
@@ -68,7 +69,8 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--top", 1).out
     assert (
         out
-        == f"""# frontier (3, 1 shown): papers nobody has judged yet, by words and \
+        == f"""# question: Q?
+# frontier (3, 1 shown): papers nobody has judged yet, by words and \
 weight together
 # id|conn|weight|words|year|cites|state|title   (conn: how many papers in the survey \
 it cites or is cited by; weight: conn, with a tie worth less the more its cited paper \
@@ -88,7 +90,9 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
     assert "state: grade, reading pass (p0: nobody read it), thread" in out
     assert f"next: survey.py note {linked.dir} ID " in out
     out = linked.run("show", "left-out").out
-    assert out.startswith("# left-out (0, 0 shown): papers with a grade below 3")
+    assert out.startswith(
+        "# question: Q?\n# left-out (0, 0 shown): papers with a grade below 3"
+    )
     assert "next:" not in out
 
 
@@ -221,7 +225,8 @@ def test_the_hubs_are_what_the_survey_builds_on(linked: Folder) -> None:
     out = linked.run("show", "hubs").out
     assert (
         out
-        == """# hubs (4, 4 shown): what the survey builds on, whatever its grade: the \
+        == """# question: Q?
+# hubs (4, 4 shown): what the survey builds on, whatever its grade: the \
 papers it cites most, by in-cites
 # id|conn|weight|in-cites|year|cites|state|title   (conn: how many papers in the \
 survey it cites or is cited by; weight: conn, with a tie worth less the more its cited \
@@ -425,7 +430,11 @@ KEPT = {
             "",
             {"grade": 1, "pass": 1},
         ),
-        (("merge", "aaaa1111", "cccc"), "", {"aliases": ["cccc4444"]}),
+        (
+            ("merge", "aaaa1111", "cccc"),
+            "",
+            {"aliases": ["cccc4444"]},
+        ),
     ],
 )
 def test_a_save_changes_nothing_else(
