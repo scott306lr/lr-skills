@@ -320,7 +320,7 @@ def _unread(survey: Survey) -> list[Note]:
     return [note for note in read_notes(survey) if _is_unread(survey, note)]
 
 
-def _thread(survey: Survey, note: Note) -> str:
+def thread_of(survey: Survey, note: Note) -> str:
     """The thread in a note, and when it has none that of its paper."""
     paper = survey.get(note.paper_id)
     return note.thread or (paper.thread if paper else "")
@@ -591,7 +591,7 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
         msg = f"{problem}\n{survey.step_to_define(thread)}"
         raise SurveyError(msg)
     unread = _unread(survey)
-    keys = [note.key for note in unread if _thread(survey, note) == thread]
+    keys = [note.key for note in unread if thread_of(survey, note) == thread]
     if not keys:
         why = "ranks what to read"
         rank = next_step(why, "show", survey.dir, "survey", "--to-read")
@@ -693,7 +693,7 @@ def _say_briefs(survey: Survey) -> None:
     covers."""
     threads: dict[str, list[str]] = {}
     for note in _unread(survey):
-        thread = _thread(survey, note)
+        thread = thread_of(survey, note)
         known = thread if thread in survey.config.threads else ""
         threads.setdefault(known, []).append(note.key)
     for thread in survey.config.threads:

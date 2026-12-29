@@ -106,8 +106,31 @@ def test_a_name_that_may_hide_two_people_is_flagged(field: Folder) -> None:
     assert "same name as S2 id c" in people["e"]["split"]
     assert "merge" not in people["b"]
     # The human is told who to check.
-    assert "\n  ⚠ Grace  Hopper: 4 survey papers split into 2 co-author" in out
+    assert "\n  ⚠ Grace  Hopper: 4 papers found, split into 2 co-author" in out
     assert "\n  ⇄ Grace  Hopper: same name as S2 id c (group 0)" in out
+
+
+def test_only_the_first_of_many_people_to_check_are_listed(folder: Folder) -> None:
+    pairs = [f"{first} Twin" for first in "ABCDEFGHIJ"]
+    twins = [
+        [{"authorId": f"{name[0]}{i}", "name": name} for i in (1, 2)] for name in pairs
+    ]
+    papers = [
+        {**record(f"{who[0]['authorId']}{n}", f"Paper {n} of {i}"), "authors": who}
+        for n in (1, 2)
+        for i, who in enumerate(twins)
+    ]
+    folder.enter(*papers[:-1], grade=3, thread="A")
+    folder.enter(papers[-1], grade=5, thread="A")
+    folder.cache("papers.json", papers)
+    # Another doubt, on someone who wrote only what matters less.
+    folder.cache("a.json", [{"authorId": "A1", "paperCount": 900, "hIndex": 10}])
+    out = folder.run("atlas").out
+    listed = [line for line in out.splitlines() if line.startswith(("  ⇄ ", "  ⚠ "))]
+    assert len(listed) == 8
+    assert "J Twin" in listed[0]  # who wrote the paper that matters most
+    assert any("900 papers at h-index 10" in line for line in listed)
+    assert "  … and 13 more, whom the page marks too" in out
 
 
 def test_s2_is_asked_for_the_authors_the_cache_does_not_have(

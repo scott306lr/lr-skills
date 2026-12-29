@@ -308,14 +308,19 @@ class Work(TypedDict):
     key: str
     thread: str
     title: str
-    authors: str
+    authors: list[str]
     venue: str
-    year: int
-    month: int
+    year: int | None
+    month: int | None
     approx: bool
     people: list[str]
     short: str
     role: str
+    grade: int
+    rank: dict[str, int]
+    read: bool
+    abstract: str
+    tldr: str
     background: bool
     fields: dict[str, str]
     facets: dict[str, str]
@@ -361,6 +366,9 @@ class Page(TypedDict):
     footer: str
     initial: str
     detail: list[str]
+    cuts: list[dict[str, object]]
+    cut: int
+    orders: list[dict[str, str]]
     shape: dict[str, object]
     ring: dict[str, object]
     filters: list[dict[str, list[str]]]

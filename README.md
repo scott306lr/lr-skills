@@ -12,7 +12,8 @@ it matters to your question, and tells you what it did not read.
 ![The map of a small survey: a timeline for each of two sub-topics with the citation links of one paper, that paper's details, and the open questions the survey found](docs/atlas.png)
 
 *The map of a small survey, which followed citations for two rounds and read six papers
-in depth.*
+in depth. The picture is of an earlier version, which had no ranked list, no choice of
+importance and only the papers read in depth.*
 
 ## Quickstart
 
@@ -66,8 +67,9 @@ page is detail.
    note for each paper.
 5. **Summarize.** You get the reading list, the state of the field, open questions,
    and what stayed unread.
-6. **Map**, if you want one: a web page with a timeline per sub-topic, the citation
-   links and the research groups.
+6. **Map**, if you want one: a web page with every paper of the survey, on a timeline per
+   sub-topic and in a ranked list, with the citation links and the research groups. Cut
+   it to the papers that matter most, or show them all.
 
 Claude gives the grades, and you correct them at the end. They rest on
 abstracts for most papers, so read the ones that matter to you yourself.

@@ -148,25 +148,59 @@ def test_names_are_shown_as_words(script: Script) -> None:
 WORK = {
     "key": "k",
     "thread": "A",
+    "grade": 3,
+    "year": 2024,
     "title": "Fast Decoding",
     "short": "FD",
+    "role": "",
+    "abstract": "We draft tokens.",
+    "tldr": "",
+    "authors": ["Ada Lovelace"],
     "facets": {"kind": "exact"},
     "fields": {"Problem": "Batches"},
 }
-ALL = {"threads": ["A", "B"], "facets": [], "q": ""}
+ALL = {"cut": 0, "threads": ["A", "B"], "facets": [], "q": "", "sel": "other"}
 
 
 def chosen(*values: str) -> dict[str, object]:
     return {"facets": [{"facet": "kind", "chosen": values}]}
 
 
-def rule(script: Script, name: str, on: dict[str, object]) -> object:
+def rule(script: Script, name: str, on: dict[str, object], **work: object) -> object:
     """What a rule of filter.js says of the work when the user has chosen this."""
     call = f"""(p, on) => {name}(p, {{...on,
         threads: new Set(on.threads),
         facets: on.facets.map((f) => ({{...f, chosen: new Set(f.chosen)}})),
         highlight: on.highlight ? new Set(on.highlight) : null}})"""
-    return script(call, WORK, {**ALL, **on})
+    return script(call, {**WORK, **work}, {**ALL, **on})
+
+
+@pytest.mark.parametrize(
+    ("on", "passes"),
+    [
+        ({}, True),
+        ({"cut": 3}, True),
+        ({"cut": 4}, False),
+        ({"threads": ["B"]}, False),
+        (chosen(), True),
+        (chosen("exact", "lossy"), True),
+        (chosen("lossy"), False),
+        *(({"q": q}, True) for q in ("fast dec", "fd", "draft", "love", "batches")),
+        ({"q": "exact"}, False),
+        ({"sel": "k", "cut": 4}, False),  # it is there for another reason
+    ],
+)
+def test_a_work_is_shown_when_it_passes_every_filter(
+    script: Script, on: dict[str, object], *, passes: bool
+) -> None:
+    assert rule(script, "shown", on) == passes
+
+
+def test_a_work_without_a_note_has_none_of_the_values_of_a_facet(
+    script: Script,
+) -> None:
+    assert not rule(script, "shown", chosen("exact"), facets={})
+    assert rule(script, "shown", chosen(), facets={})
 
 
 @pytest.mark.parametrize(
@@ -174,21 +208,69 @@ def rule(script: Script, name: str, on: dict[str, object]) -> object:
     [
         ({}, False),
         ({"threads": ["B"]}, True),
-        (chosen(), False),
-        (chosen("exact", "lossy"), False),
-        (chosen("lossy"), True),
-        *(({"q": q}, False) for q in ("fast dec", "fd", "batches")),
-        ({"q": "exact"}, True),
-        ({"highlight": ["k"]}, False),
+        ({"q": "nothing"}, True),
+        # What a link leads to, or a view marks, is there whatever the filters say.
+        ({"cut": 5, "threads": [], "q": "nothing", "sel": "k"}, False),
+        ({"cut": 5, "threads": [], "q": "nothing", "highlight": ["k"]}, False),
+        # Others fade while some are marked, unless a search finds them.
         ({"highlight": ["x"]}, True),
         ({"highlight": ["x"], "q": "fast"}, False),
-        ({"highlight": ["k"], "threads": ["B"]}, True),
+        ({"highlight": ["x"], "q": "fast", "threads": ["B"]}, True),
     ],
 )
 def test_the_timeline_fades_what_the_filters_leave_out(
     script: Script, on: dict[str, object], *, fades: bool
 ) -> None:
     assert rule(script, "faded", on) == fades
+
+
+@pytest.mark.parametrize(
+    ("on", "work", "timeline", "in_list", "links"),
+    [
+        ({}, {}, True, True, True),
+        # The cut makes room on the timeline, and the other filters fade works there.
+        ({"cut": 4}, {}, False, False, False),
+        ({"threads": ["B"]}, {}, True, False, False),
+        (chosen("lossy"), {}, True, False, False),
+        # A search leaves the links of what it does not find.
+        ({"q": "nothing"}, {}, True, False, True),
+        # What a link leads to, or a view marks, is there whatever the filters say.
+        ({"cut": 4, "threads": [], "q": "nothing", "sel": "k"}, {}, True, True, True),
+        ({"cut": 4, "threads": [], "highlight": ["k"]}, {}, True, True, True),
+        # But a work without a year has no place in time.
+        ({}, {"year": None}, False, True, True),
+        ({"sel": "k"}, {"year": None}, False, True, True),
+    ],
+)
+def test_each_view_has_the_works_that_the_filters_leave_it(
+    script: Script,
+    on: dict[str, object],
+    work: dict[str, object],
+    *,
+    timeline: bool,
+    in_list: bool,
+    links: bool,
+) -> None:
+    assert rule(script, "onTimeline", on, **work) == timeline
+    assert rule(script, "inList", on, **work) == in_list
+    assert rule(script, "linked", on, **work) == links
+
+
+@pytest.mark.parametrize(
+    ("on", "points"),
+    [
+        ({}, False),
+        ({"sel": "k"}, False),
+        ({"q": "fast"}, True),
+        ({"q": "nothing"}, False),
+        ({"highlight": ["k"], "q": "nothing"}, True),
+        ({"highlight": ["x"]}, False),
+    ],
+)
+def test_a_search_or_another_view_points_at_a_work(
+    script: Script, on: dict[str, object], *, points: bool
+) -> None:
+    assert rule(script, "pointedOut", on) == points
 
 
 # -- the network of groups -----------------------------------------------------------
@@ -289,6 +371,7 @@ class Place(TypedDict):
     x: float
     row: int
     end: float
+    named: bool
 
 
 class Tick(TypedDict):
@@ -307,17 +390,20 @@ class Timeline(TypedDict):
 
 TODAY = 2026.96
 NEW, OLD = 2026.8, 1990.0
-BEFORE = 10  # px of a mark on the left of its place
+REACH = 10  # px of a mark on either side of its place
 
 
-def work(key: str, year: float, lane: str = "A", width: int = 90) -> dict[str, object]:
-    return {"key": key, "lane": lane, "t": year, "before": BEFORE, "after": width}
+def work(
+    key: str, year: float, lane: str = "A", width: int = 90, rank: int = 1
+) -> dict[str, object]:
+    room = {"reach": REACH, "after": width}
+    return {"key": key, "lane": lane, "t": year, "rank": rank, **room}
 
 
 def many(number: int) -> list[dict[str, object]]:
     """Works spread over eleven years, three lanes and labels of 40 to 160 px."""
     return [
-        work(f"w{i}", 2016 + i * 0.618 % 1 * 10.8, "ABC"[i % 3], 40 + i * 37 % 121)
+        work(f"w{i}", 2016 + i * 0.618 % 1 * 10.8, "ABC"[i % 3], 40 + i * 37 % 121, i)
         for i in range(number)
     ]
 
@@ -364,10 +450,26 @@ def test_no_label_covers_another(script: Script, number: int) -> None:
     ends: dict[tuple[str, int], float] = {}
     for key, place in sorted(plot["place"].items(), key=lambda kv: kv[1]["x"]):
         row = (lane_of[key], place["row"])
-        assert place["x"] - BEFORE >= ends.get(row, 0)
+        assert place["x"] - REACH >= ends.get(row, 0)
         assert place["row"] < plot["rows"][lane_of[key]]
         assert place["end"] <= plot["width"]
         ends[row] = place["end"]
+
+
+def test_a_crowded_lane_names_what_matters_most_and_stays_low(script: Script) -> None:
+    plot = drawn(script, many(400), 776)
+    assert max(plot["rows"].values()) <= 13  # the bare marks alone take 11
+    named = [plot["place"][f"w{i}"]["named"] for i in range(400)]
+    assert all(named[:12])  # by rank, whatever their date
+    assert 40 < sum(named) < 200
+    assert all(p["named"] for p in drawn(script, many(40), 776)["place"].values())
+
+
+def test_a_month_with_too_many_works_still_names_the_first(script: Script) -> None:
+    month = [work(f"w{i}", 2026.5, rank=i) for i in range(30)]
+    plot = drawn(script, [work("old", 2025.0, rank=99), *month], 776)
+    assert plot["rows"]["A"] == 30  # one under the other
+    assert plot["place"]["w0"]["named"]
 
 
 def test_a_crowded_timeline_gets_wider_but_not_without_end(script: Script) -> None:

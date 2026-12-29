@@ -177,6 +177,8 @@ def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> No
         "k3": "Fast Inference from Transformers via Speculation",
         "k4": "Learning to Route with Extraordinary Mixtures",
         "k5": "A name of more than twenty-four letters: Scaling",
+        "k6": "Towards Characterizations of Experts",
+        "k7": "BERT & GPT & T5",
     }
     papers = [record(pid, title) for pid, title in titles.items()]
     folder.enter(*papers, grade=4, thread="A")
@@ -188,6 +190,8 @@ def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> No
         "Fast Inference from",
         "Learning to Route",
         "A name of more than",
+        "Towards Characterizatio…",
+        "BERT & GPT & T5",
     }
 
 
@@ -225,19 +229,23 @@ def test_a_work_shows_what_the_survey_knows_of_it(two: Map) -> None:
         "year": 2025,
         "month": 6,  # the middle of the year, for want of an arXiv id
         "approx": True,
-        "authors": "Ada Lovelace et al.",
+        "authors": ["Ada Lovelace", "Alan Turing"],
         "venue": "ICML",
         "cites": 7,
         "arxiv": "",
         "url": "https://s2/k3",
+        "grade": 4,
+        "rank": {"links": 3, "foundations": 3, "recent": 3},
+        "noted": True,
         "read": False,
         "counter": True,
         "background": False,
-        "role": "Abstract of A third paper.",  # in place of the notes of a deep read
+        "role": "",
+        "abstract": "Abstract of A third paper.",
+        "tldr": "",
         "facets": {"guarantee": "lossy"},
         "people": [],
     }
-    assert two.works()[two.k1]["role"] == ""
 
 
 def test_a_note_keeps_its_place_when_its_paper_is_merged_away(two: Map) -> None:
@@ -261,7 +269,9 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert work["title"] == "Keep paper about speculative experts"
     assert (work["year"], work["month"], work["approx"]) == (2025, 6, True)
     assert work["venue"] == "Preprint"
-    assert work["authors"] == "Ada Lovelace et al."
+    assert work["authors"] == ["Ada Lovelace", "Alan Turing"]
+    assert (work["grade"], work["read"]) == (0, True)
+    assert two.data()["papers"][-1] == work  # behind all that the program can rank
     assert two.data()["edges"] == []
 
 
@@ -272,32 +282,128 @@ def test_a_note_keeps_its_place_when_its_paper_is_left_out(two: Map) -> None:
 
 
 def test_only_links_between_two_works_are_drawn(two: Map) -> None:
-    two.folder.enter(record("k3", "Without a note"), grade=4)
+    two.folder.enter(record("k3", "Left out"), grade=2)
     two.folder.cite(("k3", "k1"), ("k2", "k3"), ("k1", "k1"), ("k2", "gone"))
     _ = two.build()
     assert two.data()["edges"] == [[two.k2, two.k1]]
 
 
-def test_a_note_on_no_thread_and_a_thread_without_notes_are_left_out(two: Map) -> None:
+def test_a_paper_that_nobody_read_is_on_the_map_with_what_is_known(two: Map) -> None:
+    s2_says = {
+        "venue": "ICML",
+        "tldr": {"text": "A model's words."},
+        "url": "https://s",
+    }
+    two.folder.enter({**record("k3", "No note"), **s2_says}, grade=3, thread="B")
+    two.folder.enter(
+        {**record("k4", "No abstract"), **s2_says, "abstract": None}, grade=5
+    )
+    two.folder.enter(record("k5", "Out"), grade=2, thread="B")
+    two.folder.enter(record("k6", "Not judged"))
+    two.folder.cite(("k3", "k1"))
+    done = two.build()
+    assert "4 works in 3 lanes, 2 citation links" in done.out
+    assert "2 works were read in depth" in done.out
+    works = two.works()
+    assert set(works) == {two.k1, two.k2, "k3", "k4"}
+    work = works["k3"]
+    assert (work["thread"], work["grade"], work["read"]) == ("B", 3, False)
+    assert (work["venue"], work["year"]) == ("ICML", 2025)
+    assert work["authors"] == ["Ada Lovelace", "Alan Turing"]
+    assert (work["abstract"], work["tldr"]) == ("Abstract of No note.", "")
+    assert (works["k4"]["abstract"], works["k4"]["tldr"]) == ("", "A model's words.")
+    assert work["fields"] == work["facets"] == {}
+    assert ["k3", two.k1] in two.data()["edges"]
+    # Nothing is amiss with a paper for having no note.
+    assert "no detail fields: @lovelace2025keep, @lovelace2025second\n" in done.err
+
+
+def test_a_paper_read_in_depth_without_a_note_counts_as_read(two: Map) -> None:
+    two.folder.enter(record("k3", "Read"), grade=3, thread="A", **{"pass": 2})
+    _ = two.build()
+    assert two.works()["k3"]["read"]
+
+
+def test_a_work_on_no_thread_has_a_lane_and_a_thread_without_works_has_none(
+    two: Map,
+) -> None:
     _ = two.folder.run("init", "--thread", "C:Gamma")
-    two.folder.enter(record("k3", "On no thread"), grade=4)
-    _ = two.folder.run("note")
-    # The thread in the note decides. That of the paper alone is not enough.
+    two.folder.enter(record("k3", "On no thread"), record("k4", "Unread"), grade=4)
+    _ = two.folder.run("note", "k3")
+    done = two.build()
+    key = two.folder.note("k3").stem.removeprefix("@")
+    assert "2 work(s) are on no thread, so in a lane of their own" in done.out
+    assert ["triage", str(two.folder.dir)] in commands_in(done.out)
+    works = two.works()
+    assert works[key]["thread"] == works["k4"]["thread"] == ""
+    lanes = [(thread["id"], thread["name"]) for thread in two.data()["threads"]]
+    assert lanes == [("A", "Alpha"), ("B", "Beta"), ("", "No thread")]
+    # A note that names none leaves it to the paper.
     _ = two.folder.judge("k3 - A")
     _ = two.build()
-    data = two.data()
-    assert {work["key"] for work in data["papers"]} == {two.k1, two.k2}
-    assert [thread["id"] for thread in data["threads"]] == ["A", "B"]
+    assert two.works()[key]["thread"] == "A"
 
 
-def test_a_paper_without_a_year_needs_a_date_from_the_config(two: Map) -> None:
+# -- importance ----------------------------------------------------------------------
+def test_every_work_has_its_place_in_each_order_of_the_program(two: Map) -> None:
+    old, new = record("k3", "Old", 2020), record("k4", "New", 2026)
+    two.folder.enter(old, new, grade=4, thread="A")
+    two.folder.enter(record("k5", "Core", 1999), grade=5, thread="A")
+    two.folder.cite(("k4", "k3"), ("k1", "k3"))
+    _ = two.build()
+    page = two.data()
+    assert [order["id"] for order in page["orders"]] == [
+        "links",
+        "foundations",
+        "recent",
+    ]
+    key_of = {"k1": two.k1, "k2": two.k2}
+    for order in page["orders"]:
+        listed = two.folder.listed("survey", "--by", order["id"])
+        works = sorted(page["papers"], key=lambda work: work["rank"][order["id"]])
+        assert [w["key"] for w in works] == [key_of.get(pid, pid) for pid in listed]
+        assert [w["rank"][order["id"]] for w in works] == [1, 2, 3, 4, 5]
+    # What matters most comes first, and is open at first.
+    assert page["papers"][0]["key"] == page["initial"] == "k5"
+
+
+@pytest.mark.parametrize(
+    ("grades", "begins_at", "everything"),
+    [
+        ([3, 4, 5], 4, "All (3+)"),
+        ([5], 4, "All (3+)"),
+        ([3, 3], 0, "All (3+)"),
+        ([], 0, "All (3+)"),
+        ([2, 3], 0, "All"),  # there is a note on the 2
+    ],
+)
+def test_the_map_opens_at_the_papers_that_matter_most(
+    folder: Folder, grades: list[int], begins_at: int, everything: str
+) -> None:
+    for i, grade in enumerate(grades):
+        folder.enter(record(f"p{i}", f"Paper {'x' * i}"), grade=grade, thread="A")
+        if grade < 3:
+            _ = folder.run("note", f"p{i}")
+    _ = folder.run("atlas")
+    page = folder.page()
+    assert len(page["papers"]) == len(grades)
+    assert page["cut"] == begins_at
+    assert page["cuts"] == [
+        {"name": "Core (5)", "from": 5},
+        {"name": "Key (4+)", "from": 4},
+        {"name": everything, "from": 0},
+    ]
+
+
+def test_a_paper_without_a_year_is_told_of_and_may_get_one(two: Map) -> None:
     undated = {**record("k3", "Undated"), "year": None}
-    two.folder.enter(undated, grade=4, thread="A")
-    _ = two.folder.run("note")
+    two.folder.enter(undated, {**undated, "paperId": "k4"}, grade=4, thread="A")
+    _ = two.folder.run("note", "k3")
     key = two.folder.note("k3").stem.removeprefix("@")
-    done = two.build(code=1)
-    assert f"@{key}: no year" in done.err
-    assert two.folder.outside.asked == []
+    done = two.build()
+    assert "warning: 2 work(s) have no year, so in the ranked list only" in done.err
+    assert f": @{key}, 'Undated'; dates.KEY = 'YYYY-MM' in atlas.json" in done.err
+    assert two.works()[key]["year"] is two.works()["k4"]["year"] is None
     _ = two.build(dates={key: "2023-11", two.k1: "2020"})
     works = two.works()
     assert (works[key]["year"], works[key]["month"]) == (2023, 11)
@@ -381,7 +487,7 @@ def test_cards_are_on_the_page_as_they_are_written(two: Map) -> None:
 
 GUARANTEE = {"facet": "guarantee"}
 CARD = {"title": "t", "body": "b"}
-NO_WORK = "'no2026' is no work on the map (there are: "
+NO_WORK = "'no2026' is no note on the map (there are: "
 NO_THREAD = "'Z' is no thread of the survey (there are: A, B)"
 NO_VALUE = "'exact' is no value of the facet (there are: lossless, lossy)"
 NO_FACET = "'nope' is no facet of the survey (there are: guarantee)"
@@ -533,13 +639,19 @@ def test_a_name_that_is_nearly_right_is_told_what_is_close(folder: Folder) -> No
 
 
 def test_a_card_cannot_name_a_work_that_is_not_on_the_map(two: Map) -> None:
-    two.folder.enter(record("k3", "On no thread"), grade=4)
-    _ = two.folder.run("note")
+    two.folder.enter(record("k3", "Left out, on no thread"), grade=2)
+    _ = two.folder.run("note", "k3")
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build(initial=key, roles={key: "Fine, once it is there"}, code=1)
-    wrong = f"initial: '{key}' is no work on the map (its note is on no thread)\n"
-    assert done.err.startswith(wrong)
+    why = "(it is on no thread, and its paper is not in the survey)"
+    assert done.err.startswith(f"initial: '{key}' is no note on the map {why}\n")
     assert "roles" not in done.err
+
+
+def test_a_card_can_name_only_a_work_that_has_a_note(two: Map) -> None:
+    two.folder.enter(record("k3", "On the map, and nobody wrote on it"), grade=5)
+    done = two.build(cards={"open": [{**CARD, "refs": ["k3"]}]}, code=1)
+    assert "cards.open[0].refs[0]: 'k3' is no note on the map" in done.err
 
 
 @pytest.mark.parametrize(
@@ -576,10 +688,12 @@ def test_the_help_shows_a_config_that_builds(folder: Folder) -> None:
     assert (page["title"], page["cards"]) == (stated["title"], stated["cards"])
 
 
-def test_a_survey_without_threads_has_no_atlas(folder: Folder) -> None:
+def test_a_survey_without_threads_has_one_lane(folder: Folder) -> None:
     folder.set_meta(threads={})
-    done = folder.run("atlas", code=1)
-    assert "no threads" in done.err
+    folder.enter(record("k1", "Some paper"), grade=4)
+    out = folder.run("atlas").out
+    assert ["init", str(folder.dir), "--thread", "ID:NAME"] in commands_in(out)
+    assert [thread["name"] for thread in folder.page()["threads"]] == ["No thread"]
 
 
 def test_more_lanes_than_colours_are_warned_about(folder: Folder) -> None:

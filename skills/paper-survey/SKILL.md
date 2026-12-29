@@ -182,15 +182,20 @@ never read even by title. Offer next steps only as possibilities.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page, and says which views are missing
-and how to fill them. What only you can write goes into `atlas.json`, from the findings
-in the summary and citing note keys (`note-find DIR TEXT` looks one up). `atlas --help`
-shows its format with an example, and `atlas DIR` names every mistake in it at once. Map
-a facet to the shape of a marker and one to its ring. Done when it says
-`standard views: all present`. Give the human the path, and the author records it says
-to check.
+`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey: a
+timeline with a lane for each thread, and a ranked list. The larger a mark, the higher
+the grade; one with a thin line and a grey label was not read in depth. The page opens at
+grade 4 and up, and the reader can cut it to the 5s or show all.
+
+The command says which of the other views are missing and how to fill them. What only you
+can write goes into `atlas.json`, from the findings in the summary and citing note keys
+(`note-find DIR TEXT` looks one up). `atlas --help` shows its format with an example, and
+`atlas DIR` names every mistake in it at once. Map a facet to the shape of a marker and
+one to its ring. Done when it says `standard views: all present`. Give the human the
+path, and the author records it says to check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
 Whatever is published from a survey credits Semantic Scholar, as its licence requires:
-the page does so by itself. Abstracts keep licences of their own.
+the page does so by itself. The page holds the abstracts, which keep licences of their
+own.

@@ -605,7 +605,12 @@ def parser() -> argparse.ArgumentParser:
         "DIR",
         lambda args, world: atlas.atlas(_open(args, world), world),
         "build the interactive map",
-        "It says which of its views are still missing, and how to fill them.",
+        (
+            "It holds every paper in the survey, read or not, on a timeline and in a "
+            "ranked list. A higher grade makes a larger mark, and the page opens at "
+            f"grade {TO_TRACE} and up. The command says which of the other views are "
+            "still missing, and how to fill them."
+        ),
     )
     p.formatter_class = argparse.RawDescriptionHelpFormatter
     p.epilog = atlas_config.FORMAT

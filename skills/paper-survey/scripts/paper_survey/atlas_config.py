@@ -26,12 +26,12 @@ from typing import (
 
 from paper_survey.folder import SurveyError
 from paper_survey.notes import is_label_of, read_notes, survey_fields
-from paper_survey.works import mapped_works
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping
+    from collections.abc import Collection, Iterable, Iterator, Mapping
 
     from paper_survey.folder import Facet, Survey
+    from paper_survey.works import Work
 
 
 # -- the format ------------------------------------------------------------------
@@ -43,7 +43,7 @@ class _Name:
     what: str  # in a message, after "is no"
 
 
-_WORK = _Name("KEY", "work on the map")
+_WORK = _Name("KEY", "note on the map")
 _NOTE = _Name("KEY", "note of the survey")
 _THREAD = _Name("THREAD", "thread of the survey")
 _FIELD = _Name("FIELD", "field of the notes")
@@ -268,12 +268,12 @@ def _without_nulls(value: object) -> object:
 class _Check:
     """Holds a JSON value to a type of the format, and names what does not fit."""
 
-    def __init__(self, survey: Survey) -> None:
+    def __init__(self, survey: Survey, works: Iterable[Work]) -> None:
         config, notes = survey.config, read_notes(survey)
         labels = (label for n in notes for label in (*n.fields, *n.interrogation))
         self._facets: Mapping[str, Facet] = config.facets
         self._known: dict[_Name, Collection[str]] = {
-            _WORK: [work.key for work in mapped_works(survey)],
+            _WORK: [work.key for work in works if work.note],
             _NOTE: [note.key for note in notes],
             _THREAD: config.threads,
             _FACET: config.facets,
@@ -348,13 +348,13 @@ class _Check:
         if not offer:
             hint = ""
         if name is _WORK and text in self._known[_NOTE]:
-            hint = " (its note is on no thread)"
+            hint = " (it is on no thread, and its paper is not in the survey)"
         yield f"{at}: {text!r} is no {name.what}{hint}"
 
 
-def read(survey: Survey) -> AtlasConfig:
-    """What atlas.json says, {} when there is none. Raises SurveyError with every
-    mistake in it. A key that is null counts as left out."""
+def read(survey: Survey, works: Iterable[Work]) -> AtlasConfig:
+    """What atlas.json says, {} when there is none. `works` are those on the map. Raises
+    SurveyError with every mistake in it. A key that is null counts as left out."""
     path = survey.files.atlas_config
     if not path.is_file():
         return {}
@@ -364,7 +364,7 @@ def read(survey: Survey) -> AtlasConfig:
         msg = f"{path} is no valid JSON: {e}\n{SEE_FORMAT}"
         raise SurveyError(msg) from e
     stated = _without_nulls(said)
-    mistakes = list(_Check(survey).mistakes(stated, AtlasConfig))
+    mistakes = list(_Check(survey, works).mistakes(stated, AtlasConfig))
     if mistakes:
         count = f"atlas not written: {len(mistakes)} mistake(s) in {path}"
         raise SurveyError("\n".join([*mistakes, count, SEE_FORMAT]))

@@ -1,6 +1,6 @@
 """Find the research groups behind the mapped works: co-author communities.
 
-Works: the notes on a thread lane, the same set the atlas maps and shows.
+Works: those on the map (see works.py).
 Evidence: the papers whose co-authorship forms the groups, which is every paper of
 the survey, so a lab with one mapped work is still a lab if the survey holds its other
 papers. S2 is asked for the author ids of mapped works, where its cached answers lack
@@ -16,7 +16,7 @@ no core author stays ungrouped.
 
 Identity flags, hints for a human and never applied. S2 sometimes files two
 people under one id (merge) or one person under two ids (split):
-  merge  the author's survey papers fall into co-author sets that share no
+  merge  the papers found of the author fall into co-author sets that share no
          one but them; the S2 profile is far larger than its h-index
          suggests; or the profile's name differs from the byline's surname
   split  another author id on the map carries the same name
@@ -31,12 +31,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
 from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
-from paper_survey.works import mapped_works
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
     from paper_survey.folder import Survey
+    from paper_survey.works import Work
 
 MAX_ROUNDS = 50
 # An author of this many evidence papers helps form groups.
@@ -259,7 +259,7 @@ def build(
             if len(sets) > 1 and min(sets) >= CORE_PAPERS:
                 sizes = "/".join(map(str, sets))
                 flag = (
-                    f"{len(papers_of[a])} survey papers split into {len(sets)} "
+                    f"{len(papers_of[a])} papers found, split into {len(sets)} "
                     f"co-author sets of {sizes} that share no one else"
                 )
                 flags.append(flag)
@@ -317,12 +317,14 @@ def _add_bylines(
 _Answer = TypeVar("_Answer")
 
 
-def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
+def find_groups(
+    survey: Survey, works: Iterable[Work], client: S2
+) -> tuple[Groups, str]:
     """The groups behind the mapped works, and what kept S2 from answering for them, ""
     when nothing did. They are then what the answers in the cache say, so works may lack
     their authors, and authors their affiliations."""
     key_of: dict[str, str] = {}
-    for work in mapped_works(survey):
+    for work in works:
         if work.paper:
             key_of[work.paper.id] = work.key
 
@@ -381,10 +383,11 @@ def find_groups(survey: Survey, client: S2) -> tuple[Groups, str]:
 
 
 def doubtful(people: Mapping[str, Person]) -> list[str]:
-    """A line for each person whom S2 may have merged with another, or split in two."""
+    """A line for each person whom S2 may have merged with another, or split in two.
+    They keep the order of `people`."""
     return [
         f"{mark} {person.get('name')}: {why}"
-        for mark, flag in (("⚠", "merge"), ("⇄", "split"))
         for person in people.values()
+        for mark, flag in (("⚠", "merge"), ("⇄", "split"))
         if (why := person.get(flag))
     ]

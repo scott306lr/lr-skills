@@ -6,6 +6,7 @@ const AXIS = {
   narrowest: 480,   // px; in less room than this the plot scrolls
   widest: 1560,     // and it gets no wider than this, or than the room there is
   rows: 8,          // a lane with more rows of labels asks for a wider plot
+  spare: 2,         // rows for labels in a lane whose bare marks are more than that
   detailed: 3,      // years before the last one that are drawn to scale
   folded: 0.17,     // the part of the axis for all the years before those
   left: 14, right: 12, gap: 8,
@@ -41,25 +42,48 @@ function axisTicks(axis, today){
   }
   return ticks;
 }
-// works: {key, lane, t: years, before, after: px that the mark and its label take on
-// either side of its place}. today: years. room: px that can be seen at once.
+// The rows of one lane: each work, in the order of time, in the first row that is free
+// at its place. Those in `named` take the room of their label too.
+function pack(works, axis, named){
+  const ends = [], place = {};
+  works.forEach(function(w){
+    const x = axis.x(w.t), has = named.has(w.key), end = x + (has ? w.after : w.reach);
+    let row = ends.findIndex(function(e){ return e + AXIS.gap <= x - w.reach; });
+    if (row < 0) row = ends.length;
+    ends[row] = end; place[w.key] = {x: x, row: row, end: end, named: has};
+  });
+  return {place: place, rows: ends.length};
+}
+// works: [{key, lane,
+//          t      its date in years,
+//          rank   1 for the work that matters most,
+//          reach  how far its mark goes to either side of its place, in px,
+//          after  where its label ends, in px from its place}]
+// today: a date in years. room: px that can be seen at once.
 // Everything fits into the room unless that is too narrow, or a lane would get too tall.
+// A lane that is too tall at any width names the works that matter most, and of the others
+// those whose labels still fit.
 function timeline(works, today, room){
-  const inOrder = works.slice().sort(function(a, b){ return a.t - b.t; });
-  const most = Math.max(room, AXIS.widest);
+  const lanes = {}, most = Math.max(room, AXIS.widest);
+  works.slice().sort(function(a, b){ return a.t - b.t; }).forEach(function(w){ (lanes[w.lane] = lanes[w.lane] || []).push(w); });
+  const all = new Set(works.map(function(w){ return w.key; }));
   for (let width = Math.max(room, AXIS.narrowest); ; width = Math.min(width * 1.2, most)){
-    const axis = timeAxis(works, today, width), ends = {}, place = {};
-    inOrder.forEach(function(w){
-      const x = axis.x(w.t), rows = ends[w.lane] = ends[w.lane] || [];
-      let row = rows.findIndex(function(end){ return end + AXIS.gap <= x - w.before; });
-      if (row < 0) row = rows.length;
-      rows[row] = x + w.after; place[w.key] = {x: x, row: row, end: x + w.after};
+    const axis = timeAxis(works, today, width), packed = {};
+    Object.keys(lanes).forEach(function(lane){ packed[lane] = pack(lanes[lane], axis, all); });
+    const tall = Object.keys(lanes).filter(function(lane){ return packed[lane].rows > AXIS.rows; });
+    if (tall.length && width < most) continue;
+    tall.forEach(function(lane){
+      const named = new Set(), bare = pack(lanes[lane], axis, named), allowed = Math.max(bare.rows + AXIS.spare, AXIS.rows);
+      packed[lane] = bare;
+      lanes[lane].slice().sort(function(a, b){ return a.rank - b.rank; }).forEach(function(w){
+        const tried = pack(lanes[lane], axis, named.add(w.key));
+        if (tried.rows <= allowed) packed[lane] = tried; else named.delete(w.key);
+      });
     });
-    const rows = {};
-    Object.keys(ends).forEach(function(lane){ rows[lane] = ends[lane].length; });
-    if (width >= most || Math.max.apply(null, Object.values(rows)) <= AXIS.rows)
-      return {width: Math.floor(width), place: place, rows: rows, ticks: axisTicks(axis, today),
-              fold: axis.from > axis.first ? axis.x(axis.from) : null, today: today ? axis.x(today) : null};
+    const place = {}, rows = {};
+    Object.keys(lanes).forEach(function(lane){ Object.assign(place, packed[lane].place); rows[lane] = packed[lane].rows; });
+    return {width: Math.floor(width), place: place, rows: rows, ticks: axisTicks(axis, today),
+            fold: axis.from > axis.first ? axis.x(axis.from) : null, today: today ? axis.x(today) : null};
   }
 }
 // How many of these places are out of sight, on either side.

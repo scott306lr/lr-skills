@@ -1,18 +1,19 @@
-"""Render the survey as an interactive atlas: one timeline lane per sub-thread,
-citation links between the mapped works, a per-paper detail panel, and tabs
-for progression / insights / open questions / possibilities / methods / a
-free-form table / research groups.
+"""Render the survey as an interactive atlas: every paper on a timeline with a lane per
+sub-thread and citation links, or in a list ranked by importance; a cut by grade for
+both; a per-paper detail panel; and tabs for progression / insights / open questions /
+possibilities / methods / a free-form table / research groups.
 
 A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
 It finds the research groups (see authors.py), and turns the numbered lists of
 SUMMARY.md into cards, by itself.
 
 The page is assembled from assets/atlas/: page.html (markup), *.css, and the
-JS modules in MODULES order, sharing one scope. To add a view, write a module
+JS modules in MODULES order, sharing one scope. To add a tab, write a module
 that calls addTab() (see core.js), add it to MODULES, and feed it from _page().
 
-What lands on the map: every note whose frontmatter `thread:` names a thread
-of the survey. Detail fields come from the note's `## Survey fields` and
+works.py says what is on the map. Each work comes with its grade and with its place in
+every order of importance: the program owns those (Survey.by_importance), and the script
+only compares places. Detail fields come from a note's `## Survey fields` and
 `## Interrogation` bullets.
 
 What a person writes is in atlas.json, and only they write there. atlas_config.py has
@@ -30,18 +31,28 @@ import html
 import json
 import re
 from collections.abc import Sized
-from typing import TYPE_CHECKING, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import atlas_config
 from paper_survey.authors import Groups, doubtful, find_groups
-from paper_survey.folder import Config, Survey, SurveyError
+from paper_survey.folder import (
+    GRADES,
+    IN_SURVEY,
+    ORDERS,
+    TO_TRACE,
+    Config,
+    Order,
+    Survey,
+    SurveyError,
+    Thread,
+)
 from paper_survey.notes import survey_fields
 from paper_survey.s2 import S2
-from paper_survey.works import Work, mapped_works
+from paper_survey.works import NO_THREAD, Work, mapped_works
 from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from paper_survey.atlas_config import AtlasConfig, Card, Cards, Filter, Shape
@@ -56,6 +67,7 @@ MODULES = [
     "core.js",
     "timeline.js",
     "detail.js",
+    "board.js",
     "cards.js",
     "groups.js",
     "boot.js",
@@ -85,7 +97,7 @@ STANDARD_VIEWS = [
     (
         "groups",
         "Research groups",
-        "none found; they form around an author of two papers of the survey",
+        "none found; they form around an author of two papers that were found",
     ),
 ]
 # The summary's headings whose numbered lists become cards.
@@ -94,12 +106,19 @@ SUMMARY_SECTIONS: dict[Literal["open", "possibilities"], str] = {
     "possibilities": r"possibilit",
 }
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
+ORDER_NAMES: Mapping[Order, str] = {
+    "links": "Most linked in the survey",
+    "foundations": "Most cited by the survey",
+    "recent": "Newest",
+}
+_FEW = 8  # names in a warning
 MID_YEAR = 6  # the month a work is drawn at when only its year is known
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}
 
 
 # -- the works on the map --------------------------------------------------------
 _LABEL = 24  # characters that fit beside a mark
+_TELLING = 12  # fewer than these say too little of a title that is longer
 
 
 def short_label(title: str) -> str:
@@ -107,6 +126,8 @@ def short_label(title: str) -> str:
     head, colon, _ = title.partition(":")
     if colon and len(head.strip()) <= _LABEL:
         return head.strip()
+    if len(title) <= _LABEL:
+        return title
     out: list[str] = []
     for m in re.finditer(r"[\w'.+-]+", title):
         if len(" ".join([*out, m.group()])) > _LABEL - 2:
@@ -114,12 +135,20 @@ def short_label(title: str) -> str:
         out.append(m.group())
     while out and out[-1].lower() in _STOPWORDS:
         _ = out.pop()
-    return " ".join(out) or title[: _LABEL - 2]
+    words = " ".join(out)
+    if len(words) < _TELLING:  # "Towards" alone names nothing
+        return title[: _LABEL - 1].rstrip() + "…"
+    return words
 
 
 # 2601.11580, and math.GT/0309136 up to March 2007: year, month, number.
 _ARXIV_ID = re.compile(r"(?:[\w.-]+/)?(\d\d)(0[1-9]|1[0-2])(?:\.\d{4,5}|\d{3})")
 _ARXIV_BEGAN = 91
+
+
+def _stated(work: Work) -> Mapping[str, str]:
+    """The frontmatter of its note."""
+    return work.note.frontmatter if work.note else {}
 
 
 def _date(work: Work, stated: str) -> tuple[int, int, bool] | None:
@@ -134,32 +163,25 @@ def _date(work: Work, stated: str) -> tuple[int, int, bool] | None:
     if arxiv:
         year, month = map(int, arxiv.groups())
         return (1900 if year >= _ARXIV_BEGAN else 2000) + year, month, False
-    written = re.match(r"\d{4}", work.note.frontmatter.get("date", ""))
+    written = re.match(r"\d{4}", _stated(work).get("date", ""))
     year = (paper and paper.year) or (written and int(written.group()))
     return (year, MID_YEAR, True) if year else None
 
 
-def _shortened(text: str, most: int) -> str:
-    text = " ".join(text.split())
-    return text[:most] + "…" if len(text) > most else text
-
-
 def _work(
     work: Work,
-    date: tuple[int, int, bool],
+    date: tuple[int, int, bool] | None,
     cfg: AtlasConfig,
     config: Config,
 ) -> dict[str, object]:
-    """What the page knows about one work."""
-    note, paper, stated = work.note, work.paper, work.note.frontmatter
+    """What the page knows about one work. The year of one without a date is None."""
+    note, paper, stated = work.note, work.paper, _stated(work)
     title = (paper.title if paper else "") or stated.get("title") or work.key
-    byline = stated.get("authors", "").split(",")
+    byline = [name.strip() for name in stated.get("authors", "").split(",")]
     names = (paper.authors if paper else ()) or byline
-    role = cfg.get("roles", {}).get(work.key, "")
-    if paper and not role and not work.is_read:
-        role = _shortened(paper.abstract, 320)
-    detail = {name: note.answer(name)[:600] for name in _detail(cfg, config)}
-    year, month, approximate = date
+    detail = {n: note.answer(n)[:600] for n in _detail(cfg, config)} if note else {}
+    year, month, approximate = date or (None, None, False)
+    abstract = " ".join(paper.abstract.split()) if paper else ""
     return {
         "key": work.key,
         "thread": work.thread,
@@ -170,18 +192,22 @@ def _work(
         "year": year,
         "month": month,
         "approx": approximate,
-        "authors": names[0] + (" et al." if len(names) > 1 else "")
-        if names and names[0]
-        else "",
+        "authors": [name for name in names if name],
         "venue": (paper.venue if paper else "") or stated.get("venue", ""),
         "cites": paper.cites if paper else 0,
         "arxiv": paper.arxiv if paper else "",
         "url": paper.url if paper else "",
+        "grade": work.grade,
+        "rank": dict(work.rank),
+        "noted": note is not None,
         "read": work.is_read,
-        "counter": note.is_counter,
+        "counter": note is not None and note.is_counter,
         "background": work.thread in cfg.get("background_threads", []),
-        "role": role,
-        "facets": {name: stated.get(name, "") for name in config.facets},
+        "role": cfg.get("roles", {}).get(work.key, ""),
+        "abstract": abstract,
+        # The words of S2's model, for want of the authors' own.
+        "tldr": paper.tldr if paper and not abstract else "",
+        "facets": {name: stated[name] for name in config.facets if name in stated},
         "fields": {name: answer for name, answer in detail.items() if answer},
     }
 
@@ -192,57 +218,77 @@ def _detail(cfg: AtlasConfig, config: Config) -> list[str]:
 
 
 # -- building the page's data --------------------------------------------------------
-class _Mapped(NamedTuple):
-    works: dict[str, dict[str, object]]  # by note key
-    key_of: dict[str, str]  # paper id -> note key
-    warnings: list[str]
+def _some(names: Sequence[str]) -> str:
+    """Names to show in a warning, which has room for a few."""
+    return ", ".join(names[:_FEW]) + (" …" if len(names) > _FEW else "")
 
 
-def _mapped(survey: Survey, cfg: AtlasConfig) -> _Mapped:
-    """The works on the map, as the page has them but for their people."""
-    config = survey.config
+def _on_page(
+    works: Iterable[Work], cfg: AtlasConfig, config: Config
+) -> tuple[dict[str, dict[str, object]], list[str]]:
+    """The works by key, as the page has them but for their people, and the warnings."""
+    shown: dict[str, dict[str, object]] = {}
+    warnings: list[str] = []
     undated: list[str] = []
-    mapped = _Mapped({}, {}, [])
-    for work in mapped_works(survey):
-        if work.paper:
-            mapped.key_of[work.paper.id] = work.key
-        else:
+    blank: list[str] = []
+    for work in works:
+        if not work.paper:
             unknown = f"@{work.key}: no paper of the survey has its s2id"
-            mapped.warnings.append(f"{unknown}; taken as it is")
+            warnings.append(f"{unknown}; taken as it is")
         date = _date(work, cfg.get("dates", {}).get(work.key, ""))
-        if date:
-            mapped.works[work.key] = _work(work, date, cfg, config)
-        else:
-            fix = f"add dates.{work.key} = 'YYYY-MM' to atlas.json"
-            undated.append(f"@{work.key}: no year ({fix})")
+        shown[work.key] = entry = _work(work, date, cfg, config)
+        name = f"@{work.key}" if work.note else repr(entry["title"])
+        if not date:
+            undated.append(name)
+        if work.note and work.is_read and not entry["fields"] and not entry["role"]:
+            blank.append(name)
     if undated:
-        msg = "\n".join([*undated, f"atlas not written: {len(undated)} without a year"])
-        raise SurveyError(msg)
-    lanes = {work["thread"] for work in mapped.works.values()}
-    if len(lanes) > THREAD_COLOURS:
+        where = "in the ranked list only, not on the timeline"
+        give = "dates.KEY = 'YYYY-MM' in atlas.json gives one to a work with a note"
+        warnings.append(
+            f"{len(undated)} work(s) have no year, so {where}: {_some(undated)}; {give}"
+        )
+    threads = {work["thread"] for work in shown.values()} - {NO_THREAD}
+    if len(threads) > THREAD_COLOURS:
         note_on_colours = (
-            f"{len(lanes)} threads but {THREAD_COLOURS} thread colours: lanes past the "
-            f"{THREAD_COLOURS}th reuse colours; merge threads, or tell them apart by "
-            "name"
+            f"{len(threads)} threads but {THREAD_COLOURS} thread colours: lanes past "
+            f"the {THREAD_COLOURS}th reuse colours; merge threads, or tell them apart "
+            "by name"
         )
-        mapped.warnings.append(note_on_colours)
-    works = mapped.works.items()
-    blank = [f"@{key}" for key, w in works if not w["fields"] and not w["role"]]
+        warnings.append(note_on_colours)
     if blank:
-        shown = ", ".join(blank[:8]) + (" …" if len(blank) > len(blank[:8]) else "")
-        mapped.warnings.append(
-            f"{len(blank)} mapped work(s) have no detail fields: {shown}"
+        warnings.append(
+            f"{len(blank)} mapped work(s) have no detail fields: {_some(blank)}"
         )
-    return mapped
+    return shown, warnings
+
+
+def _grade_cuts(grades: Collection[int]) -> tuple[list[dict[str, object]], int]:
+    """The parts of the map to choose from, each with the grade it starts from, and the
+    one to begin with: what matters most, or all when nothing on the map does."""
+    lowest = min(grades, default=IN_SURVEY)
+    everything = f"All ({IN_SURVEY}+)" if lowest >= IN_SURVEY else "All"
+    cuts: list[dict[str, object]] = [
+        {"name": f"Core ({max(GRADES)})", "from": max(GRADES)},
+        {"name": f"Key ({TO_TRACE}+)", "from": TO_TRACE},
+        {"name": everything, "from": 0},
+    ]
+    return cuts, TO_TRACE if max(grades, default=0) >= TO_TRACE else 0
 
 
 def _page(
-    survey: Survey, cfg: AtlasConfig, mapped: _Mapped, groups: Groups, today: float
+    survey: Survey,
+    cfg: AtlasConfig,
+    found: Collection[Work],
+    works: dict[str, dict[str, object]],
+    groups: Groups,
+    today: float,
 ) -> tuple[dict[str, object], list[str]]:
-    """The page's data, and what of the cards is not shown. `today` is in years, as
-    2026.5."""
-    config, works, key_of = survey.config, mapped.works, mapped.key_of
-    lanes = {work["thread"] for work in works.values()}
+    """The page's data, and what of the cards is not shown. `works` are those `found`,
+    as the page has them. `today` is in years, as 2026.5."""
+    config = survey.config
+    key_of = {work.paper.id: work.key for work in found if work.paper}
+    lanes = {work.thread for work in found}
     cards, unused = _with_summary(cfg.get("cards", {}), survey, works)
     steps = {t: s for t, s in cards.get("progression", {}).items() if s}
     unused += [
@@ -251,8 +297,7 @@ def _page(
         if thread not in lanes
     ]
     cards["progression"] = {t: s for t, s in steps.items() if t in lanes}
-    for key, work in works.items():
-        work["people"] = groups["team"].get(key, [])
+    cuts, cut = _grade_cuts([work.grade for work in found])
 
     def with_values(style: Shape | Filter) -> dict[str, object]:
         return {**style, "values": list(config.facets[style["facet"]].values)}
@@ -269,7 +314,7 @@ def _page(
         "threads": [
             {"id": tid, "name": t.name, "sub": t.sub}
             | ({"keywords": list(t.keywords)} if t.keywords else {})
-            for tid, t in config.threads.items()
+            for tid, t in [*config.threads.items(), (NO_THREAD, Thread("No thread"))]
             if tid in lanes
         ],
         "shape": with_values(shape) if shape else None,
@@ -278,11 +323,17 @@ def _page(
         "badge": cfg.get("badge"),
         "detail": _detail(cfg, config),
         "cards": {name: section for name, section in cards.items() if section},
-        "papers": list(works.values()),
+        "cuts": cuts,
+        "cut": cut,
+        "orders": [{"id": order, "name": ORDER_NAMES[order]} for order in ORDERS],
+        "papers": [
+            {**work, "people": groups["team"].get(key, [])}
+            for key, work in works.items()
+        ],
         "edges": sorted(
             (key_of[citing], key_of[cited])
             for citing, cited in survey.citations
-            if key_of.get(citing) in works and key_of.get(cited) in works
+            if citing in key_of and cited in key_of
         ),
         "groups": groups["groups"],
         "people": groups["people"],
@@ -375,7 +426,7 @@ def _with_summary(
             refs = card.get("refs") or []
             where = f"under {card.get('title')!r}"
             unused += [
-                f"SUMMARY.md cites @{key} {where}, and the map has no such work"
+                f"SUMMARY.md cites @{key} {where}, and the map has no note of that name"
                 for key in refs
                 if key not in keys
             ]
@@ -468,18 +519,16 @@ def render(data: Mapping[str, object]) -> str:
 
 def atlas(survey: Survey, world: World) -> int:
     """Build the page of a survey."""
-    cfg = atlas_config.read(survey)
-    if not survey.config.threads:
-        add = next_step("adds one", "init", survey.dir, "--thread", "ID:NAME")
-        msg = f"the survey has no threads\n{add}"
-        raise SurveyError(msg)
-    mapped = _mapped(survey, cfg)
+    found = mapped_works(survey)
+    cfg = atlas_config.read(survey, found)
+    works, warnings = _on_page(found, cfg, survey.config)
     # Only now, as S2 may take its time.
-    groups, trouble = find_groups(survey, S2(world, survey.files.cache, S2_TRIES))
+    client = S2(world, survey.files.cache, S2_TRIES)
+    groups, trouble = find_groups(survey, found, client)
     year, month = map(int, world.today().split("-")[:2])
     today = year + (month - 0.5) / 12
-    data, unused = _page(survey, cfg, mapped, groups, today)
-    warnings = [*mapped.warnings, *unused]
+    data, unused = _page(survey, cfg, found, works, groups, today)
+    warnings += unused
     if trouble:
         missed = f"the research groups lack what S2 did not answer ({trouble})"
         warnings.append(f"{missed}; build again later for the rest")
@@ -494,12 +543,26 @@ def atlas(survey: Survey, world: World) -> int:
     say(
         f"wrote {survey.files.atlas_page}: {size['papers']} works in",
         f"{size['threads']} lanes, {size['edges']} citation links,",
-        f"{size['groups']} research groups, {len(page.encode()) // 1024} KB",
+        f"{size['groups']} research groups, {len(page.encode()) // 1024} KB;",
+        f"{sum(work.is_read for work in found)} works were read in depth",
     )
-    to_check = doubtful(groups["people"])
+    loose = sum(work.thread == NO_THREAD for work in found)
+    if loose:
+        say(f"{loose} work(s) are on no thread, so in a lane of their own")
+        if survey.config.threads:
+            say(next_step("takes 'ID - THREAD' lines", "triage", survey.dir))
+        else:
+            define = "init", survey.dir, "--thread", "ID:NAME"
+            say(next_step("defines a thread", *define))
+    # Those behind what matters most come first, as nobody checks a hundred people.
+    team = groups["team"]
+    behind = dict.fromkeys(a for work in found for a in team.get(work.key, []))
+    to_check = doubtful({a: groups["people"][a] for a in behind})
     if to_check:
         say("people to check, as S2 may have merged (⚠) or split (⇄) them:")
-        say("\n".join(f"  {line}" for line in to_check))
+        say("\n".join(f"  {line}" for line in to_check[:_FEW]))
+        if len(to_check) > _FEW:
+            say(f"  … and {len(to_check) - _FEW} more, whom the page marks too")
     gaps = missing_views(data)
     if gaps:
         say("\n".join(["standard views missing:", *(f"  - {gap}" for gap in gaps)]))

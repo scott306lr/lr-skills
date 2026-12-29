@@ -1,13 +1,22 @@
 // ---------- research groups ----------
-// Co-author communities (authors.py). Two modes share one
-// force layout: groups (pie of thread mix, ring = their other survey papers)
-// and people (authors on the map with two or more survey papers). Edges are
-// works co-authored across groups and citations between their works.
+// Co-author communities (authors.py). Two modes share one force layout: groups (pie of
+// thread mix, ring = their papers that were found and are not on the map) and people (the
+// authors who recur). Edges are works co-authored across groups and citations between
+// their works. ties.js says what of each there is.
 const GROUPS = DATA.groups || [], PEOPLE = DATA.people || {};
-const TIES = groupTies(DATA.papers, DATA.edges, GROUPS, PEOPLE);
+// The panel beside the drawing tells of all the works on the map. The drawing and the table
+// count those in the cut.
+const ALL = groupTies(DATA.papers, DATA.edges, GROUPS, PEOPLE);
+let SEEN = ALL, gcut = null;   // the cut that the tab was last made for
+function countWorks(){
+  gcut = state.cut;
+  SEEN = groupTies(DATA.papers.filter(function(p){ return inCut(p, state); }), DATA.edges, GROUPS, PEOPLE);
+}
+// "1 of 4", or "4" when all are in the cut.
+const ofAll = function(has, all){ const n = has.works.length; return n + (n < all.works.length ? " of " + all.works.length : ""); };
 const gstate = {mode: store.get(NSKEY + "gmode") || "groups", coauth: true, cites: false, min: 1, sel: null, drawn: {}};
 
-function gvisible(g){ return g.works.some(function(k){ return P[k] && fits(P[k], state); }); }
+const someFit = function(has){ return has.works.some(function(k){ return fits(P[k], state); }); };
 function gmatch(g){
   if (!state.q) return false;
   const hay = (g.label + " " + g.members.map(function(a){ return (PEOPLE[a] || {}).name || ""; }).join(" ") + " " +
@@ -42,30 +51,30 @@ const ringWidth = function(n){ return n.ring ? Math.min(4, 0.6 + 0.5 * Math.log2
 const ringRadius = function(n){ return n.ring ? n.r + 2.5 + Math.min(6, 1.4 * Math.log2(1 + n.ring)) : n.r; };
 function gnodes(){
   if (gstate.mode === "people"){
-    const ids = Object.keys(PEOPLE).filter(function(a){ return TIES.people[a].recurs; });
+    const ids = Object.keys(PEOPLE).filter(function(a){ return SEEN.people[a].recurs; });
     return ids.map(function(a){
-      const has = TIES.people[a], n = has.works.length;
+      const has = SEEN.people[a], n = has.works.length;
       return {id: "p:" + a, person: a, thread: has.thread, r: 4 + 3.2 * Math.sqrt(n), mix: has.threads,
               label: ids.length <= NAME_ALL || n >= 2 ? surname(PEOPLE[a].name) : ""};
     });
   }
-  const shown = GROUPS.filter(function(g){ return g.works.length >= gstate.min; });
-  const named = function(g){ return shown.length <= NAME_ALL || g.works.length >= 2 || g.other.count >= 12; };
-  return shown.map(function(g){
-    return {id: "g:" + g.id, group: g, thread: TIES.groups[g.id].thread, r: 5 + 4.2 * Math.sqrt(g.works.length), mix: TIES.groups[g.id].threads,
-            ring: g.other.count, label: named(g) ? surname((PEOPLE[g.members[0]] || {}).name || g.label) : ""};
+  const large = GROUPS.filter(function(g){ return SEEN.groups[g.id].works.length >= gstate.min; });
+  return large.map(function(g){
+    const has = SEEN.groups[g.id], n = has.works.length, named = large.length <= NAME_ALL || n >= 2 || g.other.count >= 12;
+    return {id: "g:" + g.id, group: g, thread: has.thread, r: 5 + 4.2 * Math.sqrt(n), mix: has.threads,
+            ring: g.other.count, label: named ? surname((PEOPLE[g.members[0]] || {}).name || g.label) : ""};
   });
 }
 function glinks(){
-  if (gstate.mode === "people") return TIES.together.map(function(t){ return {a: "p:" + t.a, b: "p:" + t.b, w: t.w, kind: "co"}; });
+  if (gstate.mode === "people") return SEEN.together.map(function(t){ return {a: "p:" + t.a, b: "p:" + t.b, w: t.w, kind: "co"}; });
   const links = function(ties, kind, weight){ return ties.map(function(t){ return {a: "g:" + t.a, b: "g:" + t.b, w: weight(t), kind: kind}; }); };
-  return links(gstate.coauth ? TIES.coauthored : [], "co", function(t){ return t.by.length; })
-    .concat(links(TIES.cited, "ci", function(t){ return t.there + t.back; }));
+  return links(gstate.coauth ? SEEN.coauthored : [], "co", function(t){ return t.by.length; })
+    .concat(links(SEEN.cited, "ci", function(t){ return t.there + t.back; }));
 }
 
 function drawGroups(){
   const svg = document.getElementById("gsvg"); if (!svg) return;
-  const room = svg.parentNode.clientWidth, key = [gstate.mode, gstate.min, gstate.coauth, room].join();
+  const room = svg.parentNode.clientWidth, key = [gstate.mode, gstate.min, gstate.coauth, room, gcut].join();
   const links = glinks();
   if (gstate.drawn.key !== key){
     const nodes = gnodes();
@@ -95,11 +104,11 @@ function drawGroups(){
     let tip;
     if (n.group){
       const gg = n.group;
-      tip = gg.label + "\n" + gg.works.length + " mapped work(s), " + gg.other.count + " other survey paper(s)\n" +
+      tip = gg.label + "\n" + ofAll(SEEN.groups[gg.id], ALL.groups[gg.id]) + " mapped work(s), " + gg.other.count + " found but not on the map\n" +
         gg.members.length + " core member(s): " + gg.members.slice(0, 5).map(function(a){ return (PEOPLE[a] || {}).name; }).join(", ") + (gg.members.length > 5 ? "…" : "");
     } else {
       const p = PEOPLE[n.person];
-      tip = p.name + (p.affiliations && p.affiliations.length ? " · " + p.affiliations[0] : "") + "\n" + p.works.length + " mapped work(s), " + p.papers + " in the survey" +
+      tip = p.name + (p.affiliations && p.affiliations.length ? " · " + p.affiliations[0] : "") + "\n" + ofAll(SEEN.people[n.person], ALL.people[n.person]) + " mapped work(s), " + p.papers + " found" +
         (p.merge ? "\n⚠ " + p.merge : "") + (p.split ? "\n⇄ " + p.split : "");
     }
     el("title", {}, g).textContent = tip;
@@ -113,16 +122,16 @@ function drawGroups(){
 
 function gfilter(){
   const svg = document.getElementById("gsvg"); if (!svg) return;
-  const selWork = state.sel, selGroups = TIES.authorsIn[selWork] || [];
+  const selWork = state.sel, selGroups = ALL.authorsIn[selWork] || [];
   svg.querySelectorAll(".gnode").forEach(function(g){
     const id = g.dataset.id;
     let vis, hit, inSel, isSel;
     if (id[0] === "g"){
       const gg = GROUPS[+id.slice(2)];
-      vis = gvisible(gg); hit = gmatch(gg); inSel = selGroups.indexOf(gg.id) >= 0; isSel = gstate.sel === gg.id;
+      vis = someFit(SEEN.groups[gg.id]); hit = gmatch(gg); inSel = selGroups.indexOf(gg.id) >= 0; isSel = gstate.sel === gg.id;
     } else {
       const a = id.slice(2), p = PEOPLE[a];
-      vis = p.works.some(function(k){ return P[k] && fits(P[k], state); });
+      vis = someFit(SEEN.people[a]);
       hit = state.q && (p.name.toLowerCase().indexOf(state.q) >= 0);
       inSel = (P[selWork] && (P[selWork].people || []).indexOf(a) >= 0); isSel = gstate.sel === a;
     }
@@ -139,12 +148,14 @@ function gfilter(){
   const tb = document.getElementById("gtable");
   if (tb) tb.querySelectorAll("tr[data-g]").forEach(function(tr){
     const gg = GROUPS[+tr.dataset.g];
-    tr.hidden = !gvisible(gg) || (!!state.q && !gmatch(gg));
+    tr.hidden = !someFit(SEEN.groups[gg.id]) || (!!state.q && !gmatch(gg));
     tr.classList.toggle("sel", gstate.sel === gg.id);
   });
 }
-ON_FILTER.push(gfilter);
-ON_SELECT.push(function(){ gfilter(); });
+ON_FILTER.push(function(){
+  if (!document.getElementById("gsvg")) return;
+  if (gcut !== state.cut) renderTab(); else gfilter();
+});
 
 function mixBar(mix){
   const tot = Object.keys(mix).reduce(function(s, k){ return s + mix[k]; }, 0) || 1;
@@ -154,11 +165,11 @@ function mixBar(mix){
 }
 function gchip(gid){
   const g = GROUPS[gid]; if (!g) return "";
-  return '<button class="gchip" data-g="' + gid + '" style="--c:' + tcol(TIES.groups[gid].thread) + '">' + esc(g.label) + "</button>";
+  return '<button class="gchip" data-g="' + gid + '" style="--c:' + tcol(ALL.groups[gid].thread) + '">' + esc(g.label) + "</button>";
 }
 function personLine(a){
   const p = PEOPLE[a] || {name: a};
-  const bits = [p.works ? p.works.length + " mapped" : "", p.papers ? p.papers + " in survey" : "", p.hIndex != null ? "h " + p.hIndex : ""].filter(Boolean).join(" · ");
+  const bits = [p.works ? p.works.length + " mapped" : "", p.papers ? p.papers + " found" : "", p.hIndex != null ? "h " + p.hIndex : ""].filter(Boolean).join(" · ");
   return "<li>" + (p.url ? '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.name) + "</a>" : esc(p.name)) + personMarks(a) +
     ' <span class="meta">' + esc(bits) + (p.affiliations && p.affiliations.length ? " · " + esc(p.affiliations[0]) : "") + "</span></li>";
 }
@@ -168,7 +179,7 @@ function ginfoHTML(){
     const top = GROUPS.slice(0, 6);
     const flagged = Object.keys(PEOPLE).filter(function(a){ return PEOPLE[a].merge || (PEOPLE[a].split && PEOPLE[a].core); }).length;
     return '<div class="eyebrow">Research groups</div><h3>' + GROUPS.length + " groups behind " + DATA.papers.length + " works</h3>" +
-      '<p class="hint">A group is a co-author community: authors of mapped works who share papers in the survey. Size = works on this map; the ring = the group\'s other survey papers; colours = threads. Groups sit in their main thread\'s cluster. Solid links = works co-authored across groups; dashed = citations between their works, shown for the selected group (or all, by the checkbox).</p>' +
+      '<p class="hint">A group is a co-author community: authors of mapped works who share papers that the search found. Size = its works at the importance chosen above; the ring = papers of the group that the search found and that are not on the map; colours = threads. Groups sit in their main thread\'s cluster. Solid links = works co-authored across groups; dashed = citations between their works, shown for the selected group (or all, by the checkbox).</p>' +
       "<dl><dt>Largest</dt><dd class=\"reflist\">" + top.map(function(g){ return gchip(g.id); }).join("") + "</dd>" +
       "<dt>Identity flags</dt><dd>" + flagged + ' author id(s) flagged: <span class="warn-mark">⚠</span> possibly two people under one S2 id, <span class="warn-mark">⇄</span> one person possibly split across ids. Hover a mark for the evidence.</dd></dl>';
   }
@@ -180,28 +191,28 @@ function ginfoHTML(){
       (p.merge ? '<p class="flag">⚠ ' + esc(p.merge) + "</p>" : "") + (p.split ? '<p class="flag">⇄ ' + esc(p.split) + "</p>" : "") +
       "<dl><dt>Group</dt><dd>" + (p.group != null ? gchip(p.group) : "none") + "</dd>" +
       "<dt>Mapped works (" + p.works.length + ')</dt><dd class="reflist">' + p.works.map(refChip).join("") + "</dd>" +
-      "<dt>In the survey</dt><dd>" + p.papers + " paper(s)</dd></dl>";
+      "<dt>Found by the search</dt><dd>" + p.papers + " paper(s)</dd></dl>";
   }
   const g = GROUPS[gstate.sel];
   const years = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);
   // The groups that this one cites most, or that cite it: `out` and `back` name the count in
   // a tie that has this group first, and in one that has it second.
   const tieList = function(out, back){
-    return TIES.cited.filter(function(t){ return t.a === g.id || t.b === g.id; })
+    return ALL.cited.filter(function(t){ return t.a === g.id || t.b === g.id; })
       .map(function(t){ return t.a === g.id ? [t.b, t[out]] : [t.a, t[back]]; }).filter(function(x){ return x[1]; })
       .sort(function(x, y){ return y[1] - x[1] || x[0] - y[0]; }).slice(0, 4)
       .map(function(x){ return gchip(x[0]) + ' <span class="meta">×' + x[1] + "</span>"; }).join(" ") || '<span class="hint">none on this map</span>';
   };
-  const co = TIES.coauthored.filter(function(t){ return t.a === g.id || t.b === g.id; })
+  const co = ALL.coauthored.filter(function(t){ return t.a === g.id || t.b === g.id; })
     .map(function(t){ return [t.a === g.id ? t.b : t.a, t.by]; });
   const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(words(v)) + " " + c[v]; }).join(" · "); })() : "";
   const cites = g.works.reduce(function(s, k){ return s + (P[k] ? P[k].cites : 0); }, 0);
   const other = g.other || {count: 0, grades: {}, top: []};
   const byYear = g.works.slice().sort(function(a, b){ return tval(P[a]) - tval(P[b]); });
-  return '<div class="eyebrow" style="--c:' + tcol(TIES.groups[g.id].thread) + '"><span class="dot"></span>' + esc((THREADS[TIES.groups[g.id].thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
+  return '<div class="eyebrow" style="--c:' + tcol(ALL.groups[g.id].thread) + '"><span class="dot"></span>' + esc((THREADS[ALL.groups[g.id].thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
     "<h3>" + esc(g.label) + "</h3>" +
-    '<div class="meta">' + esc(g.affiliations.join("; ") || "affiliations not in S2") + "</div>" + mixBar(TIES.groups[g.id].threads) +
-    '<div class="gstats"><span><b>' + g.works.length + "</b> mapped</span><span><b>" + other.count + "</b> other in survey</span><span><b>" + g.members.length + "</b> core people</span><span><b>" + cites + "</b> S2 cites</span>" +
+    '<div class="meta">' + esc(g.affiliations.join("; ") || "affiliations not in S2") + "</div>" + mixBar(ALL.groups[g.id].threads) +
+    '<div class="gstats"><span><b>' + g.works.length + "</b> mapped</span><span><b>" + other.count + "</b> not on the map</span><span><b>" + g.members.length + "</b> core people</span><span><b>" + cites + "</b> S2 cites</span>" +
     (years.length ? "<span><b>" + Math.min.apply(null, years) + (Math.max.apply(null, years) !== Math.min.apply(null, years) ? "–" + Math.max.apply(null, years) : "") + "</b> active</span>" : "") + "</div>" +
     '<button class="chip" id="gmark">' + (state.highlight && state.highlightOf === g.id ? "Clear timeline marks" : "Mark these works on the timeline") + "</button>" +
     "<dl><dt>Mapped works</dt><dd class=\"reflist\">" + byYear.map(refChip).join("") + "</dd>" +
@@ -210,7 +221,7 @@ function ginfoHTML(){
     (g.members.length > 14 ? '<span class="hint">+' + (g.members.length - 14) + " more</span>" : "") + "</dd>" +
     "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
     "<dt>Cites</dt><dd>" + tieList("there", "back") + "</dd><dt>Cited by</dt><dd>" + tieList("back", "there") + "</dd>" +
-    "<dt>Other survey papers (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
+    "<dt>Found but not on the map (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
     (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + (t.year || "") + " · " + (t.cites || 0) + "c · " + (t.grade ? "grade " + t.grade : "not graded") + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
 }
 function renderGinfo(){
@@ -220,7 +231,7 @@ function renderGinfo(){
   if (mark) mark.onclick = function(){
     const g = GROUPS[gstate.sel];
     if (state.highlight && state.highlightOf === g.id){ state.highlight = null; state.highlightOf = null; }
-    else { state.highlight = new Set(g.works); state.highlightOf = g.id; $(".board").scrollIntoView({behavior: "smooth", block: "start"}); }
+    else { state.highlight = new Set(g.works); state.highlightOf = g.id; showView("timeline"); $(".board").scrollIntoView({behavior: "smooth", block: "start"}); }
     applyFilters(); renderGinfo();
   };
 }
@@ -231,19 +242,20 @@ function gselect(id){
 
 function gtableHTML(){
   const placed = GROUPS.some(function(g){ return g.affiliations.length; });  // S2 may not have said
-  return '<table class="grid" id="gtable"><thead><tr><th>#</th><th>Group</th>' + (placed ? "<th>Affiliation</th>" : "") + '<th>Mapped</th><th>Other in survey</th><th>Threads</th><th>Years</th><th>Core people</th></tr></thead><tbody>' +
+  return '<table class="grid" id="gtable"><thead><tr><th>#</th><th>Group</th>' + (placed ? "<th>Affiliation</th>" : "") + '<th>Mapped</th><th>Not on the map</th><th>Threads</th><th>Years</th><th>Core people</th></tr></thead><tbody>' +
     GROUPS.map(function(g){
-      const ys = g.works.map(function(k){ return P[k] ? P[k].year : null; }).filter(Boolean);
+      const has = SEEN.groups[g.id], ys = has.works.map(function(k){ return P[k].year; }).filter(Boolean);
       const flags = g.members.some(function(a){ return PEOPLE[a] && (PEOPLE[a].merge || PEOPLE[a].split); });
       return '<tr data-g="' + g.id + '" tabindex="0"><td class="meta">' + (g.id + 1) + "</td><td><strong>" + esc((PEOPLE[g.members[0]] || {}).name || g.label) + "</strong>" + (flags ? ' <span class="warn-mark" title="a member has an identity flag">⚠</span>' : "") + "</td>" + (placed ? "<td>" + esc(g.affiliations[0] || "") + "</td>" : "") +
-        "<td>" + g.works.length + "</td><td>" + g.other.count + "</td><td>" + mixBar(TIES.groups[g.id].threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
+        "<td>" + ofAll(has, ALL.groups[g.id]) + "</td><td>" + g.other.count + "</td><td>" + mixBar(has.threads) + "</td><td class=\"meta\">" + (ys.length ? Math.min.apply(null, ys) + (Math.max.apply(null, ys) > Math.min.apply(null, ys) ? "–" + Math.max.apply(null, ys) : "") : "") +
         "</td><td>" + g.members.slice(0, 4).map(function(a){ return esc((PEOPLE[a] || {}).name || a); }).join(", ") + (g.members.length > 4 ? " +" + (g.members.length - 4) : "") + "</td></tr>";
     }).join("") + "</tbody></table>";
 }
 
 if (GROUPS.length) addTab("groups", "Research groups", function(){
+  countWorks();
   const legend = ORDER.map(function(t){ return '<span><span class="sw" style="--c:' + tcol(t) + '"></span>' + esc(THREADS[t].name) + "</span>"; }).join("") +
-    '<span><svg width="26" height="14" aria-hidden="true"><circle cx="13" cy="7" r="4" fill="var(--muted)"/><circle cx="13" cy="7" r="6.5" fill="none" stroke="var(--muted)" stroke-width="1.5" opacity=".6"/></svg> ring = other survey papers</span>' +
+    '<span><svg width="26" height="14" aria-hidden="true"><circle cx="13" cy="7" r="4" fill="var(--muted)"/><circle cx="13" cy="7" r="6.5" fill="none" stroke="var(--muted)" stroke-width="1.5" opacity=".6"/></svg> ring = found but not on the map</span>' +
     '<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" class="glink co" stroke-width="2.4"/></svg> co-authored works</span>' +
     '<span><svg width="30" height="10" aria-hidden="true"><path d="M0 5H30" class="glink ci" stroke-width="1.2"/></svg> citations</span>';
   return '<div class="gview">' +
@@ -252,8 +264,8 @@ if (GROUPS.length) addTab("groups", "Research groups", function(){
       '<button class="chip" data-mode="people" aria-pressed="' + (gstate.mode === "people") + '">People</button></div>' +
       '<label class="tog"><input type="checkbox" id="gco"' + (gstate.coauth ? " checked" : "") + "> co-authorship</label>" +
       '<label class="tog"><input type="checkbox" id="gci"' + (gstate.cites ? " checked" : "") + "> all citation links</label>" +
-      '<span class="group"><span class="lbl">Min. mapped works</span><select id="gmin">' + [1, 2, 3].map(function(n){ return '<option value="' + n + '"' + (gstate.min === n ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></span>" +
-      '<span class="hint">Thread chips and search above filter this view too.</span></div>' +
+      '<span class="group"><span class="lbl">Min. works shown</span><select id="gmin">' + [1, 2, 3].map(function(n){ return '<option value="' + n + '"' + (gstate.min === n ? " selected" : "") + ">" + n + "</option>"; }).join("") + "</select></span>" +
+      '<span class="hint">The filters above apply here too.</span></div>' +
     '<div class="gmain"><div class="board"><div class="scroller scrolls"><svg id="gsvg" role="img" aria-label="Network of research groups"></svg></div><div class="legend">' + legend + "</div></div>" +
     '<aside class="detail" id="ginfo" aria-live="polite"></aside>' +
     '<div class="tablewrap card scrolls">' + gtableHTML() + "</div></div></div>";

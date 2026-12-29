@@ -1,13 +1,13 @@
 // Atlas modules share one scope: atlas.py joins them, in the order of its MODULES,
-// into a single <script>. A module adds a view with addTab(), reacts to the shared
-// filters through ON_FILTER, to the selected work through ON_SELECT and to another width
-// of the window through ON_RESIZE, and reads only DATA. What can be worked out without
-// the page is in text.js, layout.js, filter.js and ties.js.
+// into a single <script>. A module adds a tab with addTab(), reacts to the shared
+// filters and to the selected work through ON_FILTER and to another width of the window
+// through ON_RESIZE, and reads only DATA. What can be worked out without the page is in
+// text.js, layout.js, filter.js and ties.js.
 const P = Object.create(null); DATA.papers.forEach(function(p){ P[p.key] = p; });
 const OUT = {}, IN = {};
 DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[1]] = IN[e[1]] || []).push(e[0]); });
 const ORDER = DATA.threads.map(function(t){ return t.id; });
-const THREADS = {}; DATA.threads.forEach(function(t, i){ THREADS[t.id] = Object.assign({color: "var(--c" + (i % 10) + ")"}, t); });
+const THREADS = {}; DATA.threads.forEach(function(t, i){ THREADS[t.id] = Object.assign({color: t.id ? "var(--c" + (i % 10) + ")" : "var(--muted)"}, t); });
 const labelled = function(style){ return Object.assign({}, style, {label: style.label || words(style.facet)}); };
 const SHAPE = labelled(Object.assign({map: {}}, DATA.shape));
 const RING = labelled(Object.assign({solid: [], dashed: []}, DATA.ring));
@@ -24,9 +24,12 @@ const ringOf = function(p){
   const v = RING.facet ? p.facets[RING.facet] : null;
   return RING.solid.indexOf(v) >= 0 ? "solid" : RING.dashed.indexOf(v) >= 0 ? "dashed" : null;
 };
+const swatch = function(p){ return '<span class="sw' + (p.read ? "" : " unread") + '"></span>'; };
+const gradeOf = function(p){ return p.grade ? "grade " + p.grade : "not graded"; };
+const byline = function(p){ return esc(p.authors[0] || "") + (p.authors.length > 1 ? " et al." : ""); };
 function refChip(k){
   const p = P[k]; if (!p) return "";
-  return '<button class="ref" data-k="' + k + '" style="--c:' + tcol(p.thread) + '"><span class="sw"></span>' + esc(p.short) + ' <span class="meta">' + p.year + "</span></button>";
+  return '<button class="ref" data-k="' + esc(k) + '" style="--c:' + tcol(p.thread) + '">' + swatch(p) + esc(p.short) + ' <span class="meta">' + (p.year || "") + "</span></button>";
 }
 
 const md = function(s){ return rich(s, refChip); };
@@ -37,11 +40,11 @@ const store = {
 };
 const NSKEY = "atlas." + (DATA.id || "survey") + ".";
 // What the user has chosen; filter.js says what each part of it that filters means.
-const state = {threads: new Set(ORDER), facets: [], q: "", allLinks: false,
-  sel: store.get(NSKEY + "sel") || DATA.initial || (DATA.papers[0] || {}).key, tab: store.get(NSKEY + "tab") || ""};
+const state = {threads: new Set(ORDER), cut: DATA.cut, facets: [], q: "", allLinks: false,
+  sel: store.get(NSKEY + "sel") || DATA.initial || (DATA.papers[0] || {}).key, tab: store.get(NSKEY + "tab") || "", view: store.get(NSKEY + "view")};
 if (!P[state.sel]) state.sel = DATA.initial || (DATA.papers[0] || {}).key;
-state.highlight = null;   // Set of work keys another view asked the timeline to mark
-const ON_FILTER = [], ON_SELECT = [], ON_RESIZE = [];
+state.highlight = null;   // Set of work keys a view asked the others to mark
+const ON_FILTER = [], ON_RESIZE = [];
 let drawnAt = window.innerWidth;
 window.addEventListener("resize", function(){
   if (window.innerWidth === drawnAt) return;
@@ -70,10 +73,14 @@ function renderTab(){
 $("#h1").textContent = DATA.title;
 $("#eyebrow").textContent = DATA.eyebrow || "";
 $("#lede").textContent = DATA.lede || "";
-(function(){
-  const m = DATA.papers.filter(function(p){ return !p.background; });
-  const bits = ["<span><b>" + DATA.papers.length + "</b> works on the map</span>",
-                "<span><b>" + DATA.edges.length + "</b> citation links among them</span>"];
+// What the filters leave, in numbers.
+ON_FILTER.push(function(){
+  const works = DATA.papers.filter(function(p){ return shown(p, state); }), m = works.filter(function(p){ return !p.background; }), all = DATA.papers.length;
+  const undated = works.filter(function(p){ return !p.year; }).length;
+  const bits = ["<span><b>" + works.length + "</b> " + (works.length < all ? "of " + all + " " : "") + "works</span>",
+                "<span><b>" + works.filter(function(p){ return p.read; }).length + "</b> read in depth</span>",
+                "<span><b>" + DATA.edges.filter(function(e){ return shown(P[e[0]], state) && shown(P[e[1]], state); }).length + "</b> citation links among them</span>"];
+  if (undated) bits.push("<span><b>" + undated + "</b> without a year, only in the ranked list</span>");
   if (SHAPE.facet){
     const counts = (SHAPE.values || []).map(function(v){ return [m.filter(function(p){ return p.facets[SHAPE.facet] === v; }).length, v]; })
       .filter(function(c){ return c[0]; }).map(function(c){ return "<b>" + c[0] + "</b> " + esc(words(c[1])); });
@@ -81,11 +88,37 @@ $("#lede").textContent = DATA.lede || "";
   }
   if (RING.facet) bits.push("<span><b>" + m.filter(function(p){ return ringOf(p); }).length + "</b> of " + m.length + " " + esc(RING.label) + "</span>");
   $("#stats").innerHTML = bits.join("");
-})();
+});
 
 function applyFilters(){ ON_FILTER.forEach(function(f){ f(); }); }
 
 // ---------- controls ----------
+// One of several: radio buttons that look like chips. options: {id, name}. Returns what
+// makes them show another choice.
+function choice(host, options, chosen, pick){
+  host.setAttribute("role", "radiogroup");
+  host.insertAdjacentHTML("beforeend", options.map(function(o){
+    return '<label class="chip one"><input type="radio" name="' + host.id + '" value="' + esc(o.id) + '"' + (o.id === chosen ? " checked" : "") + "> " + esc(o.name) + ' <b class="count"></b></label>';
+  }).join(""));
+  host.querySelectorAll("input").forEach(function(input, i){ input.onchange = function(){ pick(options[i].id); }; });
+  return function(id){ options.forEach(function(o, i){ host.querySelectorAll("input")[i].checked = o.id === id; }); };
+}
+// Draws anew what is in the box. The keyboard stays at the same work.
+function keepFocus(box, draw){
+  const at = box.contains(document.activeElement) && document.activeElement.closest("[data-k]"), key = at && at.dataset.k;
+  draw();
+  const now = at && box.querySelector('[data-k="' + CSS.escape(key) + '"]');
+  if (now) (now.querySelector("button") || now).focus({preventScroll: true});
+}
+const CUTS = DATA.cuts.map(function(c){ return {id: c.from, name: c.name}; });
+choice($("#cuts"), CUTS, state.cut, function(from){ state.cut = from; applyFilters(); });
+// How many works each of them would show, with all the other filters as they are.
+ON_FILTER.push(function(){
+  $("#cuts").querySelectorAll(".count").forEach(function(count, i){
+    const on = Object.assign({}, state, {cut: CUTS[i].id});
+    count.textContent = DATA.papers.filter(function(p){ return shown(p, on); }).length;
+  });
+});
 function facetFilter(facet){ const f = {facet: facet, chosen: new Set()}; state.facets.push(f); return f.chosen; }
 // A facet filter: a checkbox menu of the values.
 function multiSelect(host, label, facet, values){
