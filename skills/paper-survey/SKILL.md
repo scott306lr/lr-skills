@@ -159,10 +159,11 @@ Offer next steps only as possibilities.
 
 `atlas DIR` builds `atlas.html`, an interactive page, and says which views are missing
 and how to fill them. What only you can write goes into `atlas.json`, from the findings
-in the summary and citing note keys (`note-find DIR TEXT` looks one up); `AtlasConfig` in
-`scripts/paper_survey/atlas.py` lists its keys. Map a facet to the shape of a marker and
-one to its ring. Done when it says `standard views: all present`. Give the human the path,
-and the author records it says to check.
+in the summary and citing note keys (`note-find DIR TEXT` looks one up). `atlas --help`
+shows its format with an example, and `atlas DIR` names every mistake in it at once. Map
+a facet to the shape of a marker and one to its ring. Done when it says
+`standard views: all present`. Give the human the path, and the author records it says
+to check.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.

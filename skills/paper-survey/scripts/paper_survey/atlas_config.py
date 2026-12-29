@@ -1,0 +1,369 @@
+"""atlas.json: what a person writes about the map.
+
+AtlasConfig is the one description of the format. The type checker holds the code that
+uses the file to it, `read` holds the file to it, and FORMAT tells people about it. To
+add a key, add it there, with its help.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+from dataclasses import dataclass
+from types import UnionType
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Literal,
+    TypedDict,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
+
+from paper_survey.folder import SurveyError
+from paper_survey.notes import is_label_of, mapped_notes, read_notes, survey_fields
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterator, Mapping
+
+    from paper_survey.folder import Facet, Survey
+
+
+# -- the format ------------------------------------------------------------------
+@dataclass(frozen=True)
+class _Name:
+    """Text that names something of the survey."""
+
+    sign: str  # in FORMAT
+    what: str  # in a message, after "is no"
+
+
+_WORK = _Name("KEY", "work on the map")
+_NOTE = _Name("KEY", "note of the survey")
+_THREAD = _Name("THREAD", "thread of the survey")
+_FIELD = _Name("FIELD", "field of the notes")
+_FACET = _Name("FACET", "facet of the survey")
+_VALUE = _Name("VALUE", "value of the facet")
+_MONTH = _Name("YYYY-MM", "date like 2026-01")
+
+_Work = Annotated[str, _WORK]
+_Note = Annotated[str, _NOTE]
+_Thread = Annotated[str, _THREAD]
+_Field = Annotated[str, _FIELD]
+_Facet = Annotated[str, _FACET]
+_Value = Annotated[str, _VALUE]
+_Month = Annotated[str, _MONTH]
+
+
+class _Style(TypedDict):
+    facet: _Facet
+
+
+class Shape(_Style, total=False):
+    label: Annotated[str, "in place of the name of the facet"]
+    map: dict[_Value, Literal["circle", "diamond", "half", "square", "dot"]]
+
+
+class Ring(_Style, total=False):
+    label: Annotated[str, "in place of the name of the facet"]
+    solid: Annotated[list[_Value], "values with a solid ring"]
+    dashed: Annotated[list[_Value], "values with a dashed one"]
+
+
+class Badge(_Style, total=False):
+    label: Annotated[str, "in place of the name of the facet"]
+    map: dict[_Value, str]
+
+
+class Filter(_Style, total=False):
+    label: Annotated[str, "in place of the name of the facet"]
+
+
+class Card(TypedDict, total=False):
+    title: str
+    body: str
+    thread: Annotated[_Thread, "gives the card its colour"]
+    refs: Annotated[list[_Work], "the works it rests on"]
+
+
+class Row(TypedDict, total=False):
+    cells: list[str | float]
+    refs: list[_Work]
+
+
+class Table(TypedDict, total=False):
+    title: Annotated[str, "the title of the tab"]
+    columns: list[str]
+    rows: list[Row]
+
+
+class Cards(TypedDict, total=False):
+    progression: Annotated[
+        dict[_Thread, list[tuple[_Work, str]]],
+        "how the state of the art moved, step by step",
+    ]
+    progressionTitle: Annotated[str, "another title for that tab"]
+    insights: list[Card]
+    open: Annotated[list[Card], "in place of the open questions of SUMMARY.md"]
+    possibilities: Annotated[list[Card], "in place of those of SUMMARY.md"]
+    methods: Annotated[list[Card], "methods and benchmarks"]
+    methodsTitle: Annotated[str, "another title for that tab"]
+    table: Annotated[Table, "any table, such as ideas against evidence"]
+
+
+class AtlasConfig(TypedDict, total=False):
+    title: Annotated[str, "the heading of the page"]
+    eyebrow: Annotated[str, "the small line above it, else the question"]
+    lede: Annotated[str, "the lines below it"]
+    footer: Annotated[str, "the last lines of the page"]
+    initial: Annotated[_Work, "the work that is open at first"]
+    shape: Annotated[Shape, "a facet as the shape of a marker"]
+    ring: Annotated[Ring, "a facet as the ring around it"]
+    badge: Annotated[Badge, "a facet as a sign after its label"]
+    filters: Annotated[list[Filter], "facets to filter by"]
+    background_threads: Annotated[
+        list[_Thread], "lanes of works that need no deep read"
+    ]
+    detail: Annotated[
+        list[_Field],
+        "what to show of a note, else Problem, the survey's own, Claim, Limitations",
+    ]
+    shorts: Annotated[dict[_Note, str], "the label of a work on the timeline"]
+    roles: Annotated[dict[_Note, str], "its role in the field"]
+    dates: Annotated[dict[_Note, _Month], "when it appeared, else as arXiv or S2 say"]
+    cards: Annotated[Cards, "the tabs below the map"]
+
+
+EXAMPLE = """\
+{
+  "title": "Speculative decoding at large batch sizes",
+  "shape": {"facet": "control", "map": {"fixed": "circle", "adaptive": "diamond"}},
+  "ring": {"facet": "evidence", "solid": ["measured"], "dashed": ["modelled"]},
+  "roles": {"smith2025fast": "First to tie the draft length to the batch size"},
+  "cards": {
+    "progression": {"A": [["smith2025fast", "Look the length up in a **table**"],
+                          ["jones2026tuned", "Correct the table online"]]},
+    "insights": [{"title": "Both want the same spare compute",
+                  "body": "A rejected token costs real work [@smith2025fast].",
+                  "thread": "A", "refs": ["smith2025fast", "jones2026tuned"]}],
+    "table": {"title": "Options", "columns": ["Option", "Speedup"],
+              "rows": [{"cells": ["Table", "1.3x"], "refs": ["smith2025fast"]}]}
+  }
+}
+"""
+
+
+def _parts(form: object) -> tuple[object, tuple[object, ...]]:
+    """A type without its annotations, and those."""
+    if get_origin(form) is Annotated:
+        plain, *notes = cast("tuple[object, ...]", get_args(form))
+        return plain, tuple(notes)
+    return form, ()
+
+
+def _inside(form: object) -> tuple[object, ...]:
+    return cast("tuple[object, ...]", get_args(form))
+
+
+def _name(form: object) -> _Name | None:
+    return next((n for n in _parts(form)[1] if isinstance(n, _Name)), None)
+
+
+def _keys(block: object) -> dict[str, object]:
+    """The keys of a TypedDict, each with its type."""
+    hints = get_type_hints(cast("type", block), include_extras=True)
+    return cast("dict[str, object]", hints)
+
+
+def _needed(block: object) -> frozenset[str]:
+    """The keys that a TypedDict must have."""
+    return cast("type[_Style]", block).__required_keys__
+
+
+# -- telling people ---------------------------------------------------------------
+def _sign(form: object) -> str:
+    """How FORMAT writes a type."""
+    plain, _ = _parts(form)
+    name, origin = _name(form), get_origin(plain)
+    parts = [_sign(part) for part in _inside(plain) if origin is not Literal]
+    if name:
+        return name.sign
+    if is_typeddict(plain):
+        return cast("type", plain).__name__.upper()
+    if origin is Literal:
+        return "|".join(map(str, _inside(plain)))
+    if origin is dict:
+        return f"{{{': '.join(parts)}, ...}}"
+    if origin is list:
+        return f"[{parts[0]}, ...]"
+    if origin is tuple:
+        return f"[{', '.join(parts)}]"
+    return " or ".join(parts) or ("TEXT" if plain is str else "NUMBER")
+
+
+def _blocks(form: object) -> Iterator[object]:
+    """Every TypedDict in a type, itself included, the outer before the inner."""
+    plain, _ = _parts(form)
+    if is_typeddict(plain):
+        yield plain
+    inner = _keys(plain).values() if is_typeddict(plain) else _inside(plain)
+    for part in inner:
+        yield from _blocks(part)
+
+
+def _described() -> str:
+    lines: list[str] = []
+    for block in dict.fromkeys(_blocks(AtlasConfig)):
+        if lines:
+            lines += ["", _sign(block)]
+        for key, form in _keys(block).items():
+            helps = [note for note in _parts(form)[1] if isinstance(note, str)]
+            if key in _needed(block):
+                helps.append("always needed")
+            lines.append("  # ".join([f"  {key:18} {_sign(form)}", *helps]))
+    return "\n".join(lines)
+
+
+SEE_FORMAT = "`survey.py atlas --help` shows how to write atlas.json"
+FORMAT = f"""\
+atlas.json, in the folder of the survey, holds what only a person can say about the map.
+It is optional, and so is almost every key in it:
+
+{_described()}
+
+A KEY is the name of a note without '@' and '.md', and note-find looks one up. The text
+of a card, a step or a cell may use **bold**, `code` and [@KEY], a link to that work.
+
+Example:
+
+{EXAMPLE}"""
+
+
+# -- reading it -------------------------------------------------------------------
+_FEW = 12  # names that fit in a message
+_LONG = 40  # characters of a value that do
+
+
+def _shown(value: object) -> str:
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= _LONG else f"{text[:_LONG]}…"
+
+
+def _without_nulls(value: object) -> object:
+    """A JSON value without the keys whose value is null: they say nothing."""
+    if isinstance(value, dict):
+        rows = cast("dict[str, object]", value).items()
+        return {key: _without_nulls(part) for key, part in rows if part is not None}
+    if isinstance(value, list):
+        return [_without_nulls(part) for part in cast("list[object]", value)]
+    return value
+
+
+class _Check:
+    """Holds a JSON value to a type of the format, and names what does not fit."""
+
+    def __init__(self, survey: Survey) -> None:
+        config, notes = survey.config, read_notes(survey)
+        labels = (label for n in notes for label in (*n.fields, *n.interrogation))
+        self._facets: Mapping[str, Facet] = config.facets
+        self._known: dict[_Name, Collection[str]] = {
+            _WORK: [note.key for note in mapped_notes(survey)],
+            _NOTE: [note.key for note in notes],
+            _THREAD: config.threads,
+            _FACET: config.facets,
+            _FIELD: dict.fromkeys([*survey_fields(config), *labels]),
+        }
+
+    def mistakes(
+        self, value: object, form: object, at: str = "", facet: object = None
+    ) -> Iterator[str]:
+        """What is wrong with the value at this place, each mistake with its own place.
+        `facet` is the one whose values may stand here."""
+        plain, _ = _parts(form)
+        inner, origin = _inside(plain), get_origin(plain)
+        here = at or "atlas.json"
+        plain_kinds = inner if origin is UnionType else (plain,)
+        block = is_typeddict(plain)
+        want = f"{{{', '.join(_keys(plain))}}}" if block else _sign(form)
+        misfit = f"{here}: want {want}, got {_shown(value)}"
+        if isinstance(value, dict) and (block or origin is dict):
+            stated = cast("dict[str, object]", value)
+            keys = _keys(plain) if block else {}
+            if keys:
+                facet = stated.get("facet")
+                lacks = sorted(_needed(plain) - stated.keys())
+                yield from (f"{here}: needs {key!r}" for key in lacks)
+            for key, part in stated.items():
+                where = f"{at}.{key}" if at else key
+                if not keys:
+                    yield from self._misnamed(key, _name(inner[0]), here, facet)
+                    yield from self.mistakes(part, inner[1], where, facet)
+                elif key in keys:
+                    yield from self.mistakes(part, keys[key], where, facet)
+                else:
+                    yield f"{here}: no key {key!r} here (allowed: {', '.join(keys)})"
+        elif isinstance(value, list) and origin in {list, tuple}:
+            parts = cast("list[object]", value)
+            forms = inner * len(parts) if origin is list else inner
+            if len(forms) != len(parts):
+                yield misfit
+                return
+            for i, (part, part_form) in enumerate(zip(parts, forms, strict=True)):
+                yield from self.mistakes(part, part_form, f"{at}[{i}]", facet)
+        elif isinstance(value, str) and str in plain_kinds:
+            yield from self._misnamed(value, _name(form), here, facet)
+        elif isinstance(value, bool) or not (
+            (origin is Literal and value in inner)
+            or (float in plain_kinds and isinstance(value, int | float))
+        ):
+            yield misfit
+
+    def _misnamed(
+        self, text: str, name: _Name | None, at: str, facet: object
+    ) -> Iterator[str]:
+        """The mistake, if any, in text that must be a name of this kind."""
+        if not name:
+            return
+        known = self._known.get(name, ())
+        if name is _VALUE:
+            if not isinstance(facet, str) or facet not in self._facets:
+                return  # the facet is the mistake
+            known = self._facets[facet].values
+        fits = text in known
+        if name is _FIELD:
+            fits = any(is_label_of(label, text) for label in known)
+        if name is _MONTH:
+            fits = re.fullmatch(r"\d{4}(-(0?[1-9]|1[0-2]))?", text) is not None
+        if fits:
+            return
+        few = len(known) <= _FEW
+        offer = known if few else difflib.get_close_matches(text, known)
+        hint = f" ({'there are' if few else 'close'}: {', '.join(offer)})"
+        if not offer:
+            hint = ""
+        if name is _WORK and text in self._known[_NOTE]:
+            hint = " (its note is on no thread)"
+        yield f"{at}: {text!r} is no {name.what}{hint}"
+
+
+def read(survey: Survey) -> AtlasConfig:
+    """What atlas.json says, {} when there is none. Raises SurveyError with every
+    mistake in it. A key that is null counts as left out."""
+    path = survey.files.atlas_config
+    if not path.is_file():
+        return {}
+    try:
+        said = cast("object", json.loads(path.read_text(encoding="utf-8")))
+    except ValueError as e:
+        msg = f"{path} is no valid JSON: {e}\n{SEE_FORMAT}"
+        raise SurveyError(msg) from e
+    stated = _without_nulls(said)
+    mistakes = list(_Check(survey).mistakes(stated, AtlasConfig))
+    if mistakes:
+        count = f"atlas not written: {len(mistakes)} mistake(s) in {path}"
+        raise SurveyError("\n".join([*mistakes, count, SEE_FORMAT]))
+    return cast("AtlasConfig", stated)

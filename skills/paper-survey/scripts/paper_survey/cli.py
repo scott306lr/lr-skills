@@ -15,7 +15,17 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
-from paper_survey import atlas, notes, repos, s2, seed, status, trace, triage
+from paper_survey import (
+    atlas,
+    atlas_config,
+    notes,
+    repos,
+    s2,
+    seed,
+    status,
+    trace,
+    triage,
+)
 from paper_survey.folder import DIRECTIONS, Config, Facet, Survey, SurveyError, Thread
 from paper_survey.world import World, next_step, say, warn
 
@@ -502,13 +512,15 @@ def parser() -> argparse.ArgumentParser:
         "check that the notes are complete, and record what was read",
     )
 
-    _ = add(
+    p = add(
         "atlas",
         "DIR",
         lambda args, world: atlas.atlas(_open(args, world), world),
         "build the interactive map",
         "It says which of its views are still missing, and how to fill them.",
     )
+    p.formatter_class = argparse.RawDescriptionHelpFormatter
+    p.epilog = atlas_config.FORMAT
     p = add(
         "atlas-diff",
         "DIR PAGE",

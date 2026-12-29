@@ -9,20 +9,19 @@ SUMMARY.md into cards, by itself.
 
 The page is assembled from assets/atlas/: page.html (markup), *.css, and the
 JS modules in MODULES order, sharing one scope. To add a view, write a module
-that calls addTab() (see core.js), add it to MODULES, and feed it from build().
+that calls addTab() (see core.js), add it to MODULES, and feed it from _page().
 
 What lands on the map: every note whose frontmatter `thread:` names a thread
 of the survey. Detail fields come from the note's `## Survey fields` and
 `## Interrogation` bullets.
 
-What a person writes is in atlas.json, and only they write there. It is optional; so
-is every key in it. AtlasConfig below lists them. A section of cards in it is used in
-place of the list in the summary.
+What a person writes is in atlas.json, and only they write there. atlas_config.py has
+its format, and a mistake in it stops the build before S2 is asked for anything: so a
+renamed note, say, cannot silently drop a card's link. A section of cards in it is
+used in place of the list in the summary.
 
-Every KEY in it is a note key (the filename without '@' and '.md'). Unknown keys,
-threads or facet values fail the build with a list, so a renamed note cannot
-silently drop a card's link. The output is a single self-contained page (the
-template loads only Google Fonts) that the Artifact tool can publish as-is.
+The output is a single self-contained page (the template loads only Google Fonts) that
+the Artifact tool can publish as-is.
 """
 
 from __future__ import annotations
@@ -31,8 +30,9 @@ import html
 import json
 import re
 from collections.abc import Sized
-from typing import TYPE_CHECKING, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
+from paper_survey import atlas_config
 from paper_survey.authors import Groups, doubtful, find_groups
 from paper_survey.folder import DEEP_READ, Config, Paper, Survey, SurveyError
 from paper_survey.notes import Note, mapped_notes, survey_fields
@@ -42,6 +42,8 @@ from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
     from pathlib import Path
+
+    from paper_survey.atlas_config import AtlasConfig, Card, Cards, Filter, Shape
 
 ASSETS = SKILL / "assets" / "atlas"
 STYLES = ["base.css", "groups.css"]
@@ -86,71 +88,9 @@ SUMMARY_SECTIONS: dict[Literal["open", "possibilities"], str] = {
     "open": r"open questions",
     "possibilities": r"possibilit",
 }
-SHAPES = {"circle", "diamond", "half", "square", "dot"}
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
 MID_YEAR = 6  # the month a work is drawn at when only its year is known
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}
-
-
-# -- atlas.json ----------------------------------------------------------------
-class Card(TypedDict, total=False):
-    title: str
-    body: str  # may use **bold** and `code`
-    thread: str  # insights only
-    refs: list[str]  # note keys
-
-
-class TableRow(TypedDict, total=False):
-    cells: list[str]
-    refs: list[str]
-
-
-class Table(TypedDict, total=False):
-    title: str
-    columns: list[str]
-    rows: list[TableRow]
-
-
-class Cards(TypedDict, total=False):
-    progression: dict[str, list[tuple[str, str]]]  # thread -> [note key, text] steps
-    insights: list[Card]
-    open: list[Card]
-    possibilities: list[Card]  # untested directions
-    methods: list[Card]
-    table: Table
-
-
-class FacetStyle(TypedDict, total=False):
-    """How the timeline shows a facet. `map` is for shape (value -> one of SHAPES)
-    and badge (value -> short marker after the label); `solid` and `dashed` list
-    the values that get such a ring."""
-
-    facet: str
-    label: str
-    map: dict[str, str]
-    solid: list[str]
-    dashed: list[str]
-    values: list[str]  # filled in by the build
-
-
-class AtlasConfig(TypedDict, total=False):
-    title: str
-    eyebrow: str
-    lede: str
-    footer: str
-    initial: str  # the note key selected first
-    shape: FacetStyle
-    ring: FacetStyle
-    badge: FacetStyle
-    filters: list[FacetStyle]  # extra facet filters, also shown as detail pills
-    background_threads: list[str]  # lanes of context works (no "not deep-read" flag)
-    # Detail-panel order; by default Problem, the survey's fields, Claim, Limitations.
-    detail: list[str]
-    # Per-paper overrides, by note key. Dates are "YYYY-MM".
-    shorts: dict[str, str]
-    roles: dict[str, str]
-    dates: dict[str, str]
-    cards: Cards
 
 
 # -- the works on the map --------------------------------------------------------
@@ -213,7 +153,7 @@ def _work(
     reading_pass = note.reading_pass
     if paper and not stated.get("pass"):
         reading_pass = paper.reading_pass
-    role = (cfg.get("roles") or {}).get(note.key, "")
+    role = cfg.get("roles", {}).get(note.key, "")
     if paper and not role and reading_pass < DEEP_READ:
         role = _shortened(paper.abstract, 320)
     detail = {name: note.answer(name)[:600] for name in _detail(cfg, config)}
@@ -222,7 +162,7 @@ def _work(
         "key": note.key,
         "thread": note.thread,
         "title": title,
-        "short": (cfg.get("shorts") or {}).get(note.key)
+        "short": cfg.get("shorts", {}).get(note.key)
         or stated.get("short")
         or short_label(title),
         "year": year,
@@ -237,7 +177,7 @@ def _work(
         "url": paper.url if paper else "",
         "pass": reading_pass,
         "counter": stated.get("counter", "").lower() == "true",
-        "background": note.thread in (cfg.get("background_threads") or []),
+        "background": note.thread in cfg.get("background_threads", []),
         "role": role,
         "facets": {name: stated.get(name, "") for name in config.facets},
         "fields": {name: answer for name, answer in detail.items() if answer},
@@ -249,141 +189,81 @@ def _detail(cfg: AtlasConfig, config: Config) -> list[str]:
     return cfg.get("detail") or standard
 
 
-# -- checking atlas.json -----------------------------------------------------------
-def _card_errors(cards: Cards, keys: Collection[str], config: Config) -> list[str]:
-    """Threads and note keys that cards name and the map does not have."""
-    refs: list[tuple[str, str]] = []  # (where, note key)
-    threads: list[tuple[str, str]] = []
-    for thread, steps in (cards.get("progression") or {}).items():
-        threads.append(("cards.progression", thread))
-        refs += [(f"cards.progression.{thread}", key) for key, _ in steps]
-    sections = {
-        "insights": cards.get("insights"),
-        "open": cards.get("open"),
-        "possibilities": cards.get("possibilities"),
-    }
-    for name, section in sections.items():
-        for i, card in enumerate(section or []):
-            where = f"cards.{name}[{i}]"
-            refs += [(where, key) for key in card.get("refs") or []]
-            if card.get("thread"):
-                threads.append((where, card.get("thread", "")))
-    for i, row in enumerate((cards.get("table") or {}).get("rows") or []):
-        refs += [(f"cards.table.rows[{i}]", key) for key in row.get("refs") or []]
-    return [
-        *(
-            f"{at}: unknown thread {t!r}"
-            for at, t in threads
-            if t not in config.threads
-        ),
-        *(f"{at}: unknown note key {key!r}" for at, key in refs if key not in keys),
-    ]
-
-
-def _style_errors(cfg: AtlasConfig, config: Config) -> list[str]:
-    """Facets and facet values that a style names and the survey does not have."""
-    styles = {
-        name: style
-        for name, style in (
-            ("shape", cfg.get("shape")),
-            ("ring", cfg.get("ring")),
-            ("badge", cfg.get("badge")),
-            *((f"filters[{i}]", f) for i, f in enumerate(cfg.get("filters") or [])),
-        )
-        if style
-    }
-    errors: list[str] = []
-    for name, style in styles.items():
-        facet = style.get("facet", "")
-        if facet not in config.facets:
-            has = list(config.facets)
-            errors.append(f"{name}.facet {facet!r} is not a facet of the survey {has}")
-            continue
-        values = config.facets[facet].values
-        used = {
-            *(style.get("map") or {}),
-            *(style.get("solid") or []),
-            *(style.get("dashed") or []),
-        }
-        errors += [
-            f"{name}: value {v!r} is not in facet {facet} {sorted(values)}"
-            for v in sorted(used - set(values))
-        ]
-    shapes = (cfg.get("shape") or {}).get("map") or {}
-    errors += [
-        f"shape.map: unknown shape {shape!r} (use {sorted(SHAPES)})"
-        for shape in shapes.values()
-        if shape not in SHAPES
-    ]
-    return errors
-
-
 # -- building the page's data --------------------------------------------------------
-def build(
-    survey: Survey, cfg: AtlasConfig, groups: Groups, today: float
-) -> tuple[dict[str, object], list[str], list[str]]:
-    """The page's data, the errors that forbid it, and warnings. `today` is in years,
-    as 2026.5."""
+class _Mapped(NamedTuple):
+    works: dict[str, dict[str, object]]  # by note key
+    key_of: dict[str, str]  # paper id -> note key
+    warnings: list[str]
+
+
+def _mapped(survey: Survey, cfg: AtlasConfig) -> _Mapped:
+    """The works on the map, as the page has them but for their people."""
     config = survey.config
-    if not config.threads:
-        add = next_step("adds one", "init", survey.dir, "--thread", "ID:NAME")
-        return {}, [f"the survey has no threads\n{add}"], []
-    errors: list[str] = []
-    warnings: list[str] = []
-    works: dict[str, dict[str, object]] = {}  # by note key
-    key_of: dict[str, str] = {}  # paper id -> note key
+    undated: list[str] = []
+    mapped = _Mapped({}, {}, [])
     for note in mapped_notes(survey):
         paper = survey.get(note.paper_id)
         if paper:
-            key_of[paper.id] = note.key
+            mapped.key_of[paper.id] = note.key
         else:
-            warnings.append(
-                f"@{note.key}: no paper of the survey has its s2id; taken as it is"
-            )
-        date = _date(note, paper, (cfg.get("dates") or {}).get(note.key, ""))
+            unknown = f"@{note.key}: no paper of the survey has its s2id"
+            mapped.warnings.append(f"{unknown}; taken as it is")
+        date = _date(note, paper, cfg.get("dates", {}).get(note.key, ""))
         if date:
-            works[note.key] = _work(note, paper, date, cfg, config)
+            mapped.works[note.key] = _work(note, paper, date, cfg, config)
         else:
             fix = f"add dates.{note.key} = 'YYYY-MM' to atlas.json"
-            errors.append(f"@{note.key}: no year ({fix})")
-
-    cards = cfg.get("cards") or {}
-    first = cfg.get("initial")
-    errors += _card_errors(cards, works, config) + _style_errors(cfg, config)
-    if first and first not in works:
-        errors.append(f"initial: unknown note key {first!r}")
-    lanes = {work["thread"] for work in works.values()}
+            undated.append(f"@{note.key}: no year ({fix})")
+    if undated:
+        msg = "\n".join([*undated, f"atlas not written: {len(undated)} without a year"])
+        raise SurveyError(msg)
+    lanes = {work["thread"] for work in mapped.works.values()}
     if len(lanes) > THREAD_COLOURS:
         note_on_colours = (
             f"{len(lanes)} threads but {THREAD_COLOURS} thread colours: lanes past the "
             f"{THREAD_COLOURS}th reuse colours; merge threads, or tell them apart by "
             "name"
         )
-        warnings.append(note_on_colours)
-    blank = [f"@{key}" for key, w in works.items() if not w["fields"] and not w["role"]]
+        mapped.warnings.append(note_on_colours)
+    works = mapped.works.items()
+    blank = [f"@{key}" for key, w in works if not w["fields"] and not w["role"]]
     if blank:
         shown = ", ".join(blank[:8]) + (" …" if len(blank) > len(blank[:8]) else "")
-        warnings.append(f"{len(blank)} mapped work(s) have no detail fields: {shown}")
-    if errors:
-        return {}, errors, warnings
+        mapped.warnings.append(
+            f"{len(blank)} mapped work(s) have no detail fields: {shown}"
+        )
+    return mapped
 
-    cards, unused = _with_summary(cards, survey, works)
-    warnings += unused
+
+def _page(
+    survey: Survey, cfg: AtlasConfig, mapped: _Mapped, groups: Groups, today: float
+) -> tuple[dict[str, object], list[str]]:
+    """The page's data, and what of the cards is not shown. `today` is in years, as
+    2026.5."""
+    config, works, key_of = survey.config, mapped.works, mapped.key_of
+    lanes = {work["thread"] for work in works.values()}
+    cards, unused = _with_summary(cfg.get("cards", {}), survey, works)
+    steps = {t: s for t, s in cards.get("progression", {}).items() if s}
+    unused += [
+        f"cards.progression.{thread} is not shown: no work on the map is of that thread"
+        for thread in steps
+        if thread not in lanes
+    ]
+    cards["progression"] = {t: s for t, s in steps.items() if t in lanes}
     for key, work in works.items():
         work["people"] = groups["team"].get(key, [])
 
-    def with_values(style: FacetStyle) -> FacetStyle:
-        values = config.facets[style.get("facet", "")].values
-        return {**style, "values": list(values)}
+    def with_values(style: Shape | Filter) -> dict[str, object]:
+        return {**style, "values": list(config.facets[style["facet"]].values)}
 
     shape, ring = cfg.get("shape"), cfg.get("ring")
     data: dict[str, object] = {
         "id": re.sub(r"[^a-z0-9]+", "-", survey.dir.resolve().name.lower()).strip("-"),
         "title": cfg.get("title") or "Survey atlas",
         "eyebrow": cfg.get("eyebrow") or config.question[:160],
-        "lede": cfg.get("lede") or "",
-        "footer": cfg.get("footer") or "",
-        "initial": first or next(iter(works), None),
+        "lede": cfg.get("lede", ""),
+        "footer": cfg.get("footer", ""),
+        "initial": cfg.get("initial") or next(iter(works), None),
         "today": today,
         "threads": [
             {"id": tid, "name": t.name, "sub": t.sub}
@@ -393,10 +273,10 @@ def build(
         ],
         "shape": with_values(shape) if shape else None,
         "ring": {"solid": [], "dashed": [], **ring} if ring else None,
-        "filters": [with_values(f) for f in cfg.get("filters") or []],
+        "filters": [with_values(f) for f in cfg.get("filters", [])],
         "badge": cfg.get("badge"),
         "detail": _detail(cfg, config),
-        "cards": cards,
+        "cards": {name: section for name, section in cards.items() if section},
         "papers": list(works.values()),
         "edges": sorted(
             (key_of[citing], key_of[cited])
@@ -406,7 +286,7 @@ def build(
         "groups": groups["groups"],
         "people": groups["people"],
     }
-    return data, errors, warnings
+    return data, unused
 
 
 def missing_views(data: Mapping[str, object]) -> list[str]:
@@ -471,10 +351,10 @@ def _with_summary(
 ) -> tuple[Cards, list[str]]:
     """The cards with the lists of the summary in the sections nobody has written, and
     what of the summary is not on the page."""
-    if not survey.files.summary.is_file():
-        return cards, []
-    unused: list[str] = []
     full: Cards = {**cards}
+    unused: list[str] = []
+    if not survey.files.summary.is_file():
+        return full, unused
     lists = summary_lists(survey.files.summary.read_text(encoding="utf-8"))
     for section, items in lists.items():
         written: list[Card] = cards.get(section) or []
@@ -585,32 +465,25 @@ def render(data: Mapping[str, object]) -> str:
     )
 
 
-def _read_config(path: Path) -> AtlasConfig:
-    if not path.is_file():
-        return {}
-    try:
-        return cast("AtlasConfig", json.loads(path.read_text(encoding="utf-8")))
-    except json.JSONDecodeError as e:
-        msg = f"{path} is no valid JSON: {e}"
-        raise SurveyError(msg) from e
-
-
 def atlas(survey: Survey, world: World) -> int:
     """Build the page of a survey."""
-    cfg = _read_config(survey.files.atlas_config)
+    cfg = atlas_config.read(survey)
+    if not survey.config.threads:
+        add = next_step("adds one", "init", survey.dir, "--thread", "ID:NAME")
+        msg = f"the survey has no threads\n{add}"
+        raise SurveyError(msg)
+    mapped = _mapped(survey, cfg)
+    # Only now, as S2 may take its time.
     groups, trouble = find_groups(survey, S2(world, survey.files.cache, S2_TRIES))
     year, month = map(int, world.today().split("-")[:2])
     today = year + (month - 0.5) / 12
-    data, errors, warnings = build(survey, cfg, groups, today)
+    data, unused = _page(survey, cfg, mapped, groups, today)
+    warnings = [*mapped.warnings, *unused]
     if trouble:
         missed = f"the research groups lack what S2 did not answer ({trouble})"
         warnings.append(f"{missed}; build again later for the rest")
     for warning in warnings:
         warn(f"warning: {warning}")
-    if errors:
-        warn("\n".join(f"error: {e}" for e in errors))
-        warn(f"atlas not written ({len(errors)} error(s))")
-        return 1
     page = render(data)
     save_text(survey.files.atlas_page, page)
     size = {
@@ -629,6 +502,7 @@ def atlas(survey: Survey, world: World) -> int:
     gaps = missing_views(data)
     if gaps:
         say("\n".join(["standard views missing:", *(f"  - {gap}" for gap in gaps)]))
+        say(atlas_config.SEE_FORMAT)
     else:
         say("standard views: all present")
     return 0

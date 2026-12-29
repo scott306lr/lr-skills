@@ -291,6 +291,7 @@ def test_a_paper_without_a_year_needs_a_date_from_the_config(two: Map) -> None:
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build(code=1)
     assert f"@{key}: no year" in done.err
+    assert two.folder.outside.asked == []
     _ = two.build(dates={key: "2023-11", two.k1: "2020"})
     works = two.works()
     assert (works[key]["year"], works[key]["month"]) == (2023, 11)
@@ -354,13 +355,16 @@ def test_a_page_needs_no_config(two: Map) -> None:
     assert data["detail"] == asked
 
 
-def test_a_config_that_is_no_json_is_not_overwritten_or_passed_over(two: Map) -> None:
+@pytest.mark.parametrize("text", [b'{"title": "Mine",}', b'{"title": "\xff"}'])
+def test_a_config_that_is_no_json_is_not_overwritten_or_passed_over(
+    two: Map, text: bytes
+) -> None:
     config = two.folder.dir / "atlas.json"
-    _ = config.write_text('{"title": "Mine",}', encoding="utf-8")
+    _ = config.write_bytes(text)
     done = two.folder.run("atlas", code=1)
     assert "atlas.json is no valid JSON: " in done.err
-    assert "line 1 column" in done.err
-    assert config.read_text(encoding="utf-8") == '{"title": "Mine",}'
+    assert "position " in done.err or "line 1 column" in done.err
+    assert config.read_bytes() == text
 
 
 def test_cards_become_tabs(two: Map) -> None:
@@ -370,66 +374,201 @@ def test_cards_become_tabs(two: Map) -> None:
     assert 'addTab("poss", "Possibilities"' in two.page()
 
 
+GUARANTEE = {"facet": "guarantee"}
+CARD = {"title": "t", "body": "b"}
+NO_WORK = "'no2026' is no work on the map (there are: "
+NO_THREAD = "'Z' is no thread of the survey (there are: A, B)"
+NO_VALUE = "'exact' is no value of the facet (there are: lossless, lossy)"
+NO_FACET = "'nope' is no facet of the survey (there are: guarantee)"
+STYLE_KEYS = "allowed: facet, label"
+
+
 @pytest.mark.parametrize(
-    ("config", "error"),
+    ("config", "mistakes"),
     [
+        # What the survey does not have.
+        ({"initial": "no2026"}, [f"initial: {NO_WORK}"]),
+        ({"shorts": {"no2026": "x"}}, ["shorts: 'no2026' is no note of the survey"]),
+        ({"roles": {"no2026": "x"}}, ["roles: 'no2026' is no note of the survey"]),
+        ({"dates": {"no2026": "2026"}}, ["dates: 'no2026' is no note of the survey"]),
+        ({"background_threads": ["A", "Z"]}, [f"background_threads[1]: {NO_THREAD}"]),
+        ({"detail": ["Seting"]}, ["detail[0]: 'Seting' is no field of the notes"]),
         (
-            {"cards": {"insights": [{"title": "t", "body": "b", "refs": ["no2026"]}]}},
-            "cards.insights[0]: unknown note key 'no2026'",
+            {"cards": {"progression": {"Z": [["no2026", "text"]]}}},
+            [
+                f"cards.progression: {NO_THREAD}",
+                f"cards.progression.Z[0][0]: {NO_WORK}",
+            ],
         ),
-        (
-            {"shape": {"facet": "guarantee", "map": {"exact": "circle"}}},
-            "shape: value 'exact' is not in facet guarantee",
-        ),
-        ({"filters": [{"facet": "nope"}]}, "filters[0].facet 'nope' is not a"),
-        (
-            {"badge": {"facet": "guarantee", "map": {"exactish": "x"}}},
-            "badge: value 'exactish' is not in facet guarantee",
-        ),
-        ({"initial": "no2026"}, "initial: unknown note key 'no2026'"),
-        (
-            {"cards": {"progression": {"Z": ""}}},
-            "cards.progression: unknown thread 'Z'",
-        ),
-        (
-            {"cards": {"progression": {"A": [["no2026", "text"]]}}},
-            "cards.progression.A: unknown note key 'no2026'",
-        ),
-        (
-            {"cards": {"insights": [{"title": "t", "body": "b", "thread": "Z"}]}},
-            "cards.insights[0]: unknown thread 'Z'",
-        ),
-        (
-            {"cards": {"open": [{"title": "t", "body": "b", "refs": ["no2026"]}]}},
-            "cards.open[0]: unknown note key 'no2026'",
-        ),
-        (
-            {"cards": {"possibilities": [{"title": "t", "body": "b", "thread": "Z"}]}},
-            "cards.possibilities[0]: unknown thread 'Z'",
+        *(
+            (
+                {"cards": {section: [{**CARD, "refs": ["no2026"], "thread": "Z"}]}},
+                [
+                    f"cards.{section}[0].refs[0]: {NO_WORK}",
+                    f"cards.{section}[0].thread: {NO_THREAD}",
+                ],
+            )
+            for section in ("insights", "open", "possibilities", "methods")
         ),
         (
             {"cards": {"table": {"rows": [{}, {"refs": ["no2026"]}]}}},
-            "cards.table.rows[1]: unknown note key 'no2026'",
+            [f"cards.table.rows[1].refs[0]: {NO_WORK}"],
         ),
-        ({"shape": {"facet": "nope"}}, "shape.facet 'nope' is not a"),
+        ({"filters": [{"facet": "nope"}]}, [f"filters[0].facet: {NO_FACET}"]),
         (
-            {"shape": {"facet": "guarantee", "map": {"lossy": "star"}}},
-            "shape.map: unknown shape 'star'",
+            {"shape": {"facet": "nope", "map": {"exact": "circle"}}},
+            [f"shape.facet: {NO_FACET}"],
         ),
         (
-            {"ring": {"facet": "guarantee", "dashed": ["exact"]}},
-            "ring: value 'exact' is not in facet guarantee",
+            {"shape": {"map": {"exact": "circle"}, **GUARANTEE}},
+            [f"shape.map: {NO_VALUE}"],
         ),
-        ({"badge": {"facet": "nope"}}, "badge.facet 'nope' is not a"),
+        ({"badge": {**GUARANTEE, "map": {"exact": "x"}}}, [f"badge.map: {NO_VALUE}"]),
+        (
+            {"ring": {**GUARANTEE, "solid": ["exact"], "dashed": ["exact"]}},
+            [f"ring.solid[0]: {NO_VALUE}", f"ring.dashed[0]: {NO_VALUE}"],
+        ),
+        # A key that the format does not have, or lacks.
+        ({"titel": "x"}, ["atlas.json: no key 'titel' here (allowed: title, eyebrow,"]),
+        (
+            {"cards": {"insight": []}},
+            ["cards: no key 'insight' here (allowed: progression, progressionTitle, "],
+        ),
+        (
+            {"cards": {"open": [CARD, {"titel": "x"}]}},
+            ["cards.open[1]: no key 'titel' here (allowed: title, body, thread, refs)"],
+        ),
+        (
+            {"shape": {**GUARANTEE, "solid": []}},
+            [f"shape: no key 'solid' here ({STYLE_KEYS}, map)"],
+        ),
+        (
+            {"filters": [{"label": "x"}]},
+            ["filters[0]: needs 'facet'"],
+        ),
+        # A value of another kind.
+        (
+            {"title": ["x"], "cards": {"insights": "text"}},
+            [
+                'title: want TEXT, got ["x"]',
+                'cards.insights: want [CARD, ...], got "text"',
+            ],
+        ),
+        (
+            {"cards": {"table": {"columns": "x"}}},
+            ['cards.table.columns: want [TEXT, ...], got "x"'],
+        ),
+        ({"title": 2026}, ["title: want TEXT, got 2026"]),
+        (
+            {"cards": {"progression": [["A", "text"]]}},
+            ["cards.progression: want {THREAD: [[KEY, TEXT], ...], ...}, got [["],
+        ),
+        (
+            {"cards": {"progression": {"A": "first this, then that, and then more"}}},
+            ['cards.progression.A: want [[KEY, TEXT], ...], got "first this,'],
+        ),
+        (
+            {"cards": {"progression": {"A": [["one"], "ab", ["a", "b", "c"]]}}},
+            [
+                'cards.progression.A[0]: want [KEY, TEXT], got ["one"]',
+                'cards.progression.A[1]: want [KEY, TEXT], got "ab"',
+                'cards.progression.A[2]: want [KEY, TEXT], got ["a", "b", "c"]',
+            ],
+        ),
+        (
+            {"cards": {"table": {"rows": [["x"]]}, "open": [{"body": None}, "x"]}},
+            [
+                'cards.table.rows[0]: want {cells, refs}, got ["x"]',
+                'cards.open[1]: want {title, body, thread, refs}, got "x"',
+            ],
+        ),
+        (
+            {"cards": {"table": {"rows": [{"cells": [True, None, 1, 1.5]}]}}},
+            [
+                "cards.table.rows[0].cells[0]: want TEXT or NUMBER, got true",
+                "cards.table.rows[0].cells[1]: want TEXT or NUMBER, got null",
+            ],
+        ),
+        (
+            {"shape": {**GUARANTEE, "map": {"lossy": "star"}}},
+            ['shape.map.lossy: want circle|diamond|half|square|dot, got "star"'],
+        ),
     ],
 )
-def test_a_config_that_names_something_unknown_builds_nothing(
-    two: Map, config: dict[str, object], error: str
+def test_every_mistake_in_a_config_is_named_and_nothing_is_built(
+    two: Map, config: dict[str, object], mistakes: list[str]
 ) -> None:
     done = two.build(**config, code=1)
-    assert f"error: {error}" in done.err
-    assert "atlas not written (1 error(s))" in done.err
+    *named, count, hint = done.err.splitlines()
+    assert len(named) == len(mistakes), named
+    for line, mistake in zip(named, mistakes, strict=True):
+        assert line.startswith(mistake)
+    assert count.startswith(f"atlas not written: {len(mistakes)} mistake(s) in ")
+    assert hint == "`survey.py atlas --help` shows how to write atlas.json"
     assert not (two.folder.dir / "atlas.html").exists()
+    assert two.folder.outside.asked == []
+
+
+@pytest.mark.parametrize("date", ["2026-13", "2026/01", "26-01", "soon", ""])
+def test_a_date_that_is_none_is_a_mistake(two: Map, date: str) -> None:
+    done = two.build(dates={two.k1: date}, code=1)
+    assert f"dates.{two.k1}: {date!r} is no date like 2026-01" in done.err
+
+
+def test_a_name_that_is_nearly_right_is_told_what_is_close(folder: Folder) -> None:
+    names = [f"Paper{'x' * i}" for i in range(13)]
+    papers = [record(f"p{i}", name) for i, name in enumerate(names)]
+    folder.enter(*papers, decision="keep", thread="A")
+    _ = folder.run("note")
+    config = folder.dir / "atlas.json"
+    _ = config.write_text('{"initial": "lovelace2025papr"}', encoding="utf-8")
+    offer = folder.run("atlas", code=1).err.partition("(close: ")[2]
+    assert offer.startswith("lovelace2025paper")
+    assert offer.partition(")")[0].count(",") < len(names) - 1
+
+
+def test_a_card_cannot_name_a_work_that_is_not_on_the_map(two: Map) -> None:
+    two.folder.enter(record("k3", "On no thread"), decision="keep")
+    _ = two.folder.run("note")
+    key = two.folder.note("k3").stem.removeprefix("@")
+    done = two.build(initial=key, roles={key: "Fine, once it is there"}, code=1)
+    wrong = f"initial: '{key}' is no work on the map (its note is on no thread)\n"
+    assert done.err.startswith(wrong)
+    assert "roles" not in done.err
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"shape": None, "filters": None, "cards": {"insights": None}},
+        {"cards": {"open": [{**CARD, "refs": None}], "table": None}},
+        {"cards": {"table": {"columns": ["n"], "rows": [{"cells": [12]}, {}]}}},
+        {"detail": ["setting", "Limit"]},  # found as an answer is, by how it starts
+    ],
+)
+def test_a_config_may_leave_things_out(two: Map, config: dict[str, object]) -> None:
+    assert "atlas.html: 2 works" in two.build(code=0, **config).out
+
+
+def test_the_help_shows_a_config_that_builds(folder: Folder) -> None:
+    text = folder.run("atlas", "--help").out
+    example = text.partition("\nExample:\n\n")[2]
+    facets = (
+        "--facet",
+        "control=fixed,adaptive",
+        "--facet",
+        "evidence=measured,modelled",
+    )
+    _ = folder.run("init", *facets)
+    smith = {**record("k1", "Fast decoding"), "authors": [{"name": "Al Smith"}]}
+    jones = {**record("k2", "Tuned decoding", 2026), "authors": [{"name": "Di Jones"}]}
+    folder.enter(smith, jones, decision="keep", thread="A")
+    _ = folder.run("note")
+    _ = (folder.dir / "atlas.json").write_text(example, encoding="utf-8")
+    _ = folder.run("atlas")
+    stated = cast("dict[str, object]", json.loads(example))
+    page = folder.page()
+    assert (page["title"], page["cards"]) == (stated["title"], stated["cards"])
 
 
 def test_a_survey_without_threads_has_no_atlas(folder: Folder) -> None:
@@ -462,6 +601,22 @@ def test_an_atlas_can_have_every_view(two: Map) -> None:
         }
     )
     assert "standard views: all present" in done.out
+
+
+def test_a_section_without_cards_is_no_tab(two: Map) -> None:
+    done = two.build(cards={"insights": [], "progression": {}})
+    assert two.data()["cards"] == {}
+    assert "- Insights: " in done.out
+
+
+def test_steps_on_a_thread_without_works_are_not_lost_in_silence(two: Map) -> None:
+    _ = two.folder.run("init", "--thread", "C:Gamma")
+    done = two.build(cards={"progression": {"C": [[two.k1, "came first"]]}})
+    assert "cards.progression.C is not shown: no work on the map is of that" in done.err
+    assert "- How the state of the art moved: " in done.out
+    steps = [[two.k1, "came first"]]
+    _ = two.build(cards={"progression": {"C": steps, "A": steps, "B": []}})
+    assert two.data()["cards"] == {"progression": {"A": steps}}
 
 
 def test_missing_views_are_named(two: Map) -> None:
