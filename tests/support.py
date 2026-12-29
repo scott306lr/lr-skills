@@ -293,6 +293,7 @@ class Meta(TypedDict):
     created: str
     scope: str
     target: str
+    criteria: list[str]
     seed_queries: list[str]
     must_include: dict[str, str | None]
     fields: list[dict[str, str]]

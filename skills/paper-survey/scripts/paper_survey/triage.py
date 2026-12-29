@@ -154,10 +154,8 @@ def show(survey: Survey, view: View, only: Filter, order: Order, *, full: bool) 
         and not p.title_has(only.not_title)
     ]
     shown = papers[: only.top]
-    config = survey.config
-    for name, text in (("scope", config.scope), ("target", config.target)):
-        if text:  # what to judge a paper against
-            say(f"# {name}: {' '.join(text.split())}")
+    for name, text in survey.config.aims:
+        say(f"# {name}: {text}")
     goes_by = _GOES_BY["foundations" if view == "hubs" else order]
     by = f"grade, then {goes_by}" if view in ("survey", "left-out") else goes_by
     say(f"# {view} ({len(papers)}, {len(shown)} shown): {VIEWS[view]}, by {by}")

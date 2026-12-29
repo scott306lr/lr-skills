@@ -753,7 +753,7 @@ def assigned(folder: Folder) -> Folder:
     """Three papers on two threads, each with a note."""
     rule = "guarantee=lossless,lossy:Lossless iff the output distribution is exact."
     aims = ("--scope", "LLMs only", "--target", "Qwen3.5-35B-A3B")
-    _ = folder.run("init", *aims, "--facet", rule)
+    _ = folder.run("init", *aims, "--criterion", "Has code", "--facet", rule)
     folder.enter(EXPERTS, ROUTING, grade=4, thread="A")
     folder.enter(record("k3", "Third keep paper"), grade=4, thread="B")
     _ = folder.run("note")
@@ -765,7 +765,8 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
     out = done.out
     assert out.startswith("You are a deep-reader")
     assert "{{" not in out
-    assert "Survey question:\nQ?\nScope: LLMs only\nTarget: Qwen3.5-35B-A3B" in out
+    assert "Survey question:\nQ?\nScope: LLMs only\nTarget: Qwen3.5-35B-A3B\n" in out
+    assert "\nCriterion: Has code\n" in out
     assert "\nbatch sizes\n" in out
     mine = sorted(assigned.note(pid).name for pid in ("k1", "k2"))
     assert ", ".join(mine) in out
@@ -796,7 +797,7 @@ def test_a_brief_leaves_out_what_was_read_and_an_empty_focus(assigned: Folder) -
     out = assigned.run("brief", "A").out
     assert assigned.note("k1").name not in out
     assert assigned.note("k2").name in out
-    assert "Target: Qwen3.5-35B-A3B\n\nYour papers" in out
+    assert "Criterion: Has code\n\nYour papers" in out
 
 
 def test_a_brief_goes_by_the_thread_of_a_note_and_then_of_the_paper(

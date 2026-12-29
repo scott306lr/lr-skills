@@ -36,7 +36,9 @@ def test_every_view_is_headed_by_what_to_judge_a_paper_against(
     assert folder.run("show", view).out.startswith(f"# {view} (")
     scope = "In: LLM serving.\nOut: vision."
     _ = folder.run("init", "--target", "Qwen3.5-35B-A3B", "--scope", scope)
+    _ = folder.run("init", "--criterion", "Real\nhardware", "--criterion", "Has code")
     heading = "# scope: In: LLM serving. Out: vision.\n# target: Qwen3.5-35B-A3B\n"
+    heading += "# criterion: Real hardware\n# criterion: Has code\n"
     assert folder.run("show", view).out.startswith(heading)
 
 

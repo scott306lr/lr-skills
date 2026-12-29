@@ -39,23 +39,26 @@ S2 did not answer or refused the key: tell the human, and once `check` passes ru
 Look in the working directory for surveys and notes already written: the papers they
 cite are must-includes, and what they cover narrows the question. Then settle with the
 human, recommending an answer to each: the question in a line or two, what is in and out
-of scope, the must-include papers, and what the result is for. Scope found late costs a
-second survey, so do this however briefly they asked.
+of scope, the must-include papers, what the result is for, and what makes one paper on
+the topic matter more to them than another. Scope found late costs a second survey, so do
+this however briefly they asked.
 
 `init DIR` records it, and adds to it when you run it again:
 
 ```bash
 python3 .../survey.py init DIR --question "What keeps speculation fast in big batches?" \
   --scope "In: LLM serving. Out: training, vision." --target "our vLLM server" \
+  --criterion "Measured at batch 32 and up" --criterion "Runs on one GPU" \
   --field "Batch result:speedup by batch size, with model and hardware" \
   --facet "control=fixed,adaptive:whether the draft length changes at run time"
 ```
 
-Judge papers against the scope and the target, the system or experiment the survey
-serves. Every note answers the fields in words, and a facet with one of its values.
+Judge papers against the scope, the target, which is the system or experiment the survey
+serves, and the criteria. To change the criteria give them all, as they replace those from
+before. Every note answers the fields in words, and a facet with one of its values.
 
-Done when the human has confirmed the question, scope and must-includes as you stated
-them back, and `init` holds the first two.
+Done when the human has confirmed the question, scope, criteria and must-includes as you
+stated them back, and `init` holds the first three.
 
 ## 2. Seed
 
@@ -70,8 +73,9 @@ that is only alike, and fold a real one with `merge DIR ID ID`.
 ## 3. Triage
 
 `show DIR frontier` lists what nobody has judged, those with the closest ties to the
-survey first. Judge by title, and with `--full` by abstract. A paper gets one grade, for
-how much it matters to the question:
+survey first. Judge by title, and with `--full` by abstract. The criteria, which every
+list shows, say what the question asks for, and a paper gets one grade, for how much it
+matters to that:
 
 - **5** answers the question itself: the survey would be wrong without it.
 - **4** bears on the answer: a method, a result or a foundation that the answer needs.
@@ -174,8 +178,7 @@ retractions are not flagged. State how old each claim is, and follow an old key 
 forward to see whether its result held up.
 
 Hand it over for correction: the reading list, how you graded, and how many papers were
-never read even by title.
-Offer next steps only as possibilities.
+never read even by title. Offer next steps only as possibilities.
 
 ## 7. Atlas, if the human wants a map
 

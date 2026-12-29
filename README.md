@@ -56,7 +56,8 @@ page is detail.
 
 ## What happens in a survey
 
-1. **Frame.** You agree on the question, the scope and the papers that must be in.
+1. **Frame.** You agree on the question, the scope, what makes a paper matter to you, and
+   the papers that must be in.
 2. **Search and triage.** Claude searches several phrasings and grades each paper from 1
    to 5 by title and abstract. From 3 up it is in the survey.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
@@ -81,7 +82,7 @@ Each survey is one folder of plain files:
 | `notes/` | one note per paper read in depth |
 | `atlas.html` | the interactive map, in a single file |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
-| `meta.json` | the question, the scope, the sub-topics and the search history |
+| `meta.json` | the question, the scope, your criteria, the sub-topics and the search history |
 | `.cache/` | answers from Semantic Scholar, so nothing is asked twice |
 
 ## Your key

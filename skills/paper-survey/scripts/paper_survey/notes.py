@@ -571,9 +571,12 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
     # The Python that runs this one, as another may be too old.
     program = [sys.executable, str(SKILL / "scripts" / "survey.py")]
     filled = {
-        "QUESTION": (config.question or "(unset)")
-        + (f"\nScope: {config.scope}" if config.scope else "")
-        + (f"\nTarget: {config.target}" if config.target else ""),
+        "QUESTION": "\n".join(
+            [
+                config.question or "(unset)",
+                *(f"{name.capitalize()}: {text}" for name, text in config.aims),
+            ]
+        ),
         "SURVEY_PY": shlex.join(program),
         "SURVEY_DIR": shlex.quote(str(survey.dir.resolve())),
         **slots,

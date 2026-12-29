@@ -2,7 +2,7 @@
 
   papers.jsonl   one node per line: what S2 says of the paper, then its triage
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
-  meta.json      question, scope, target, seed queries, trace history, survey config
+  meta.json      question, scope, target, criteria, seed queries, trace history, config
   .cache/        raw answers of S2 and arXiv (never refetched), and the lock
   notes/         per-paper @citekey.md notes
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -126,10 +126,18 @@ class Config:
     question: str = ""
     scope: str = ""  # what belongs in the survey and what does not
     target: str = ""  # the system or experiment the survey serves
+    criteria: tuple[str, ...] = ()  # what makes a paper matter to the user
     # name -> what to answer
     fields: Mapping[str, str] = field(default_factory=dict[str, str])
     facets: Mapping[str, Facet] = field(default_factory=dict[str, Facet])
     threads: Mapping[str, Thread] = field(default_factory=dict[str, Thread])
+
+    @property
+    def aims(self) -> list[tuple[str, str]]:
+        """What to judge a paper against, each line with its name."""
+        lines = [("scope", self.scope), ("target", self.target)]
+        lines += [("criterion", criterion) for criterion in self.criteria]
+        return [(name, " ".join(text.split())) for name, text in lines if text]
 
     def no_thread(self, tid: str) -> str:
         """The problem with a thread the survey does not have; "" with one it has."""
@@ -322,6 +330,7 @@ class _Meta(TypedDict, total=False):
     question: str
     scope: str
     target: str
+    criteria: list[str]
     seed_queries: list[str]
     must_include: dict[str, str | None]
     traces: list[_Trace]
@@ -428,6 +437,7 @@ def _as_config(meta: _Meta) -> Config:
         question=meta.get("question") or "",
         scope=meta.get("scope") or "",
         target=meta.get("target") or "",
+        criteria=tuple(meta.get("criteria") or ()),
         fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
         facets={
             name: Facet(tuple(values), rules.get(name) or "")
@@ -452,6 +462,8 @@ def _put_config(meta: _Meta, config: Config) -> None:
         meta["scope"] = config.scope
     if config.target != was.target:
         meta["target"] = config.target
+    if config.criteria != was.criteria:
+        meta["criteria"] = list(config.criteria)
     if [*config.fields.items()] != [*was.fields.items()]:
         rows = {f["name"]: f for f in meta.get("fields") or []}
         meta["fields"] = [

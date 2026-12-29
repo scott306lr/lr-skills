@@ -56,6 +56,7 @@ class _Args(Protocol):
     question: str
     scope: str
     target: str
+    criteria: list[str] | None
     fields: list[str]
     facets: list[str]
     threads: list[str]
@@ -155,6 +156,9 @@ def _extended(config: Config, args: _Args) -> Config:
         question=args.question or config.question,
         scope=args.scope or config.scope,
         target=args.target or config.target,
+        criteria=config.criteria
+        if args.criteria is None
+        else tuple(text for spec in args.criteria if (text := spec.strip())),
         fields=fields,
         facets=facets,
         threads=threads,
@@ -168,6 +172,8 @@ def _init(args: _Args, world: World) -> int:
     say(f"  question: {config.question or '(unset)'}")
     say(f"  scope: {config.scope or '(unset)'}")
     say(f"  target: {config.target or '(unset)'}")
+    for criterion in config.criteria or ("(unset)",):
+        say(f"  criterion: {criterion}")
     for name, help_text in config.fields.items():
         say(f"  field {name}" + (f": {help_text}" if help_text else ""))
     for name, facet in config.facets.items():
@@ -305,6 +311,16 @@ def parser() -> argparse.ArgumentParser:
     )
     _ = p.add_argument(
         "--target", default="", help="what the survey serves; every view shows it"
+    )
+    _ = p.add_argument(
+        "--criterion",
+        dest="criteria",
+        action="append",
+        metavar="TEXT",
+        help=(
+            "what makes a paper matter to you, to grade it by; every view shows it "
+            "(repeatable: give them all, as they replace those from before)"
+        ),
     )
     _ = p.add_argument(
         "--thread",

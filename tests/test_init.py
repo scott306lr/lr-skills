@@ -49,6 +49,7 @@ def test_init_says_what_the_survey_holds_and_how_to_go_on(folder: Folder) -> Non
   question: Q?
   scope: In: LLMs. Out: vision.
   target: Qwen
+  criterion: (unset)
   field Setting: models
   field Main result
   facet guarantee: lossless, lossy
@@ -71,6 +72,17 @@ def test_init_again_adds_and_replaces_by_name(folder: Folder) -> None:
         ("Setting", "hardware"),
     ]
     assert (meta["target"], meta["scope"]) == ("Qwen", "LLMs")
+
+
+def test_the_criteria_are_kept_until_others_replace_them(folder: Folder) -> None:
+    given = ("--criterion", "Measured on real hardware", "--criterion", "Code is out")
+    out = folder.run("init", *given).out
+    assert "  criterion: Measured on real hardware\n  criterion: Code is out\n" in out
+    assert "criterion: Code is out" in folder.run("init", "--target", "Qwen").out
+    assert folder.meta()["criteria"] == ["Measured on real hardware", "Code is out"]
+    _ = folder.run("init", "--criterion", "Batch size above 8")
+    assert folder.meta()["criteria"] == ["Batch size above 8"]
+    assert "criterion: (unset)" in folder.run("init", "--criterion", "").out
 
 
 def test_init_again_keeps_all_it_is_not_given(folder: Folder) -> None:
