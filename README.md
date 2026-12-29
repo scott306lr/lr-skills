@@ -70,16 +70,19 @@ page is detail.
    or change the question, the sub-topics, the criteria, the searches or any grade. It
    asks once more after the first round of citations and then runs to the end. For a
    survey without stops, say so when you start.
+   When your question is about tools or practice, Claude also reads documentation, blogs
+   and issue threads from the start, for what no paper says and for papers to look up.
 3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
    and 3 repeat until neither citations nor new searches bring more of them. When a survey
    stops before that, the summary says so.
-4. **Read the core.** One reader per sub-topic takes the full text and fills in a
-   note for each paper.
+4. **Read the core.** One reader per sub-topic takes the full text and fills in a note
+   for each paper. If the web was read, what the papers claim is then held against
+   today's documentation.
 5. **Summarize.** You get the reading list, the state of the field, open questions,
    and what stayed unread.
-6. **Map**, if you want one: a web page with every paper of the survey, on a timeline per
-   sub-topic and in a ranked list, with the citation links and the research groups. Cut
-   it to the papers that matter most, or show them all.
+6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
+   per sub-topic and in a ranked list, with the citation links and the research groups.
+   Cut it to the papers that matter most, or show them all.
 
 Claude gives the grades, and you correct them on the way and at the end. They rest on
 abstracts for most papers, so read the ones that matter to you yourself.
@@ -92,7 +95,7 @@ Each survey is one folder of plain files:
 |---|---|
 | `SUMMARY.md` | the reading list and the state of the field |
 | `notes/` | one note per paper read in depth |
-| `web-sources.md` | what the web says, when your question is about tools or practice |
+| `web-sources.md` | what the web says, each source with its link, date and reliability, when your question is about tools or practice |
 | `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
 | `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
 | `meta.json` | the question, the scope, the years, your criteria, the sub-topics and the search history |

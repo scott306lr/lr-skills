@@ -815,6 +815,15 @@ def test_a_brief_goes_by_the_thread_of_a_note_and_then_of_the_paper(
     assert "   (none)" in out
 
 
+def test_the_reader_of_the_web_knows_its_file_and_the_notes(folder: Folder) -> None:
+    out = folder.run("brief", "--web", "--focus", "Which releases?").out
+    here = folder.dir.resolve()
+    assert "Question: Q?" in out
+    assert "\nWhich releases?\n" in out
+    assert f"`{here / 'web-sources.md'}`" in out
+    assert f"`{here / 'notes'}`" in out
+
+
 def test_there_is_no_brief_without_something_to_read(assigned: Folder) -> None:
     done = assigned.run("brief", "Z", code=1)
     assert "no thread 'Z'" in done.err

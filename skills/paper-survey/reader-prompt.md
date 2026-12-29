@@ -58,6 +58,9 @@ to few of them, as publishers withhold many reference lists.
 ---
 
 The second is for one subagent that reads what is no paper: citations never lead there.
+It goes out with the first searches, and again once the core is read. What it weighs a
+source by is from the checklist for grey literature of Garousi, Felderer and Mäntylä 2019
+(doi 10.1016/j.infsof.2018.09.006, Table 7 of the preprint arXiv 1707.02553).
 
 ---
 
@@ -66,13 +69,22 @@ You research the non-paper side of a literature survey. This is what it is for:
 
 {{FOCUS}}
 
-Cover official docs and engine flags, technical blogs, community reports,
-surveys, and the benchmarks and metrics the field uses to report speed and
-quality. Tag every claim with its URL and access date, and grade each source's
-reliability (author, venue, recency). Run `{{SURVEY_PY}} repos <url>`
-on every repo you cite.
+Cover official docs and release notes, technical blogs, community reports and issue
+threads, surveys, and the benchmarks and metrics the field uses to report speed and
+quality. Run `{{SURVEY_PY}} repos <url>` on every repo you cite.
 
-Write the findings to `{{WEB_SOURCES}}`, with sections for facts,
-tooling, blogs and reports, surveys, benchmarks and metrics, and repos.
-Final reply: the findings that bear on the question and any gaps,
-leaving detail in that file.
+Write the findings to `{{WEB_SOURCES}}`, with a `##` heading each for facts,
+tooling, blogs and reports, surveys, benchmarks and metrics, and repos. State on top
+the day you read the pages. Give each finding an item of its own in a list, which ends
+with its source as `[title](address)`, the date of that source, and "Reliability: high",
+"medium" or "low" with the reason: who wrote it, whether they gain by the claim, how it
+was measured, and how old it is.
+
+If the file is there already, go over it once more, and correct it in place. Papers
+were read since: hold what their notes in `{{NOTES_DIR}}` claim against
+today's docs and releases, and write down what no longer holds, and since when.
+
+Final reply, leaving detail in that file: the papers that these sources name and that
+bear on the question, by exact title and year; the words they use for the topic, as a
+search for papers would need them; the findings that bear on the question; what papers
+claim that no longer holds; and any gaps.

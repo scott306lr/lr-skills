@@ -7,6 +7,7 @@
   .cache/        raw answers of S2 and arXiv (never refetched), the lock, and the
                  last list that was shown
   notes/         per-paper @citekey.md notes
+  web-sources.md   what the web says, when the question has a practical side
   SUMMARY.md, atlas.json, atlas.html   written later
 
 Open one with `Survey.open(dir, world)` and read it through plain values (`Paper`,
@@ -422,6 +423,7 @@ class Files:
     # refetching them and listing again.
     cache: Path
     notes: Path
+    web_sources: Path
     summary: Path
     atlas_config: Path
     atlas_page: Path
@@ -1172,6 +1174,7 @@ class Survey:
         self.files: Files = Files(
             cache=folder / ".cache",
             notes=folder / "notes",
+            web_sources=folder / "web-sources.md",
             summary=folder / "SUMMARY.md",
             atlas_config=folder / "atlas.json",
             atlas_page=folder / "atlas.html",

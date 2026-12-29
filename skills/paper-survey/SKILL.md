@@ -28,15 +28,15 @@ the survey, which the human names (say `./survey-spec-decoding`). The program lo
 the files in it; you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
 
 **First run `check`.** It says whether the Semantic Scholar (S2) key works. If it does
-not, stop and tell the human what it said, with the path of the README it names: the
-section "Set up your Semantic Scholar key" there has the commands to run in their own
-terminal. Never ask for the key in the chat, where it would stay on record. If it says
-that S2 is busy, the key is fine: tell the human, and run it again in some minutes.
+not, stop and tell the human what it said: the README it names has the commands to run in
+their own terminal, under "Set up your Semantic Scholar key". Never ask for the key in the
+chat, where it would stay on record. If it says that S2 is busy, the key is fine: run it
+again in some minutes.
 
-S2 refuses many requests when it is busy, and the program waits and asks again. So
-searches and traces may take minutes; run a long one in the background. When it says
-`stopped`, S2 did not answer or refused the key: tell the human which, and once `check`
-passes run the `next:` command, which goes on from there.
+When S2 is busy the program waits and asks again, so searches and traces may take minutes:
+run a long one in the background. When it says `stopped`, S2 did not answer or refused the
+key: tell the human which, and once `check` passes run the `next:` command, which goes on
+from there.
 
 ## 1. Agree on the frame
 
@@ -78,13 +78,19 @@ must-includes as you stated them back, and `init` holds all but the last.
 `seed DIR --query "..." --query "..."` with 2 to 4 words each, as a long phrase finds next
 to nothing. Search every thread at least once, in the words of that sub-topic, and the
 question itself in several phrasings. Give `--id` for each must-include paper, which the
-lists then mark. Read one that S2 does not have by yourself, and name it in the summary.
+lists then mark.
+
+If the question touches tools, systems or practice, start a subagent along with the first
+searches, on the output of `brief DIR --web`: citations never lead to documentation, blogs
+and issue threads. It writes `web-sources.md` and names papers and words, which you feed
+to the search with `seed --title` and more queries before the first check-in. A web source
+is never graded or counted.
 
 ## 3. Triage
 
-`show DIR frontier` lists what nobody has judged, the most promising first: papers tied
-to the survey, or that read like those you graded 3 and up. Every batch of grades makes
-the order better, so record the grades of a whole list in one call, and list again.
+`show DIR frontier` lists what nobody has judged, the most promising first. Every batch of
+grades makes the order better, so record the grades of a whole list in one call, and list
+again.
 
 Judge by title, and where that does not settle it by abstract: `show DIR ID ID`. The
 criteria, which every list shows, say what the question asks for, and a paper gets one
@@ -129,9 +135,9 @@ survey. Then `init DIR --grades-hold` keeps the rest. That order does not know t
 so find what a wider one lets in with `--title WORDS`. When only the wording changes, give
 `--grades-hold` along with it.
 
-Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work, but
-for the many look-alikes that are out of the survey. `merge DIR` folds the certain ones;
-check each group that is only alike, and fold a real one with `merge DIR ID ID`.
+Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work.
+`merge DIR` folds the certain ones; check each group that is only alike, and fold a real
+one with `merge DIR ID ID`.
 
 Done when no grade is in doubt either, and a check-in that is due is over.
 
@@ -148,6 +154,7 @@ papers, `status DIR` how many each thread has, and `show DIR left-out --min-grad
 - how many papers each thread has, and for a thin one either the searches you would add or
   why there is little to find;
 - the closest calls that you left out, and why;
+- what the web adds, in a line or two;
 - two or three other searches you would add, and what you would widen. Propose to narrow
   only where the scope or the wish for a small survey calls for it, and say what that
   drops: how many of the papers so far, and one example.
@@ -160,10 +167,9 @@ doubt, but the searches have to be made again.
 ## 4. Trace, and repeat
 
 `trace DIR` follows the citations of the new papers of grade 4 and up: backward to the
-foundations they share, forward to who built on them. What it finds is the next
-frontier. Go back to step 3 until `status DIR` says SATURATED: no paper of grade 4 and up
-is left to trace, and enough papers that new searches returned, known or not, held no new
-one.
+foundations they share, forward to who built on them. What it finds is the next frontier.
+Go back to step 3 until `status DIR` says SATURATED: no paper of grade 4 and up is left to
+trace, and enough papers that new searches returned held no new one.
 
 - **Search again once nothing is left to trace**, in words that the papers of grade 4 and
   5 use and no search had yet. Do it sooner when many papers have no reference list, which
@@ -186,9 +192,8 @@ one.
 ## 5. Read the core
 
 `show DIR survey --to-read` ranks what nobody has read in depth: by grade, and within a
-grade by the ties to the rest of the survey. `--min-grade N` cuts the list, and `--by
-foundations` or `--by recent` changes the order within a grade. How often the world cites
-a paper is shown and never counts. Choose the top, and add what a ranking cannot judge: a
+grade by the ties to the rest of the survey. `--min-grade N` cuts the list, and `--by`
+changes the order within a grade. Choose the top, and add what a ranking cannot judge: a
 central paper of every thread, and the strongest **counter-papers**, since a set of
 supporters only confirms itself.
 
@@ -201,9 +206,8 @@ also name what the survey may lack: bring it in with `seed DIR --title TITLE`, g
 is new, and judge again what was found before and left out. After a new 4 or 5 go on from
 the `next:` line of `status DIR` before you write.
 
-If the question touches tools, systems or practice, start one more with
-`brief DIR --web`: citations never lead to documentation, blogs and benchmark suites. It
-writes `web-sources.md`.
+When the core is read and there is a `web-sources.md`, give out `brief DIR --web` again:
+it has what the papers claim held against today's docs.
 
 Done when `check-notes DIR` passes; it also records what was read. If a reading changes
 the question, go back to step 3.
@@ -217,13 +221,16 @@ One coherent account of the field as it stands, with these sections:
   matters, what to look for, its year, and whether it is read for the idea (old, its
   numbers dated), the evidence (recent) or the framing.
 - **The direction**: the problem, why it matters, the threads.
-- **Foundations**: the hubs that are in the survey, a line each.
+- **Foundations**: the hubs in the survey, a line each.
 - **Key papers**: claim, evidence and place in the field, from the notes.
 - **Open questions**: what is still moving.
 - **Possibilities the survey opens**: untested directions, best supported first.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
   grade 4 and up but was not read in depth, and what S2 lacks. Also what the human
   changed at a check-in, or that nobody was there to answer.
+
+What the web adds goes where it bears on the answer, such as beside a paper's claim that
+no longer holds, marked "web", with its link, date and reliability.
 
 Write Open questions and Possibilities as numbered lists (`1. **Title.** body`, citing
 notes as `@key`), which the atlas shows as cards.
@@ -238,8 +245,8 @@ never read even by title. Offer next steps only as possibilities.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey: a
-timeline with a lane for each thread, and a ranked list. It opens at grade 4 and up.
+`atlas DIR` builds `atlas.html`, an interactive page of every paper in the survey, on a
+timeline and in a ranked list.
 
 The command says which of the other views are missing and how to fill them. What only you
 can write goes into `atlas.json`, from the findings in the summary and citing note keys

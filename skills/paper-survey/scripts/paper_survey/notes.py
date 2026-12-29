@@ -609,8 +609,12 @@ def reader_brief(survey: Survey, thread: str, focus: str) -> int:
 
 def web_brief(survey: Survey, focus: str) -> int:
     """Print the prompt for reading what is no paper."""
-    sources = str(survey.dir.resolve() / "web-sources.md")
-    say(_brief(survey, 2, {"FOCUS": focus, "WEB_SOURCES": sources}))
+    slots = {
+        "FOCUS": focus,
+        "WEB_SOURCES": str(survey.files.web_sources.resolve()),
+        "NOTES_DIR": str(survey.files.notes.resolve()),
+    }
+    say(_brief(survey, 2, slots))
     return 0
 
 
