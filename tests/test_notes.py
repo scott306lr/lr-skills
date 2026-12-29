@@ -107,7 +107,7 @@ pass: 1
 s2id: k1
 citations: 10
 thread: A
-short:   # 1-3 word label for the atlas; blank = derived from the title
+short:   # 1-3 word label for the atlas; blank = a name in the title, or authors
 counter: false   # true if its main result speaks against what the others claim
 guarantee:   # one of: lossless | lossy
 ---

@@ -11,7 +11,7 @@ import pytest
 from tests.support import SCRIPTS, Folder, commands_in, data_block, record
 
 if TYPE_CHECKING:
-    from tests.support import Page, Result, Runner, Work
+    from tests.support import Page, Record, Result, Runner, Work
 
 
 class Map:
@@ -168,28 +168,46 @@ def test_a_page_has_the_name_of_its_folder_however_that_is_given(
     assert here.page()["id"] == "my-survey"
 
 
-def test_a_label_is_the_name_in_a_title_or_its_first_words(folder: Folder) -> None:
+def by(paper: Record, *names: str) -> Record:
+    return {**paper, "authors": [{"name": name} for name in names]}
+
+
+def test_a_label_is_the_name_in_a_title_or_the_authors(folder: Folder) -> None:
     titles = {
         "k1": "EAGLE-3: Scaling up inference",
         "k2": "Mixtral of Experts",
+        "k3": "BERT & GPT & T5",
+    }
+    folder.enter(*(record(pid, title) for pid, title in titles.items()), grade=4)
+    long = "Accelerating Large Language Models: Faster"
+    folder.enter(
+        by(record("k4", long), "Al van Smith", "Di Jones", "Bo Wu"),
+        by(record("k5", long, 2024), "Al van Smith", "Di Jones"),
+        by(record("k6", long, 2023), "Bo Wu"),
+        grade=4,
+    )
+    assert labels(folder) == {
+        *("EAGLE-3", "Mixtral of Experts", "BERT & GPT & T5"),
+        *("Smith et al.", "Smith & Jones", "Wu"),
+    }
+
+
+def test_without_authors_a_label_is_the_first_words_of_a_title(folder: Folder) -> None:
+    titles = {
         "k3": "Fast Inference from Transformers via Speculation",
         "k4": "Learning to Route with Extraordinary Mixtures",
         "k5": "A name of more than twenty-four letters: Scaling",
         "k6": "Towards Characterizations of Experts",
-        "k7": "BERT & GPT & T5",
     }
-    papers = [record(pid, title) for pid, title in titles.items()]
+    papers = [by(record(pid, title)) for pid, title in titles.items()]
     folder.enter(*papers, grade=4, thread="A")
     _ = folder.run("note")
     assert built(folder)[0]["facets"] == {"guarantee": ""}
     assert labels(folder) == {
-        "EAGLE-3",
-        "Mixtral of Experts",
         "Fast Inference from",
         "Learning to Route",
         "A name of more than",
         "Towards Characterizatio…",
-        "BERT & GPT & T5",
     }
 
 
@@ -286,6 +304,29 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert (work["grade"], work["read"]) == (0, True)
     assert two.data()["papers"][-1] == work  # behind all that the program can rank
     assert two.data()["edges"] == []
+
+
+@pytest.mark.parametrize(
+    ("authors", "label"),
+    [
+        ("Ada Lovelace et al.", "Lovelace et al."),
+        ("Ada Lovelace, et al.", "Lovelace et al."),
+        ("Ada Lovelace, Alan Turing et al", "Lovelace et al."),
+        ("Ada Lovelace, Alan Turing", "Lovelace & Turing"),
+    ],
+)
+def test_the_authors_of_a_note_may_end_in_et_al(
+    folder: Folder, authors: str, label: str
+) -> None:
+    folder.enter(by(record("k1", "A title that is much too long for a label")), grade=4)
+    _ = folder.run("note")
+    note = folder.note("k1")
+    text = note.read_text(encoding="utf-8")
+    text = text.replace("authors: ?", f"authors: {authors}")
+    _ = note.write_text(text, encoding="utf-8")
+    (paper,) = built(folder)
+    assert paper["short"] == label
+    assert paper["authors"] == authors.split(", ")
 
 
 def test_a_note_keeps_its_place_when_its_paper_is_left_out(two: Map) -> None:
@@ -415,7 +456,7 @@ def test_a_paper_without_a_year_is_told_of_and_may_get_one(two: Map) -> None:
     key = two.folder.note("k3").stem.removeprefix("@")
     done = two.build()
     assert "warning: 2 work(s) have no year, so in the ranked list only" in done.err
-    assert f": @{key}, 'Undated'; dates.KEY = 'YYYY-MM' in atlas.json" in done.err
+    assert f": @{key}, k4 'Undated'; dates in atlas.json gives them one" in done.err
     assert two.works()[key]["year"] is two.works()["k4"]["year"] is None
     _ = two.build(dates={key: "2023-11", two.k1: "2020"})
     works = two.works()
@@ -631,6 +672,33 @@ def test_every_mistake_in_a_config_is_named_and_nothing_is_built(
     assert hint == "`survey.py atlas --help` shows how to write atlas.json"
     assert not (two.folder.dir / "atlas.html").exists()
     assert two.folder.outside.asked == []
+
+
+def test_what_is_written_of_a_paper_without_a_note_goes_by_its_id(two: Map) -> None:
+    folder = two.folder
+    whole = "c" * 40
+    folder.enter({**record(whole, "Read by nobody"), "year": None}, grade=3, thread="A")
+    folder.enter(record("d1", "Out of the survey"), grade=2)
+    short = {whole[:8]: "Mine", "d1": "Kept for when it is back"}
+    _ = two.build(shorts=short, roles={whole: "The third"}, dates={whole: "2023-11"})
+    work = two.works()[whole]
+    assert (work["short"], work["role"], work["year"]) == ("Mine", "The third", 2023)
+    # It holds when somebody reads the paper after all.
+    _ = folder.run("note", whole)
+    _ = two.build(shorts=short)
+    assert two.works()[folder.note(whole).stem.removeprefix("@")]["short"] == "Mine"
+
+
+def test_two_names_for_one_work_are_a_mistake(two: Map) -> None:
+    done = two.build(roles={two.k1: "First", "k2": "Second", "k1": "Other"}, code=1)
+    twice = f"roles: {two.k1!r} and 'k1' are one work, so keep one\n"
+    assert done.err.startswith(f"{twice}atlas not written: 1 mistake(s) in ")
+
+
+def test_an_id_that_fits_several_papers_is_a_mistake(two: Map) -> None:
+    done = two.build(shorts={"k": "Which?"}, code=1)
+    assert done.err.startswith("shorts: 'k' is no note of the survey (there are: ")
+    assert "), and 2 papers have an id that starts with 'k': give more\n" in done.err
 
 
 @pytest.mark.parametrize("date", ["2026-13", "2026/01", "26-01", "soon", ""])

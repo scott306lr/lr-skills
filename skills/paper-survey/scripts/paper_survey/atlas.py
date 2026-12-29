@@ -126,16 +126,31 @@ _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "v
 
 # -- the works on the map --------------------------------------------------------
 _LABEL = 24  # characters that fit beside a mark
+_CITED = 2  # authors that a citation names; of more it names the first
 _TELLING = 12  # fewer than these say too little of a title that is longer
 
 
-def short_label(title: str) -> str:
-    """A title's name part ('EAGLE-3: Scaling…' → 'EAGLE-3'), else its first words."""
+def _cited(authors: Sequence[str]) -> str:
+    """The authors of a work as a text cites them, and "" when nobody knows them."""
+    # People may end the authors line of a note in "et al.".
+    stripped = [re.sub(r"(^|\s+)et al\.?$", "", name) for name in authors]
+    surnames = [name.split()[-1] for name in stripped if name]
+    if surnames and (len(surnames) > _CITED or stripped != list(authors)):
+        return f"{surnames[0]} et al."
+    return " & ".join(surnames)
+
+
+def short_label(title: str, authors: Sequence[str]) -> str:
+    """The name in a title ('EAGLE-3: Scaling…' → 'EAGLE-3'), or all of a short one. A
+    longer one cut to its first words says little ('Accelerating Large'), so the authors
+    stand for it, as in a text that cites it. The page gives the year beside it."""
     head, colon, _ = title.partition(":")
     if colon and len(head.strip()) <= _LABEL:
         return head.strip()
     if len(title) <= _LABEL:
         return title
+    if cited := _cited(authors):
+        return cited
     out: list[str] = []
     for m in re.finditer(r"[\w'.+-]+", title):
         if len(" ".join([*out, m.group()])) > _LABEL - 2:
@@ -185,8 +200,10 @@ def _work(
     """What the page knows about one work. The year of one without a date is None."""
     note, paper, stated = work.note, work.paper, _stated(work)
     title = (paper.title if paper else "") or stated.get("title") or work.key
-    byline = [name.strip() for name in stated.get("authors", "").split(",")]
-    names = (paper.authors if paper else ()) or byline
+    # A new note has "?" for authors that S2 does not name.
+    byline = stated.get("authors", "").removeprefix("?").split(",")
+    listed = (paper.authors if paper else ()) or byline
+    names = [name.strip() for name in listed if name.strip()]
     detail = {n: note.answer(n)[:600] for n in _detail(cfg, config)} if note else {}
     year, month, approximate = date or (None, None, False)
     abstract = " ".join(paper.abstract.split()) if paper else ""
@@ -196,11 +213,11 @@ def _work(
         "title": title,
         "short": cfg.get("shorts", {}).get(work.key)
         or stated.get("short")
-        or short_label(title),
+        or short_label(title, names),
         "year": year,
         "month": month,
         "approx": approximate,
-        "authors": [name for name in names if name],
+        "authors": names,
         "venue": (paper.venue if paper else "") or stated.get("venue", ""),
         "cites": paper.cites if paper else 0,
         "arxiv": paper.arxiv if paper else "",
@@ -232,7 +249,7 @@ def _some(names: Sequence[str]) -> str:
 
 
 def _on_page(
-    works: Iterable[Work], cfg: AtlasConfig, config: Config
+    survey: Survey, works: Iterable[Work], cfg: AtlasConfig
 ) -> tuple[dict[str, dict[str, object]], list[str]]:
     """The works by key, as the page has them but for their people, and the warnings."""
     shown: dict[str, dict[str, object]] = {}
@@ -244,15 +261,17 @@ def _on_page(
             unknown = f"@{work.key}: no paper of the survey has its s2id"
             warnings.append(f"{unknown}; taken as it is")
         date = _date(work, cfg.get("dates", {}).get(work.key, ""))
-        shown[work.key] = entry = _work(work, date, cfg, config)
-        name = f"@{work.key}" if work.note else repr(entry["title"])
+        shown[work.key] = entry = _work(work, date, cfg, survey.config)
+        name = f"@{work.key}"
+        if work.paper and not work.note:
+            name = f"{survey.short_id(work.paper)} {work.paper.title!r}"
         if not date:
             undated.append(name)
         if work.note and work.is_read and not entry["fields"] and not entry["role"]:
             blank.append(name)
     if undated:
         where = "in the ranked list only, not on the timeline"
-        give = "dates.KEY = 'YYYY-MM' in atlas.json gives one to a work with a note"
+        give = "dates in atlas.json gives them one"
         warnings.append(
             f"{len(undated)} work(s) have no year, so {where}: {_some(undated)}; {give}"
         )
@@ -540,7 +559,7 @@ def atlas(survey: Survey, world: World) -> int:
     """Build the page of a survey."""
     found = mapped_works(survey)
     cfg = atlas_config.read(survey, found)
-    works, warnings = _on_page(found, cfg, survey.config)
+    works, warnings = _on_page(survey, found, cfg)
     # Only now, as S2 may take its time.
     client = S2(world, survey.files.cache, S2_TRIES)
     groups, trouble = find_groups(survey, found, client)

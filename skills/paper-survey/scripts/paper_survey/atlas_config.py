@@ -44,7 +44,7 @@ class _Name:
 
 
 _WORK = _Name("KEY", "note on the map")
-_NOTE = _Name("KEY", "note of the survey")
+_ANY = _Name("KEY|ID", "note of the survey")  # or a paper: see `_Check`
 _THREAD = _Name("THREAD", "thread of the survey")
 _FIELD = _Name("FIELD", "field of the notes")
 _FACET = _Name("FACET", "facet of the survey")
@@ -52,7 +52,7 @@ _VALUE = _Name("VALUE", "value of the facet")
 _MONTH = _Name("YYYY-MM", "date like 2026-01")
 
 _Work = Annotated[str, _WORK]
-_Note = Annotated[str, _NOTE]
+_Any = Annotated[str, _ANY]
 _Thread = Annotated[str, _THREAD]
 _Field = Annotated[str, _FIELD]
 _Facet = Annotated[str, _FACET]
@@ -136,9 +136,12 @@ class AtlasConfig(TypedDict, total=False):
         list[_Field],
         "what to show of a note, else Problem, the survey's own, Claim, Limitations",
     ]
-    shorts: Annotated[dict[_Note, str], "the label of a work on the timeline"]
-    roles: Annotated[dict[_Note, str], "its role in the field"]
-    dates: Annotated[dict[_Note, _Month], "or a year alone; else as arXiv or S2 say"]
+    shorts: Annotated[
+        dict[_Any, str],
+        "the label of a work, else the name in its title or its authors",
+    ]
+    roles: Annotated[dict[_Any, str], "its role in the field"]
+    dates: Annotated[dict[_Any, _Month], "or a year alone; else as arXiv or S2 say"]
     cards: Annotated[Cards, "the tabs below the map"]
 
 
@@ -181,6 +184,12 @@ def _keys(block: object) -> dict[str, object]:
     """The keys of a TypedDict, each with its type."""
     hints = get_type_hints(cast("type", block), include_extras=True)
     return cast("dict[str, object]", hints)
+
+
+def _is_by_work(form: object) -> bool:
+    """Whether a type is a dict that says something of works by KEY or ID."""
+    plain, _ = _parts(form)
+    return get_origin(plain) is dict and _name(_inside(plain)[0]) is _ANY
 
 
 def _needed(block: object) -> frozenset[str]:
@@ -239,7 +248,8 @@ It is optional, and so is almost every key in it:
 
 {_described()}
 
-A KEY is the name of a note without '@' and '.md', and note-find looks one up. The text
+A KEY is the name of a note without '@' and '.md', and note-find looks one up. An ID is
+that of a paper, read or not, as `show` lists it or in full. The text
 of a card, a step or a cell may use **bold**, `code` and [@KEY], a link to that work.
 
 Example:
@@ -270,17 +280,46 @@ def _without_nulls(value: object) -> object:
 class _Check:
     """Holds a JSON value to a type of the format, and names what does not fit."""
 
-    def __init__(self, survey: Survey, works: Iterable[Work]) -> None:
+    def __init__(self, survey: Survey, works: Collection[Work]) -> None:
         config, notes = survey.config, read_notes(survey)
+        self._survey: Survey = survey
+        self._key_of_paper: dict[str, str] = {
+            work.paper.id: work.key for work in works if work.paper
+        }
         labels = (label for n in notes for label in (*n.fields, *n.interrogation))
         self._facets: Mapping[str, Facet] = config.facets
         self._known: dict[_Name, Collection[str]] = {
             _WORK: [work.key for work in works if work.note],
-            _NOTE: [note.key for note in notes],
+            _ANY: [note.key for note in notes],
             _THREAD: config.threads,
             _FACET: config.facets,
             _FIELD: dict.fromkeys([*survey_fields(config), *labels]),
         }
+
+    def _key(self, name: str) -> str:
+        """The key on the map of the work with this KEY or ID, and for one that is not
+        there its own. Raises SurveyError when there is none."""
+        if name in self._known[_ANY]:
+            return name
+        pid = self._survey.find(name).id
+        return self._key_of_paper.get(pid, pid)
+
+    def by_key(self, said: Mapping[str, str]) -> dict[str, str]:
+        """What is said of works by KEY or ID, by their keys on the map. So what an ID
+        is given holds when the paper gets a note."""
+        return {self._key(name): text for name, text in said.items()}
+
+    def _named_twice(self, names: Iterable[str], at: str) -> Iterator[str]:
+        """The mistakes when two of these names are of one work, as only what one of
+        them says could be shown."""
+        first: dict[str, str] = {}
+        for name in names:
+            try:
+                key = self._key(name)
+            except SurveyError:
+                continue  # which is a mistake of its own
+            if first.setdefault(key, name) != name:
+                yield f"{at}: {first[key]!r} and {name!r} are one work, so keep one"
 
     def mistakes(
         self, value: object, form: object, at: str = "", facet: object = None
@@ -297,6 +336,8 @@ class _Check:
         if isinstance(value, dict) and (block or origin is dict):
             stated = cast("dict[str, object]", value)
             keys = _keys(plain) if block else {}
+            if not keys and _name(inner[0]) is _ANY:
+                yield from self._named_twice(stated, here)
             if keys:
                 facet = stated.get("facet")
                 lacks = sorted(_needed(plain) - stated.keys())
@@ -349,14 +390,22 @@ class _Check:
         hint = f" ({'there are' if few else 'close'}: {', '.join(offer)})"
         if not offer:
             hint = ""
-        if name is _WORK and text in self._known[_NOTE]:
+        if name is _WORK and text in self._known[_ANY]:
             hint = " (it is on no thread, and its paper is not in the survey)"
+        if name is _ANY:
+            try:
+                _ = self._key(text)
+            except SurveyError as e:
+                hint += f", and {e}"
+            else:
+                return
         yield f"{at}: {text!r} is no {name.what}{hint}"
 
 
-def read(survey: Survey, works: Iterable[Work]) -> AtlasConfig:
-    """What atlas.json says, {} when there is none. `works` are those on the map. Raises
-    SurveyError with every mistake in it. A key that is null counts as left out."""
+def read(survey: Survey, works: Collection[Work]) -> AtlasConfig:
+    """What atlas.json says, {} when there is none. `works` are those on the map, and
+    whatever names one has its key there. Raises SurveyError with every mistake in the
+    file. A key that is null counts as left out."""
     path = survey.files.atlas_config
     if not path.is_file():
         return {}
@@ -366,8 +415,13 @@ def read(survey: Survey, works: Iterable[Work]) -> AtlasConfig:
         msg = f"{path} is no valid JSON: {e}\n{SEE_FORMAT}"
         raise SurveyError(msg) from e
     stated = _without_nulls(said)
-    mistakes = list(_Check(survey, works).mistakes(stated, AtlasConfig))
+    check = _Check(survey, works)
+    mistakes = list(check.mistakes(stated, AtlasConfig))
     if mistakes:
         count = f"atlas not written: {len(mistakes)} mistake(s) in {path}"
         raise SurveyError("\n".join([*mistakes, count, SEE_FORMAT]))
-    return cast("AtlasConfig", stated)
+    cfg = cast("dict[str, object]", stated)
+    for key, form in _keys(AtlasConfig).items():
+        if key in cfg and _is_by_work(form):
+            cfg[key] = check.by_key(cast("dict[str, str]", cfg[key]))
+    return cast("AtlasConfig", cast("object", cfg))
