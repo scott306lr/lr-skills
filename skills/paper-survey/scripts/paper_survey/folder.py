@@ -2310,7 +2310,7 @@ class Survey:
             # so a 4,750-paper survey takes thousands of comparisons, not millions.
             rare = sorted(words[a], key=lambda w: (len(having[w]), w))[:3]
             matcher = difflib.SequenceMatcher(None, "", title_a)
-            for b in {b for word in rare for b in having[word] if b != a}:
+            for b in sorted({b for word in rare for b in having[word] if b != a}):
                 title_b = titles[b]
                 if title_a in title_b and (
                     authors[a] == authors[b] or not (authors[a] and authors[b])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 import pytest
@@ -213,9 +214,10 @@ def test_the_frontier_ranks_rare_ties_to_the_survey_above_many(linked: Folder) -
 
 
 def test_the_frontier_has_what_was_read_and_only_lacks_a_grade(folder: Folder) -> None:
-    folder.enter(record("a1", "Read in depth"), **{"pass": 2}, thread="A")
-    assert folder.listed("frontier") == ["a1"]
-    assert "### a1 · 2025 · - p2 A · Read" in folder.run("show", "a1").out
+    folder.enter(record("a1", "A paper"), **{"pass": 2}, thread="A")
+    marked = "[read in depth, no grade] A paper\n"
+    assert f"\na1|2025|10|{marked}" in folder.run("show", "frontier").out
+    assert f"### a1 · 2025 · - p2 A · {marked}" in folder.run("show", "a1").out
 
 
 def test_every_view_can_be_narrowed(linked: Folder) -> None:
@@ -662,6 +664,8 @@ def test_kept_lines_do_not_go_without_the_ones_that_were_to_mend(long: Folder) -
     other = kept_lines(long.judge("c022 2", "c0233 4", code=1).err)
     done = long.judge(kept, other, "c020 3", "c021 3", code=1)
     assert " came with 3 wrong line(s): send these too, mended\n" in done.err
+    for line in (f"{kept} 1", f"{kept}\t1"):
+        assert "so give the name alone" in long.judge(line, code=1).err
     done = long.judge("lines-0000", code=1)
     assert "no lines were kept as 'lines-0000': send them all" in done.err
     assert grades(long) == before
@@ -1282,6 +1286,22 @@ def test_a_merge_of_an_unknown_paper_changes_nothing(doubled: Folder) -> None:
     done = doubled.run("merge", "keep1", "zzzz", code=1)
     assert "no paper of the survey has the id 'zzzz'" in done.err
     assert doubled.files() == before
+
+
+def test_groups_to_check_have_the_same_order_in_every_run(folder: Folder) -> None:
+    title = "Sorting out the order of everything"
+    same = [f"a{n}" for n in range(5)]
+    longer = [f"b{n}" for n in range(5)]
+    folder.enter(*(record(p, title, 2000 + n, by=p) for n, p in enumerate(same)))
+    parts = ("by hand", "in trees and heaps", "with no memory", "at sea", "for ever")
+    for pid, part in zip(longer, parts, strict=True):
+        folder.enter(record(pid, f"{title} {part} and then all of the rest", by="a0"))
+    commands = commands_in(folder.run("dupes").out)
+    pairs = [sorted(ids) for command, _, *ids in commands if command == "merge"]
+    assert pairs[:10] == [list(pair) for pair in combinations(same, 2)]
+    assert [pair for pair in pairs if pair[0] == "a0"][4:] == [
+        ["a0", pid] for pid in longer
+    ]
 
 
 def test_near_titles_in_adjacent_years_are_reported_and_never_merged(

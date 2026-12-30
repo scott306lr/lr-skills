@@ -128,6 +128,8 @@ def _mark(survey: Survey, p: Paper) -> str:
         marks.append("outside the years")
     elif not p.date and survey.config.years != Years():
         marks.append("maybe outside the years")
+    if p.reading_pass >= DEEP_READ and not p.grade:
+        marks.append("read in depth, no grade")
     return "".join(f"[{mark}] " for mark in marks)
 
 
@@ -284,8 +286,11 @@ def _with_kept(survey: Survey, text: str) -> Iterator[tuple[str, str]]:
         for n, line in enumerate(text.splitlines(), 1)
         if (written := line.partition("#")[0].strip())
     }
-    names = {line for line in lines.values() if line.startswith(KEPT)}
-    kept = {name: survey.kept_lines(name) for name in sorted(names)}
+    names = dict.fromkeys(line for line in lines.values() if line.startswith(KEPT))
+    if graded := [name for name in names if len(name.split()) > 1]:
+        msg = f"{graded[0]!r}: these lines have their grades, so give the name alone"
+        raise SurveyError(msg)
+    kept = {name: survey.kept_lines(name) for name in names}
     to_mend = sum(wrong for _, wrong in kept.values())
     if sum(line not in kept for line in lines.values()) < to_mend:
         those = " and ".join(kept)
