@@ -8,8 +8,6 @@ maintain. Measured by `claude plugin list`, and by no `next` left in the setup r
 The tests of both plugins must keep passing.
 
 # Questions for you
-- Archive the old `paper-survey` repo? Recommended: it only points here now, and installs
-  and updates still work from an archived repo.
 - Which other skills belong here, if any? All of this repo is public.
 
 # Next
