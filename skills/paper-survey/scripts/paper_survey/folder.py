@@ -65,7 +65,13 @@ LISTED = 50  # how many papers a list shows unless told otherwise
 # in four surveys that did not go with how relevant their readers found a paper, and the
 # links did.
 Order = Literal["links", "foundations", "recent"]
-ORDERS: tuple[Order, ...] = ("links", "foundations", "recent")
+# What each goes by, in the words that every list and the map have for it.
+ORDERS: Mapping[Order, str] = {
+    "links": "grade, then the closest ties to the survey",
+    "foundations": "grade, then most cited by the survey",
+    "recent": "date, the latest first",
+}
+DEFAULT_ORDER: Order = next(iter(ORDERS))
 PASSES = range(4)
 DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
 Direction = Literal["backward", "forward"]
@@ -1595,17 +1601,11 @@ class Survey:
         }
 
     def by_importance(
-        self, papers: Iterable[Paper], order: Order = "links"
+        self, papers: Iterable[Paper], order: Order = DEFAULT_ORDER
     ) -> list[Paper]:
-        """These papers, the one that matters most first, by the `order`:
-
-        links        the grade, then the closest ties to the papers in the survey
-                     (Connection.weight)
-        foundations  the grade, then the most papers in the survey that cite it
-        recent       the latest date, and only then the grade: who graded a new paper
-                     could not see yet what comes of it
-
-        What that leaves equal goes by links, then by date."""
+        """These papers, the one that matters most first, by what ORDERS says of this
+        one. A new paper goes by its date before its grade, as who graded it could not
+        see yet what comes of it. What is left equal goes by links, then by date."""
         ties = self.connections()
 
         def key(p: Paper) -> tuple[tuple[float, float], float, float, str]:

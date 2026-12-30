@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import DEEP_READ, IN_SURVEY, ORDERS
+from paper_survey.folder import DEEP_READ, DEFAULT_ORDER, IN_SURVEY, ORDERS
 from paper_survey.notes import read_notes, thread_of
 
 if TYPE_CHECKING:
@@ -81,4 +81,4 @@ def mapped_works(survey: Survey) -> list[Work]:
         )
         for key, thread, note, paper in found
     ]
-    return sorted(works, key=lambda work: (work.rank[ORDERS[0]], work.key))
+    return sorted(works, key=lambda work: (work.rank[DEFAULT_ORDER], work.key))

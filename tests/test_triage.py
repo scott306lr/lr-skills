@@ -442,10 +442,10 @@ def test_the_newest_come_first_whatever_their_grade(ranked: Folder) -> None:
 
 def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
     out = ranked.run("show", "survey", "--by", "foundations").out
-    assert ", by grade, then in-cites\n" in out
+    assert ", by grade, then most cited by the survey\n" in out
     assert "b4|2|0.18|2|2019|90000|4 p1|Most built on\n" in out
     out = ranked.run("show", "survey", "--by", "recent").out
-    assert ", by date, whatever the grade\n" in out
+    assert ", by date, the latest first\n" in out
     assert "c4|0|0.00|2026|10|4 p1|Newest\n" in out
 
 

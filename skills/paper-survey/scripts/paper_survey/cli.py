@@ -28,6 +28,7 @@ from paper_survey import (
     triage,
 )
 from paper_survey.folder import (
+    DEFAULT_ORDER,
     DIRECTIONS,
     GRADES,
     IN_SURVEY,
@@ -256,7 +257,7 @@ def _show(args: _Args, world: World) -> int:
         if args.by or only != triage.Filter():
             args.usage.error("the flags narrow a view, and ids need none")
         return triage.show_papers(_open(args, world), args.what)
-    return triage.show(_open(args, world), view, only, args.by or "links")
+    return triage.show(_open(args, world), view, only, args.by or DEFAULT_ORDER)
 
 
 def _note(args: _Args, world: World) -> int:
@@ -503,10 +504,8 @@ def parser() -> argparse.ArgumentParser:
         "--by",
         choices=ORDERS,
         help=(
-            "the order of the survey: links, by grade, and within a grade the closest "
-            "ties to the others first (the default); foundations, by grade, and within "
-            "a grade those that most of them cite; recent, across all grades, the "
-            "latest date first"
+            f"the order of the survey, {DEFAULT_ORDER} unless you say: "
+            + "; ".join(f"{order}, by {what}" for order, what in ORDERS.items())
         ),
     )
     _ = p.add_argument(

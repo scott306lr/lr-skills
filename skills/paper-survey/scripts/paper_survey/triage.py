@@ -12,6 +12,7 @@ from paper_survey.folder import (
     GRADES,
     IN_SURVEY,
     LISTED,
+    ORDERS,
     REST,
     Duplicates,
     Entry,
@@ -70,9 +71,8 @@ OWN_ORDER: Mapping[View, _GoesBy] = {
 }
 # The others go by the one that is asked for.
 _ASKED_FOR: Mapping[Order, _GoesBy] = {
-    "links": _GoesBy("grade, then weight"),
-    "foundations": _GoesBy("grade, then in-cites", "in-cites"),
-    "recent": _GoesBy("date, whatever the grade"),
+    order: _GoesBy(what, "in-cites" if order == "foundations" else None)
+    for order, what in ORDERS.items()
 }
 LINE = "ID GRADE [THREAD]"
 _OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number

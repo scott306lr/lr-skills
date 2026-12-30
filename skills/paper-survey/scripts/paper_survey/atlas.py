@@ -44,7 +44,6 @@ from paper_survey.folder import (
     ORDERS,
     TO_TRACE,
     Config,
-    Order,
     Survey,
     SurveyError,
     Thread,
@@ -122,11 +121,6 @@ SUMMARY_SECTIONS: Mapping[_Listed, str] = {
     "possibilities": r"possibilit",
 }
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
-ORDER_NAMES: Mapping[Order, str] = {
-    "links": "Grade, then most linked in the survey",
-    "foundations": "Grade, then most cited by the survey",
-    "recent": "Newest, whatever the grade",
-}
 _FEW = 8  # names in a warning
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}
 
@@ -339,7 +333,9 @@ def _page(
         "web": _web(survey),
         "cuts": cuts,
         "cut": cut,
-        "orders": [{"id": order, "name": ORDER_NAMES[order]} for order in ORDERS],
+        "orders": [
+            {"id": order, "name": what.capitalize()} for order, what in ORDERS.items()
+        ],
         "papers": [
             {**work, "people": groups["team"].get(key, [])}
             for key, work in works.items()

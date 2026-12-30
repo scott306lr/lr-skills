@@ -416,6 +416,8 @@ def test_every_work_has_its_place_in_each_order_of_the_program(two: Map) -> None
     key_of = {"k1": two.k1, "k2": two.k2}
     for order in page["orders"]:
         listed = two.folder.listed("survey", "--by", order["id"])
+        heading = two.folder.run("show", "survey", "--by", order["id"]).out
+        assert f", by {order['name'].lower()}\n" in heading
         works = sorted(page["papers"], key=lambda work: work["rank"][order["id"]])
         assert [w["key"] for w in works] == [key_of.get(pid, pid) for pid in listed]
         assert [w["rank"][order["id"]] for w in works] == [1, 2, 3, 4, 5]
