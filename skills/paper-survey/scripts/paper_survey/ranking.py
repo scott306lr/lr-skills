@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from paper_survey.dates import in_years
 from paper_survey.papers import IN_SURVEY
+from paper_survey.searches import queries, wide_search
 from paper_survey.words import likeness
 
 if TYPE_CHECKING:
@@ -96,9 +97,9 @@ def _examples(survey: Survey) -> tuple[list[str], list[str]]:
         return [*like, *asked], unlike
     named = {p.id: p for p in survey.must_include.values() if p and p.grade is None}
     like += map(_text, named.values())
-    if wide := survey.wide_search:
+    if wide := wide_search(survey):
         asked += [*wide.terms.thing, *wide.terms.narrow]
-    return [*like, " ".join([*asked, *survey.queries])], unlike
+    return [*like, " ".join([*asked, *queries(survey)])], unlike
 
 
 def _recency(p: Paper) -> float:

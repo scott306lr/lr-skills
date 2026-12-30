@@ -14,6 +14,7 @@ import pytest
 from paper_survey.folder import Answer, Survey, SurveyError
 from paper_survey.frame import Years
 from paper_survey.reading import Triage, judge
+from paper_survey.searches import add_search, queries
 from paper_survey.world import World
 
 from tests.support import SURVEY_PY, Folder, record
@@ -368,10 +369,10 @@ def test_a_change_that_cannot_be_saved_is_not_shown_either(old: Folder) -> None:
     old.dir.chmod(0o555)
     try:
         with pytest.raises(PermissionError):
-            _ = survey.add_search("another query", [], limit=40, years=Years())
+            _ = add_search(survey, "another query", [], limit=40, years=Years())
     finally:
         old.dir.chmod(0o755)
-    assert survey.queries == ["q"]
+    assert queries(survey) == ["q"]
 
 
 def test_what_many_traces_gave_is_entered_whole_or_not_at_all(old: Folder) -> None:

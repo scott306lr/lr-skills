@@ -24,6 +24,7 @@ from paper_survey.folder import Answer, Survey
 from paper_survey.frame import Years
 from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
 from paper_survey.ranking import by_promise
+from paper_survey.searches import add_search
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.world import World
@@ -121,7 +122,7 @@ class ProgramOrder:
         _run("init", self._dir)
         survey = Survey.open(Path(self._dir), _world())
         found = list(self._sent.values())
-        _ = survey.add_search("", found, limit=len(found), years=Years())
+        _ = add_search(survey, "", found, limit=len(found), years=Years())
         # Records that the program takes for one work are one paper to it.
         self._node: dict[str, str] = {pid: survey.find(ids[pid]).id for pid in ids}
         self._unread: dict[str, list[str]] = {}

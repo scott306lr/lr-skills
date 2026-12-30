@@ -6,8 +6,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
-from paper_survey import reading
-from paper_survey.folder import Named, Round, Searches, Step, Survey, WideSearch
+from paper_survey import reading, searches
+from paper_survey.folder import Round, Survey
 from paper_survey.papers import (
     BESIDE_S2,
     DEEP_READ,
@@ -17,6 +17,7 @@ from paper_survey.papers import (
     Paper,
 )
 from paper_survey.s2 import OF_A_KIND
+from paper_survey.searches import Named, Searches, Step, WideSearch
 from paper_survey.stopping import FOUND_PER_MISSED
 from paper_survey.world import next_step, say
 
@@ -106,7 +107,7 @@ def came_in(wide: WideSearch) -> str:
 
 def _new_work(survey: Survey) -> str:
     """Up to which day the survey looked for what is new."""
-    if not (wide := survey.wide_search):
+    if not (wide := searches.wide_search(survey)):
         return "never looked for, as no search was made for all with the key terms"
     years = f", from the years {wide.years}" if wide.years else ""
     if not wide.total:
@@ -190,9 +191,10 @@ def _standing(survey: Survey) -> _Standing:
             leave = next_step("then leaves the rest unread", "set-aside", folder)
             return _Standing(verdict, f"{look}\n{leave}")
         return _Standing(verdict, next_step("lists them", "show", folder, "frontier"))
-    if survey.lacks_wide_search:
+    made = searches.wide_search(survey)
+    if not made or not made.is_for_now:
         # Before the first trace, so that one round follows what both ways found.
-        made, wanted = survey.wide_search, _queries_again(survey)
+        wanted = _queries_again(survey)
         lacks = "no search was made for all with the key terms"
         if made:
             lacks += " since the question or the years changed"
@@ -222,7 +224,7 @@ def _standing(survey: Survey) -> _Standing:
         follows = "follows the citations of the one with the fewest"
         by_name = next_step(follows, "trace", folder, "--from", smallest.id)
         return _Standing(f"{verdict} none was traced", by_name)
-    check = survey.last_check
+    check = searches.last_check(survey)
     looked = f"since the last new paper {_WORTH_TRACING}"
     found = f"found {check.again} of the {check.known} known ones again"
     if not check.is_enough:
@@ -257,7 +259,7 @@ def _standing(survey: Survey) -> _Standing:
 
 def _queries_again(survey: Survey) -> list[str]:
     """What `seed` takes to make the queries again that were for other years."""
-    repeat = survey.to_repeat
+    repeat = searches.to_repeat(survey)
     wanted = [part for query in repeat.queries for part in ("--query", query)]
     if repeat.queries and repeat.limit:
         wanted += ["--limit", str(repeat.limit)]
@@ -367,7 +369,7 @@ def _provenance(survey: Survey) -> str:
     lines = [
         f"- **Survey:** {len(papers)} papers, {len(survey.citations)} citation edges.",
         f"- **Steps, each with its new papers {_WORTH_TRACING}:**",
-        *(f"  - {_step(step)}" for step in survey.steps),
+        *(f"  - {_step(step)}" for step in searches.steps(survey)),
         f"- **Tracing:** {_traced(survey)}.",
         f"- **New work:** {_new_work(survey)}.",
         f"- **Saturation:** {_standing(survey).verdict}.",
@@ -446,7 +448,7 @@ def status(survey: Survey, *, provenance: bool) -> int:
         say("  threads, each with its papers in the survey:")
         for thread in threads:
             say(f"    {thread}")
-    if steps := survey.steps:
+    if steps := searches.steps(survey):
         say(f"  steps, each with its new papers {_WORTH_TRACING}:")
         for step in steps:
             say(f"    {_step(step)}")
@@ -470,7 +472,8 @@ def status(survey: Survey, *, provenance: bool) -> int:
         return 0
     say(stands.next_lines)
     # Also when the rule has not ended the search, as a human may have done so before.
-    if wide := survey.to_bring_up_to_date:
+    wide = searches.wide_search(survey)
+    if wide and wide.is_for_now and wide.date != survey.today and not survey.frontier:
         since = f"brings what is new since {wide.date}"
         say(next_step(since, "seed", survey.dir, *wide.terms.flags))
     return 0

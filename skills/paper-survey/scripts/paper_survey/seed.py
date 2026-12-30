@@ -12,6 +12,7 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
+from paper_survey import searches
 from paper_survey.s2 import FEW_TRIES, S2, S2Error
 from paper_survey.status import came_in, say_search
 from paper_survey.terms import Terms
@@ -38,11 +39,11 @@ def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
         held = known.get(normal_title(title))
         is_new = False
         if not held and (match := client.match(title)):
-            is_new = survey.add_titled(title, match) > 0
+            is_new = searches.add_titled(survey, title, match) > 0
             held = survey.find(match["paperId"])
         added += is_new
         if held:
-            survey.note_looked_up(held)
+            searches.note_looked_up(survey, held)
         if not held:
             stands = "S2 has none of this title"
         elif is_new:
@@ -67,7 +68,7 @@ def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int
     if not idents:
         return 0
     records = dict(zip(idents, client.lookup(idents), strict=True))
-    new = survey.add_named(records)
+    new = searches.add_named(survey, records)
     for ident, p in records.items():
         found = (p.get("title") or "")[:70] if p else "not in S2"
         warn(f"must-include {ident}: {found}")
@@ -80,7 +81,7 @@ def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
     told = f", years {years.text}" if years.text else ""
     warn(f"searching: {query!r} (limit {limit}{told})")
     hits = client.search(query, limit=limit, year=years.text or None)
-    new = survey.add_search(query, hits, limit, years)
+    new = searches.add_search(survey, query, hits, limit, years)
     warn(f"  {len(hits)} hits, {new} new")
     return new
 
@@ -108,12 +109,12 @@ def _narrow(
     if wide.is_all:
         say("--narrow is left out, as all papers with the terms alone come in")
         return alone, wide
-    without = survey.found_again(wide)
+    without = searches.found_again(survey, wide)
     if not without.of:
         say("--narrow is left out, as it takes some --query to show whether it helps")
         return alone, wide
     narrowed = _holding(client, terms, years)
-    with_it = survey.found_again(narrowed)
+    with_it = searches.found_again(survey, narrowed)
     brings = (
         f"it brings {with_it.held} of the {with_it.of} papers that the queries found, "
         f"and the terms alone {without.held}"
@@ -133,7 +134,7 @@ def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
         terms, found = _narrow(client, survey, terms, years)
     else:
         found = _holding(client, terms, years)
-    haul = survey.add_wide_search(terms, found, years)
+    haul = searches.add_wide_search(survey, terms, found, years)
     if found.total:
         held = f"{found.total} paper(s) have them on {found.date}"
         say(f"key terms: {held}, {came_in(haul.search)}")
@@ -153,7 +154,7 @@ def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
         say(f"  how many of these show each name: {counts}")
     if haul.taken_back:
         say(f"  {haul.taken_back} papers that only other terms had brought are out")
-    again = survey.found_again(found)
+    again = searches.found_again(survey, found)
     if again.of and found.total:
         say(
             f"  {again.held} of the {again.of} papers that the queries found",
@@ -203,13 +204,13 @@ def seed(
     new = _add_must_includes(client, survey, ids)
     new += _add_titles(client, survey, titles)
     refused: list[str] = []
-    searches = [
+    asked_for = [
         (repr(query), partial(_run_query, client, survey, query, limit))
         for query in queries
     ]
     if terms:
-        searches.append((terms.text, partial(_run_wide_search, client, survey, terms)))
-    for sought, search in searches:
+        asked_for.append((terms.text, partial(_run_wide_search, client, survey, terms)))
+    for sought, search in asked_for:
         try:
             new += search()
         except S2Error as e:
