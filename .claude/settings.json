@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push gate *)",
+      "Read(~/gate/lr-skills/rules/**)"
+    ]
+  }
+}
