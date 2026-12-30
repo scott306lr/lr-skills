@@ -219,7 +219,7 @@ function ginfoHTML(){
     (facet ? "<dt>" + esc(SHAPE.label) + "</dt><dd>" + facet + "</dd>" : "") +
     "<dt>People (" + g.members.length + " core" + (g.extended.length ? ", +" + g.extended.length + " one-paper co-authors" : "") + ')</dt><dd><ul class="people">' + g.members.slice(0, 14).map(personLine).join("") + "</ul>" +
     (g.members.length > 14 ? '<span class="hint">+' + (g.members.length - 14) + " more</span>" : "") + "</dd>" +
-    "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
+    "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return '<div class="reflist">' + gchip(c[0]) + c[1].map(refChip).join("") + "</div>"; }).join("") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
     "<dt>Cites</dt><dd>" + tieList("there", "back") + "</dd><dt>Cited by</dt><dd>" + tieList("back", "there") + "</dd>" +
     "<dt>Found but not on the map (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
     (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + t.date + " · " + (t.cites || 0) + "c · " + gradeOf(t) + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
