@@ -8,12 +8,10 @@ from its old repo keeps getting updates. Measured by an install and an update fr
 with an empty Claude config. The tests of both plugins must keep passing.
 
 # Questions for you
-- Publish this repo? It blocks the goal.
-- Turn the old `paper-survey` repo into a pointer to this one? Recommended, after publishing.
-- Which of the other skills belong here? Recommended: `clean-design` next, as it is general.
+- Turn the old `paper-survey` repo into a pointer to this one? Recommended; it blocks the goal.
+- Which of the skills besides `clean-design` belong here? All of this repo is public.
 
 # Next
-- Narrow the permission that the installer of `next` grants. `Bash(git push gate *)` also
-  allows `--receive-pack=COMMAND`, which runs any program without asking.
+- Add `clean-design` as a plugin that works without the skills of others.
 - After publishing: use both plugins from here, and drop `next` from the setup repo.
 - A survey that the user judges: see `plugins/paper-survey/PLAN.md`.
