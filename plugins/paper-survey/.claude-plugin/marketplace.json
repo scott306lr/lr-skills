@@ -1,0 +1,6 @@
+{
+  "name": "paper-survey",
+  "owner": { "name": "scott306lr" },
+  "description": "The paper-survey plugin.",
+  "plugins": [{ "name": "paper-survey", "source": "./" }]
+}

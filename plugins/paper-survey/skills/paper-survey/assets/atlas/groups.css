@@ -1,0 +1,30 @@
+/* research groups view (groups.js) */
+.gview{grid-column:1/-1;display:grid;gap:14px;min-width:0}
+.gmain{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:1180px){.gmain{grid-template:auto 1fr/minmax(0,1fr) 400px;align-items:start}.gmain>.detail{grid-area:1/2/span 2}.gmain>.tablewrap{grid-column:1}}
+.gnode{cursor:pointer}
+.gnode.dim{opacity:.12}
+.gnode.hit .glabel,.gnode.sel .glabel{font-weight:700;fill:var(--accent)}
+.gnode.sel circle:last-of-type,.gnode.sel path:last-of-type{stroke:var(--ink);stroke-width:2}
+.gnode.insel circle:first-child{stroke:var(--accent);opacity:1}
+.gnode:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.glabel{font-size:11.5px;fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+.glink{stroke:var(--muted);fill:none}
+.glink.co{opacity:.55}
+.glink.ci{stroke:var(--accent);stroke-dasharray:3 3;opacity:.22}
+.glink.ci.on{opacity:.9}
+.glink.on{opacity:.95}
+.legend .sw{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:5px;vertical-align:-1px}
+.mix{display:flex;height:8px;border-radius:4px;overflow:hidden;min-width:70px;background:var(--soft)}
+.mix span{background:var(--c)}
+.gstats{display:flex;flex-wrap:wrap;gap:4px 14px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.gstats b{color:var(--ink);font-weight:500}
+.gchip{border:1px solid var(--c);background:var(--surface);color:var(--ink);border-radius:999px;padding:0 8px;font-size:12px;line-height:1.6;margin:1px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warn-mark{color:var(--warn);cursor:help;font-size:.9em}
+.flag{margin:0;font-size:12.5px;color:var(--warn)}
+ul.people{margin:4px 0 0;padding-left:18px;display:grid;gap:2px;font-size:13px}
+ul.people a{color:var(--accent)}
+#gtable tr[data-g]{cursor:pointer}
+#gtable tr[data-g]:hover,#gtable tr.sel{background:var(--soft)}
+#ginfo h3{font-family:var(--display);font-size:18px;margin:0;line-height:1.25}
+.gcluster{font-family:var(--display);font-weight:700;font-size:12.5px;opacity:.85;paint-order:stroke;stroke:var(--surface);stroke-width:4px}

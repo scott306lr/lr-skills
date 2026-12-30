@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git push gate HEAD:main)",
+      "Read(~/gate/paper-survey/rules/**)"
+    ]
+  }
+}

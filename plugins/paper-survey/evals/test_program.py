@@ -1,0 +1,163 @@
+"""What passes between the evaluation and the program."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from paper_survey import cli
+from paper_survey.world import World
+
+from evals import __main__ as command
+from evals.program import (
+    Held,
+    ProgramOrder,
+    read_papers,
+    telling_title,
+)
+from evals.simulation import Corpus
+from evals.support import Site, paper
+from evals.synergy import Synergy
+
+if TYPE_CHECKING:
+    from evals.report import Results
+    from evals.simulation import Review
+
+
+def lots(pid: str) -> bytes:
+    return pid.encode()
+
+
+def edges(folder: Path) -> int:
+    return len((folder / "survey" / "edges.jsonl").read_text("utf-8").splitlines())
+
+
+def test_a_citation_is_known_once_one_of_its_papers_is_included(tmp_path: Path) -> None:
+    papers = tuple(paper(pid, "frogs") for pid in "abcd")
+    order = ProgramOrder(Corpus(papers, (("a", "b"), ("b", "c"))), lots, str(tmp_path))
+    order.judge({"b": False})
+    assert edges(tmp_path) == 0
+    order.judge({"c": True})
+    assert edges(tmp_path) == 1
+    order.judge({"a": True})
+    assert edges(tmp_path) == 2
+
+
+def test_a_command_that_fails_says_why(tmp_path: Path) -> None:
+    order = ProgramOrder(Corpus((paper("a", "frogs"),), ()), lots, str(tmp_path))
+    with pytest.raises(RuntimeError, match=r"triage .* failed: (.|\n)*ID GRADE"):
+        order.judge({})
+    (tmp_path / "survey" / "papers.jsonl").unlink()
+    with pytest.raises(RuntimeError, match=r"triage .* failed: (.|\n)*init"):
+        order.judge({"a": True})
+
+
+def test_a_batch_may_be_longer_than_what_a_list_shows(tmp_path: Path) -> None:
+    title = " ".join(["frogs"] * 20)
+    papers = tuple(paper(f"p{n}", f"{title} {n}") for n in range(300))
+    order = ProgramOrder(Corpus(papers, ()), lots, str(tmp_path))
+    assert len(order.next(290)) == 290
+
+
+def test_records_of_one_work_are_all_listed(tmp_path: Path) -> None:
+    title = "A long enough title to tell works apart"
+    twins = tuple(replace(paper(pid, "frogs"), title=title) for pid in "ab")
+    order = ProgramOrder(Corpus((*twins, paper("c", "rails")), ()), lots, str(tmp_path))
+    assert sorted(order.next(3)) == ["a", "b", "c"]
+    order.judge({"a": False})
+    assert order.next(1)[0] == "b"  # known at sight
+
+
+@pytest.mark.parametrize("batches", [["ab"], ["a", "b"], ["b", "a"]])
+def test_a_work_is_included_when_one_of_its_records_is(
+    batches: list[str], tmp_path: Path
+) -> None:
+    title = "A long enough title to tell works apart"
+    twins = tuple(replace(paper(pid, "frogs"), title=title) for pid in "ab")
+    others = tuple(paper(pid, "rails") for pid in "cde")
+    corpus = Corpus((*twins, *others), (("b", "e"),))
+    order = ProgramOrder(corpus, lots, str(tmp_path))
+    for batch in batches:
+        order.judge({pid: pid == "b" for pid in batch})
+    assert order.next(3) == ["e", "c", "d"]
+
+
+@pytest.fixture
+def survey(tmp_path: Path, review: Review) -> Path:
+    """A survey of the review in which five papers of each label are judged."""
+    order = ProgramOrder(review.corpus, lots, str(tmp_path))
+    order.judge({f"in{n}": True for n in range(5)})
+    order.judge({f"out{n}": False for n in range(5)})
+    return tmp_path / "survey"
+
+
+def test_a_survey_is_only_read(survey: Path) -> None:
+    before = {p: p.stat().st_mtime_ns for p in survey.rglob("*")}
+    assert len(read_papers(survey)) == 50
+    assert {p: p.stat().st_mtime_ns for p in survey.rglob("*")} == before
+
+
+def test_papers_from_outside_the_years_are_told_apart(survey: Path) -> None:
+    assert not any(p.is_outside for p in read_papers(survey))
+    assert cli.main(["init", str(survey), "--years", "2021-"], World()) == 0
+    assert all(p.is_outside for p in read_papers(survey))
+
+
+@pytest.mark.parametrize(("length", "works"), [(23, 2), (24, 1)])
+def test_a_title_tells_works_apart_when_it_does_to_the_program(
+    length: int, works: int, tmp_path: Path
+) -> None:
+    title = "f" * length
+    twins = tuple(replace(paper(pid, "frogs"), title=title) for pid in "ab")
+    _ = ProgramOrder(Corpus(twins, ()), lots, str(tmp_path))
+    assert len(read_papers(tmp_path / "survey")) == works
+    assert telling_title(f"{title.upper()}!") == (title if works == 1 else "")
+
+
+def test_the_papers_of_a_survey_come_with_what_became_of_them(survey: Path) -> None:
+    assert cli.main(["set-aside", str(survey), "--early"], World()) == 0
+    papers = {p.title: p for p in read_papers(survey)}
+    assert len(papers) == 50
+
+    def became(grade: int, *, is_unread: bool, is_followed: bool) -> Held:
+        return Held("", "", 2020, grade, is_unread, is_followed)
+
+    fates = {
+        "frogs and ponds in1": became(4, is_unread=False, is_followed=True),
+        "trains and rails out0": became(2, is_unread=False, is_followed=False),
+        "trains and rails out9": became(1, is_unread=True, is_followed=False),
+    }
+    for title, fate in fates.items():
+        assert replace(papers[title], title="") == fate
+
+
+def test_the_commands_measure_all_reviews_and_compare(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # What the first run downloads, the commands find in the folder.
+    _ = Synergy(tmp_path, Site("Clark_2022").get).reviews("open")
+    assert command.main(["full"], tmp_path) == 0
+    said = capsys.readouterr().out
+    assert "2 review(s) of 8 papers, 6 of them included. starts 5" in said
+    out = said.rpartition("Results: ")[2].strip()
+    # Of the three included papers one is known, and so is the other one.
+    kept = cast("Results", json.loads(Path(out).read_text("utf-8")))
+    runs = kept["reviews"][0]["runs"]["program"]
+    assert [run["unread"] for run in runs] == [2] * 5
+    assert command.main(["compare", out, out], tmp_path) == 0
+    assert "| 0.0 [0.0, 0.0] 0:0 |" in capsys.readouterr().out
+
+
+def test_the_command_holds_a_survey_against_the_experts(
+    survey: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = "Zakeri-Nasrabadi_2023a"
+    _ = Synergy(tmp_path, Site(name).get).experts(name)
+    assert command.main(["recall", name, str(survey)], tmp_path) == 0
+    said = capsys.readouterr().out
+    assert f"What {name} found (2021):" in said
+    assert "| never seen | 5 of 5 (100%) | 0 |" in said
+    assert "| grade 4 and up | 0 of 5 (0%) | 5 |" in said
