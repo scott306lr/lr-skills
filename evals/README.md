@@ -311,9 +311,9 @@ the papers of grade 4 and up again, and no new one. How many are enough is the s
 above, on what searches return in place of what is read: 13 of 96, and 5 of 5. Before, new
 searches had to return 100 papers of any kind.
 
-Two more surveys were made on 2026-12-29, on the questions of the two under [whole
-surveys](#whole-surveys). Their searches were made again from the kept answers, 2000 times,
-each time in another order. The table has how often each rule ended the search, and what
+The two surveys at `27c6f79` under [whole surveys](#whole-surveys) were taken for this.
+Their searches were made again from the kept answers, 2000 times, each time in another
+order. The table has how often each rule ended the search, and what
 share of the papers of grade 4 and up that any search finds was held by then. Tracing is
 left out. The replay is not in the repo, as the kept answers of S2 are not. For the last
 three rows as many searches were mixed in that return 40 papers off
@@ -331,7 +331,7 @@ topic each:
 - Searches off topic end the others sooner, and do nothing to this one.
 - In the survey on testing 41 searches found 48 of the 79 papers of grade 4 and up, and
   citations the others. The last 16 searches found 8 again, where it takes 13. So it is not
-  done, and it is also the topic of which the survey before had only 22 of 48 papers.
+  done, and this survey kept only 15 of the 48 papers that the experts included.
 - What two searches in like words find is alike, so papers that no such words lead to stay
   unseen. No rule that looks at the searches can tell of these.
 - Two surveys, graded by Claude, show how the rules differ and not how much a survey misses.
@@ -445,31 +445,43 @@ under `surveys`, from their titles and abstracts alone. Run the skill on one in 
 session, to the end, and at its check-ins only say to go on. `recall REVIEW DIR` then says
 how many of the papers that the experts included are at each grade, set aside unread,
 outside the years or never seen, and names the missed ones. It also says how large the
-survey is, as one that keeps everything would miss nothing.
+survey is, as one that keeps everything would miss nothing, and what it has of the 10
+most cited of these papers.
 
-Two surveys were made on 2026-12-29, each by one fresh session, and held against the
-experts:
+Each of the two was made four times on 2026-12-29, by a fresh session each time, as the
+skill changed. *Core* is the 10 papers that the experts included and that the most others
+cite, by the counts in the data, which stay as they are:
 
-| review | included | found | at 3+ | at 4+ | kept, of all papers |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Zakeri-Nasrabadi_2023a, datasets of code smells | 42 | 38 (90%) | 31 (74%) | 23 (55%) | 475 of 5228 |
-| van_Heugten_Breurkes_2022, unit and acceptance testing | 48 | 28 (58%) | 22 (46%) | 13 (27%) | 849 of 5172 |
+| review | skill at | found | core found | core kept | at 3+ | at 4+ | kept, of all papers |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Zakeri-Nasrabadi_2023a, datasets of code smells, 42 included | `15cae23` | 38 | 10 | 9 | 31 | 23 | 475 of 5228 |
+| | `27c6f79` | 41 | 10 | 10 | 32 | 13 | 340 of 4751 |
+| | `07d223c` | 41 | 10 | 9 | 32 | 21 | 395 of 4717 |
+| | `394f471` | 41 | 10 | 9 | 33 | 22 | 464 of 5551 |
+| van_Heugten_Breurkes_2022, unit and acceptance testing, 48 included | `15cae23`, then `db5d4b0` | 28 | 7 | 6 | 22 | 13 | 849 of 5172 |
+| | `27c6f79` | 23 | 6 | 4 | 15 | 10 | 428 of 4913 |
+| | `07d223c` | 28 | 9 | 6 | 21 | 10 | 686 of 6839 |
+| | `394f471` | 34 | 10 | 6 | 21 | 10 | 616 of 8068 |
 
-- The first ran unattended. It was given the question, the scope and the criterion of
-  `frames.json` as the words of the user, and traced citations for five rounds. Of the 11
-  papers that it did not keep, 8 are on what smells do to a system, such as how often its
-  classes change. The experts probably took them for their datasets, of which a title or
-  an abstract seldom speaks. Four of the 11 it never saw.
-- The second began with a question of one line, not the frame, and its check-ins were
-  answered with "go on like this". One of them proposed to leave out test generation and
-  model-based testing, and of the 26 papers that it did not keep 9 have one of the two in
-  their title. It never saw 20 of the 26. It stopped after two rounds, with 62 papers of
-  grade 4 and up not traced.
-- Two surveys show what can go wrong, not a rate.
-- Both had the skill as it was at `15cae23`, and the second that of `db5d4b0` from its first
-  trace on. Up to `a70b0c4` the skill then got another meaning of a 3, years that the
-  program keeps to, and another rule for when the search is done. So today's skill may do
-  better or worse than this, and no survey has shown which.
+- **What the sessions were told.** On code smells, the question, the scope and the start of
+  the criterion of `frames.json`, as the words of the user, who was away. On testing, not
+  the frame but one line: how the practices of automated unit testing and automated
+  acceptance testing compare, in studies relevant to industry, up to 2022, without
+  literature reviews. The check-ins were answered with "go on like this", whatever they
+  proposed. The first session on testing had a newer skill from its first trace on.
+- **What changed.** `27c6f79` named the threads before the first search, had Crossref for
+  missing reference lists, and another meaning of a 3. `07d223c` added the wide search on
+  the key terms and a 4 for new directions. `394f471` let the program choose between the
+  terms alone and narrowed, and ended the reading by papers of grade 4 and up.
+- **On testing the last session found more than the first and kept no more**: 34 papers and
+  all of the core, against 28 and 7, and of these 21 and 6, against 22 and 6. Of what it
+  read and left out, much is on the generation of tests, on mutation testing and on
+  safety. Its check-in had proposed to leave out the first, as others did, and got its "go
+  on". A user who knows the field could have said no.
+- **One run each.** Sessions differ, so a difference of a few papers says nothing, and none
+  of this shows which change did what. The two reviews also suggested some of the changes.
+- The last session on testing stopped after six rounds and said that it was not done:
+  citations led to nothing new, and its searches still did.
 
 How to read such numbers:
 
@@ -483,6 +495,32 @@ How to read such numbers:
   counts. A paper whose record in the survey has another DOI and another title counts as
   never seen. So does one with a title too short to tell papers apart, such as "Editorial",
   when the DOI does not match. Look the missed ones up.
+
+### A field that moves fast
+
+No experts' list says what the state of the art was last month. So a fresh session made
+a whole survey at `07d223c`, on a field that played no part in the work: how close
+diffusion language models are to autoregressive ones, core, state of the art and new
+directions. Then another session, which had not seen it, wrote its own list from the web
+first (10 core papers, 8 results or systems, 8 new directions), and only then opened the
+survey and checked 15 claims in their sources.
+
+- **Found:** every paper of that list, two of them graded 2. The survey also had five that
+  the checker's list should have had.
+- **True:** no invented paper or link, and no headline number copied wrong. One general
+  sentence was false. Six more claims had right numbers and misled, three of them by
+  leaving out an objection that the survey's own notes held.
+- **Missing in the text:** which diffusion model leads, and two busy lines of new work whose
+  papers were in the survey.
+- Two of its seven new directions came in only by the second look at the newest papers and
+  at the closest calls. That look is a step of the skill since `9574652`.
+
+Step 6 of the skill was changed after this (`1657fa4`): rules for the two sections, and a
+stranger who checks them before the summary is handed over. Written again by the new rules,
+the two sections still had 25 faults by that check, such as a leader that three papers of
+the survey itself beat. So the check is a step of its own, and the rules do not replace it.
+No whole survey has been made with that step yet. Checker and survey are both by Claude,
+so what both overlook does not show.
 
 ## Limits of the order
 
