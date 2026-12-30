@@ -70,6 +70,17 @@ def test_a_paper_without_a_date_is_marked_when_the_survey_has_years(
     assert "[maybe outside the years] Of who" in folder.run("show", "a1").out
 
 
+def test_a_paper_with_only_a_title_is_marked(folder: Folder) -> None:
+    """So that nobody asks for an abstract that is not there."""
+    folder.enter({**record("a1", "Only a title"), "abstract": None})
+    folder.enter(
+        {**record("a2", "In short"), "abstract": None, "tldr": {"text": "It."}}
+    )
+    folder.enter(record("a3", "With an abstract"))
+    out = folder.run("show", "frontier").out
+    assert re.findall(r"\[no abstract\] (.*)", out) == ["Only a title"]
+
+
 def test_the_ids_of_a_view_go_back_into_triage(folder: Folder) -> None:
     ids = ["0123456789", "0123456799", "2222222222"]
     folder.enter(*(record(pid, f"Candidate {pid}") for pid in ids))
@@ -277,7 +288,7 @@ def test_a_row_has_the_start_of_a_title_and_an_id_gives_all_of_it(
         ({"abstract": "word\n" * 400 + "end"}, f"\n{'word ' * 400}end\n"),
         ({"tldr": {"text": "In short."}}, "\nAbstract of A paper.\n"),
         ({"abstract": None, "tldr": {"text": "In short."}}, "\nIn short.\n"),
-        ({"abstract": None, "tldr": None}, "\n(no abstract)\n"),
+        ({"abstract": None, "tldr": None}, " · [no abstract] A paper\n\n"),
         ({"year": None}, "### c1 · ? · - p0 · A paper\n"),
     ],
 )

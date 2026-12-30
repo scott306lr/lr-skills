@@ -96,7 +96,10 @@ def test_a_folder_people_already_have_opens(old: Folder) -> None:
     assert "2 paper(s) named by id; not in S2: 2601.22484." in out
     assert "Set aside unread (2026-01-03):** 1 papers at the time, with ≤1 ties" in out
     assert "Question: Où ?\nTarget: Qwen\n" in old.run("brief", "--web").out
-    assert "\ndddd4444|2026|0|On the edge\n" in old.run("show", "frontier").out
+    assert (
+        "\ndddd4444|2026|0|[no abstract] On the edge\n"
+        in old.run("show", "frontier").out
+    )
     assert "2 note(s) created" in old.run("note").out
     note = old.note("bbbb2222").read_text(encoding="utf-8")
     assert "authors: Grace Hopper\n" in note

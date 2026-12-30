@@ -130,6 +130,8 @@ def _mark(survey: Survey, p: Paper) -> str:
         marks.append("maybe outside the years")
     if p.reading_pass >= DEEP_READ and not p.grade:
         marks.append("read in depth, no grade")
+    if not p.about:
+        marks.append("no abstract")
     return "".join(f"[{mark}] " for mark in marks)
 
 
@@ -178,7 +180,7 @@ def _block(survey: Survey, p: Paper) -> str:
         _state(p),
         _mark(survey, p) + p.title,
     ]
-    return f"### {' · '.join(head)}\n{p.about or '(no abstract)'}\n"
+    return f"### {' · '.join(head)}\n{p.about}\n"
 
 
 def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
