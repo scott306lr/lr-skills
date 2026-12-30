@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple, TypedDict, cast
 
-from paper_survey.folder import Nodes
+from paper_survey.one_work import Nodes
 from paper_survey.papers import TO_TRACE, UNTRIAGED
 from paper_survey.rounds import Round, rounds
 from paper_survey.stopping import enough_again

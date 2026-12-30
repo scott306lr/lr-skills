@@ -13,6 +13,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from paper_survey import searches
+from paper_survey.one_work import add_dates, undated
 from paper_survey.s2 import FEW_TRIES, S2, S2Error
 from paper_survey.status import came_in, say_search
 from paper_survey.terms import Terms
@@ -178,14 +179,14 @@ def complete_dates(survey: Survey, world: World) -> None:
     """Ask S2 for the dates of the papers that an older version entered, which knew only
     their years. For the commands that ask S2 for something anyway: they do not fail
     when it does not answer, and the next one asks for the rest."""
-    if not (undated := survey.undated):
+    if not (to_ask := undated(survey)):
         return
-    warn(f"asking S2 for the dates of {len(undated)} record(s), once")
+    warn(f"asking S2 for the dates of {len(to_ask)} record(s), once")
     try:
-        for dates in S2(world, tries=FEW_TRIES).dates(undated):
-            survey.add_dates(dates)
+        for dates in S2(world, tries=FEW_TRIES).dates(to_ask):
+            add_dates(survey, dates)
     except S2Error as e:
-        left = len(survey.undated)
+        left = len(undated(survey))
         warn(f"  {left} still have only a year, until a later run asks again: {e}")
 
 

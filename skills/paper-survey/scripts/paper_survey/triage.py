@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from itertools import accumulate, zip_longest
 from typing import TYPE_CHECKING, Literal, cast
 
-from paper_survey import notes, reading
+from paper_survey import notes, one_work, reading
 from paper_survey.dates import is_after
-from paper_survey.folder import Duplicates, Survey, SurveyError
+from paper_survey.folder import Survey, SurveyError
 from paper_survey.frame import Years
 from paper_survey.papers import DEEP_READ, GRADES, IN_SURVEY, LISTED, Paper
 from paper_survey.ranking import ORDERS, Order, by_importance, by_promise
@@ -18,6 +18,8 @@ from paper_survey.world import next_step, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+
+    from paper_survey.one_work import Duplicates
 
 # -- listing papers ------------------------------------------------------------------
 View = Literal["frontier", "survey", "left-out", "hubs", "regrade"]
@@ -383,7 +385,7 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
         if len(papers) == 1:
             msg = "name the papers of a group that are works of their own, two or more"
             raise SurveyError(msg)
-        survey.keep_apart(papers)
+        one_work.keep_apart(survey, papers)
         say(f"noted that these {len(papers)} are works of their own")
         return 0
 
@@ -393,14 +395,14 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
             say(f"  {row}")
         return [survey.short_id(p) for p in same.papers]
 
-    certain = survey.duplicates()
-    # `Survey.duplicates` has the rule in full.
+    certain = one_work.duplicates(survey)
+    # `one_work.duplicates` has the rule in full.
     say(f"# {len(certain)} group(s) with one arXiv id, DOI, or title and author")
     for same in certain:
         _ = report(same)
     if certain:
         say(next_step("folds each of these groups into one", "merge", survey.dir))
-    alike = survey.look_alikes(_SAME_TITLE)
+    alike = one_work.look_alikes(survey, _SAME_TITLE)
     say(f"# {len(alike)} group(s) that may be one work by their titles: check each")
     for same in alike:
         ids = report(same)
@@ -420,9 +422,11 @@ def merge(survey: Survey, tokens: Sequence[str]) -> int:
             raise SurveyError(msg)
         groups = [(keep, others)]
     else:
-        groups = [(d.papers[0], list(d.papers[1:])) for d in survey.duplicates()]
+        groups = [
+            (d.papers[0], list(d.papers[1:])) for d in one_work.duplicates(survey)
+        ]
     for into, others in groups:
-        survey.merge(into.id, [p.id for p in others])
+        one_work.merge(survey, into.id, [p.id for p in others])
         say(f"folded {len(others)} into {survey.short_id(into)} ({into.title})")
     if not groups:
         say("nothing to fold: no papers are certain to be one work")

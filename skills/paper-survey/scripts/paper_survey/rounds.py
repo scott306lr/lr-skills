@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from paper_survey.folder import Nodes
+from paper_survey.one_work import Nodes
 from paper_survey.papers import TRACED, Direction, note_list
 
 if TYPE_CHECKING:
