@@ -79,7 +79,6 @@ class _Args(Protocol):
     what: list[str]
     title: tuple[str, ...]
     not_title: tuple[str, ...]
-    min_conn: int
     min_grade: int
     to_read: bool
     by: Order | None
@@ -248,7 +247,6 @@ def _show(args: _Args, world: World) -> int:
     only = triage.Filter(
         title=args.title,
         not_title=args.not_title,
-        min_conn=args.min_conn,
         min_grade=args.min_grade,
         to_read=args.to_read,
         top=args.top,
@@ -336,7 +334,7 @@ def parser() -> argparse.ArgumentParser:
     )
     _ = p.add_argument("--question", default="", help="what the survey answers")
     _ = p.add_argument(
-        "--scope", default="", help="what is in and what is out; every view shows it"
+        "--scope", default="", help="what is in and what is out; lists to grade show it"
     )
     _ = p.add_argument(
         "--years",
@@ -349,16 +347,14 @@ def parser() -> argparse.ArgumentParser:
             "change them"
         ),
     )
-    _ = p.add_argument(
-        "--target", default="", help="what the survey serves; every view shows it"
-    )
+    _ = p.add_argument("--target", default="", help="what the survey serves")
     _ = p.add_argument(
         "--criterion",
         dest="criteria",
         action="append",
         metavar="TEXT",
         help=(
-            "what makes a paper matter to you, to grade it by; every view shows it "
+            "what makes a paper matter to you, to grade it by; lists to grade show it "
             "(repeatable: give them all, as they replace those from before)"
         ),
     )
@@ -477,6 +473,11 @@ def parser() -> argparse.ArgumentParser:
         _show,
         f"list papers: {', '.join(triage.VIEWS)}; or by ID, with their abstracts",
         (
+            "Of each paper a list has when it first came out, be it as a preprint, "
+            "and '?' when nobody knows; how many papers cite it, and as 'cites here' "
+            "how many of those in the survey; its grade; how deep somebody read it, "
+            "from p0, not even its title, to p1, its abstract at most, and p2 and p3; "
+            "and its thread. "
             "The survey is listed as --by says. In the "
             "frontier and left-out a paper comes first when it is tied to the survey, "
             "or reads like the papers you graded 3 and up and unlike those you graded "
@@ -524,13 +525,6 @@ def parser() -> argparse.ArgumentParser:
         default=(),
         metavar="WORD,WORD",
         help="no titles with one of these",
-    )
-    _ = p.add_argument(
-        "--min-conn",
-        type=int,
-        default=0,
-        metavar="N",
-        help="only papers with a conn, the ties to the survey, of at least N",
     )
     _ = p.add_argument(
         "--top",

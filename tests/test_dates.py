@@ -57,7 +57,7 @@ def test_a_list_shows_the_date_and_no_more_than_is_known(folder: Folder) -> None
     unknown = {**record("none", "Of nobody knows when"), "year": None}
     folder.enter(BETWEEN, record("some", "Of some day", year=2025), unknown, grade=4)
     out = folder.run("show", "survey", "--by", "recent").out
-    dates = re.findall(r"^\w+\|0\|0\.00\|(.+?)\|", out, re.MULTILINE)
+    dates = re.findall(r"^\w+\|(.+?)\|10\|", out, re.MULTILINE)
     assert dates == ["2025", "2025-03-02", "?"]
     in_full = folder.run("show", "mid", "some", "none").out
     assert re.findall(r"^### \w+ · (\S+) ·", in_full, re.MULTILINE) == [
@@ -80,9 +80,10 @@ def test_a_list_marks_a_date_that_is_still_to_come(
         grade=4,
     )
     out = folder.run("show", "survey").out
-    marked = re.findall(r"^(\w+)\|.*\|\[dated ahead\] Of ", out, re.MULTILINE)
+    mark = "[dated ahead] Of "
+    marked = re.findall(rf"^(\w+)\|.*\|{re.escape(mark)}", out, re.MULTILINE)
     assert sorted(marked) == ["issue", "volume"]
-    assert "[dated ahead] Of an issue" in folder.run("show", "issue").out
+    assert f"{mark}an issue" in folder.run("show", "issue").out
 
 
 def test_a_new_note_has_the_date(folder: Folder) -> None:
@@ -133,7 +134,7 @@ def test_a_folder_that_holds_the_years_of_the_records_of_a_work_still_opens(
     printed = {**undated("jour", "One work, in print"), "other_years": [2024]}
     folder.enter(printed, undated("mid", "Another work"), grade=4)
     assert folder.listed("survey", "--by", "recent") == ["mid", "jour"]
-    assert "jour|0|0.00|2024|" in folder.run("show", "survey").out
+    assert "jour|2024|" in folder.run("show", "survey").out
     for years, count in (("2024", 1), ("2025", 2), ("2023", 0)):
         _ = folder.run("init", "--years", years)
         assert len(folder.listed("survey")) == count
@@ -216,7 +217,7 @@ def test_without_the_dates_every_command_does_what_it_did(
     done = old.run(*command)
     assert "4 record(s), once" in done.err
     assert "still have only a year, until a later run asks again" in done.err
-    assert "mid|0|0.00|2025|" in old.run("show", "survey").out
+    assert "mid|2025|" in old.run("show", "survey").out
     outside.recovers()
     _ = old.run(*command)
     assert old.listed("survey", "--by", "recent") == DATED

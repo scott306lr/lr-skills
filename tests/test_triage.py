@@ -31,18 +31,19 @@ VIEWS = ["frontier", "survey", "left-out", "hubs"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_every_view_is_headed_by_what_to_judge_a_paper_against(
+def test_the_views_to_grade_are_headed_by_what_decides_a_grade(
     folder: Folder, view: str
 ) -> None:
     folder.enter(record("k1", "Keep paper on speculative experts"), grade=4)
-    assert folder.run("show", view).out.startswith(f"# question: Q?\n# {view} (")
+    assert folder.run("show", view).out.startswith(f"# {view} (")
     scope = "In: LLM serving.\nOut: vision."
     _ = folder.run("init", "--target", "Qwen3.5-35B-A3B", "--scope", scope)
     _ = folder.run("init", "--criterion", "Real\nhardware", "--criterion", "Has code")
-    heading = "# question: Q?\n# scope: In: LLM serving. Out: vision.\n"
-    heading += "# target: Qwen3.5-35B-A3B\n"
+    heading = "# scope: In: LLM serving. Out: vision.\n"
     heading += "# criterion: Real hardware\n# criterion: Has code\n"
-    assert folder.run("show", view).out.startswith(heading)
+    if view == "survey":  # these have their grades
+        heading = ""
+    assert folder.run("show", view).out.startswith(f"{heading}# {view} (")
 
 
 def test_a_paper_the_human_named_is_marked_in_every_list(folder: Folder) -> None:
@@ -69,16 +70,11 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
     out = linked.run("show", "frontier", "--top", 1).out
     assert (
         out
-        == f"""# question: Q?
-# frontier (3, 1 shown): papers nobody has judged yet, by words and \
-weight together
-# id|conn|weight|words|date|cites|state|title   (conn: how many papers in the survey \
-it cites or is cited by; weight: conn, with a tie worth less the more its cited paper \
-is cited; words: its place among all of these, before any filter, by how its title and \
-abstract alone read, against those you graded and the question; equal ones share the \
-last place; date: when it first came out, be it as a preprint; state: grade, reading \
-pass (p0: nobody read it), thread)
-c1|2|0.87|3|2025|10|- p0|Niche
+        == f"""\
+# frontier (3, 1 shown): papers nobody has judged yet, by their words and \
+their links to the survey
+# id|date|cites|title
+c1|2025|10|Niche
 next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
 {name_of_rest(out)} is all papers above without a line of their own
 """
@@ -88,16 +84,13 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
         "(3, 1 shown): papers in the survey, which have grade 3 and up, by grade,"
         in out
     )
-    assert "k2|1|0.26|2025|50|5 p1|Keep two\n" in out
-    assert "state: grade, reading pass (p0: nobody read it), thread" in out
+    assert "\n# id|date|cites|grade, pass, thread|title\nk2|2025|50|5 p1|Keep" in out
     assert commands_in(out) == [
         ["show", str(linked.dir), "frontier"],
         ["note", str(linked.dir), "ID"],
     ]
     out = linked.run("show", "left-out").out
-    assert out.startswith(
-        "# question: Q?\n# left-out (0, 0 shown): papers with a grade below 3"
-    )
+    assert out.startswith("# left-out (0, 0 shown): papers with a grade below 3")
     assert "next:" not in out
 
 
@@ -189,24 +182,16 @@ def linked(folder: Folder) -> Folder:
 
 def test_the_frontier_ranks_rare_ties_to_the_survey_above_many(linked: Folder) -> None:
     assert linked.listed("frontier") == ["c1", "c2", "c0"]
-    out = linked.run("show", "frontier").out
-    assert "c1|2|0.87|3|2025|10|- p0|Niche\n" in out
-    assert "c2|3|0.26|3|2025|100000|- p0|Famous\n" in out
 
 
-def test_the_frontier_shows_what_was_read_and_only_lacks_a_grade(
-    folder: Folder,
-) -> None:
+def test_the_frontier_has_what_was_read_and_only_lacks_a_grade(folder: Folder) -> None:
     folder.enter(record("a1", "Read in depth"), **{"pass": 2}, thread="A")
-    assert (
-        "a1|0|0.00|1|2025|10|- p2 A|Read in depth\n"
-        in folder.run("show", "frontier").out
-    )
+    assert folder.listed("frontier") == ["a1"]
+    assert "### a1 · 2025 · - p2 A · Read" in folder.run("show", "a1").out
 
 
 def test_every_view_can_be_narrowed(linked: Folder) -> None:
     assert linked.listed("frontier", "--top", 1) == ["c1"]
-    assert linked.listed("frontier", "--min-conn", 3) == ["c2"]
     assert linked.listed("frontier", "--title", "NICHE, famous") == ["c1", "c2"]
     assert linked.listed("frontier", "--not-title", "niche") == ["c2", "c0"]
     assert linked.listed("frontier", "--not-title", "niche, famous") == ["c0"]
@@ -214,7 +199,6 @@ def test_every_view_can_be_narrowed(linked: Folder) -> None:
         whole = linked.listed(view)
         one, *others = whole or [""]
         assert linked.listed(view, "--top", 1) == whole[:1]
-        assert linked.listed(view, "--min-conn", 9) == []
         title = linked.papers()[one]["title"] if one else "-"
         assert linked.listed(view, "--title", title) == whole[:1]
         assert linked.listed(view, "--not-title", title) == others
@@ -252,7 +236,7 @@ def test_a_row_has_the_start_of_a_title_and_an_id_gives_all_of_it(
     folder: Folder,
 ) -> None:
     folder.enter(record("0123456789abcdef", "x" * 200))
-    row = f"\n01234567|0|0.00|1|2025|10|- p0|{'x' * 110}\n"
+    row = f"\n01234567|2025|10|{'x' * 110}\n"
     assert row in folder.run("show", "frontier").out
     assert f" · {'x' * 200}\n" in folder.run("show", "01234567").out
 
@@ -282,21 +266,16 @@ def test_the_hubs_are_what_the_survey_builds_on(linked: Folder) -> None:
     out = linked.run("show", "hubs").out
     assert (
         out
-        == """# question: Q?
-# hubs (4, 4 shown): what the survey builds on, whatever its grade: the \
-papers it cites most, by in-cites
-# id|conn|weight|in-cites|date|cites|state|title   (conn: how many papers in the \
-survey it cites or is cited by; weight: conn, with a tie worth less the more its cited \
-paper is cited; in-cites: how many papers in the survey cite it; date: when \
-it first came out, be it as a preprint; state: grade, reading pass (p0: nobody read \
-it), thread)
-c2|3|0.26|3|2025|100000|- p0|Famous
-c1|2|0.87|2|2025|10|2 p1|Niche
-c0|1|0.43|1|2025|10|- p0|Unconnected
-k2|1|0.26|1|2025|50|5 p1|Keep two
+        == """\
+# hubs (4, 4 shown): what the survey builds on, whatever its grade, by how many papers \
+in the survey cite them
+# id|cites here|date|cites|grade, pass, thread|title
+c2|3|2025|100000|- p0|Famous
+c1|2|2025|10|2 p1|Niche
+c0|1|2025|10|- p0|Unconnected
+k2|1|2025|50|5 p1|Keep two
 """
     )
-    assert linked.listed("hubs", "--min-conn", 2) == ["c2", "c1"]
 
 
 @pytest.mark.parametrize("view", ["frontier", "left-out", "hubs"])
@@ -443,10 +422,10 @@ def test_the_newest_come_first_whatever_their_grade(ranked: Folder) -> None:
 def test_a_list_shows_what_its_order_goes_by(ranked: Folder) -> None:
     out = ranked.run("show", "survey", "--by", "foundations").out
     assert ", by grade, then most cited by the survey\n" in out
-    assert "b4|2|0.18|2|2019|90000|4 p1|Most built on\n" in out
+    assert "b4|2|2019|90000|4 p1|Most built on\n" in out
     out = ranked.run("show", "survey", "--by", "recent").out
     assert ", by date, the latest first\n" in out
-    assert "c4|0|0.00|2026|10|4 p1|Newest\n" in out
+    assert "c4|2026|10|4 p1|Newest\n" in out
 
 
 def test_what_an_order_leaves_equal_goes_by_links(folder: Folder) -> None:
@@ -1012,8 +991,8 @@ def test_duplicates_are_reported(doubled: Folder) -> None:
         done.out
         == f"""# 1 group(s) with one arXiv id, DOI, or title and year
 arxiv:2401.1:
-  dup22|1|0.43|2025|10|5 p2 A|same paper under two ids for testing
-  keep1|2|0.87|2025|10|1 p1|Same Paper Under Two Ids For Testing
+  dup22|2025|10|5 p2 A|same paper under two ids for testing
+  keep1|2025|10|1 p1|Same Paper Under Two Ids For Testing
 next: survey.py merge {doubled.dir}  # folds each of these groups into one
 # 0 group(s) that may be one work by their titles: check each
 """
@@ -1392,4 +1371,4 @@ def test_a_paper_without_a_citation_count_counts_as_uncited(folder: Folder) -> N
     folder.enter({**record("k1", "One"), "citationCount": None}, grade=4)
     folder.enter({**record("k2", "Two"), "citationCount": None}, grade=4)
     folder.cite(("k1", "k2"))
-    assert folder.run("show", "survey").out.count("|1|0.91|2025|0|4 p1|") == 2
+    assert folder.run("show", "survey").out.count("|2025|0|4 p1|") == 2

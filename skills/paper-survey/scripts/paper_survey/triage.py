@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import accumulate, zip_longest
-from typing import TYPE_CHECKING, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import notes
 from paper_survey.folder import (
@@ -15,7 +15,6 @@ from paper_survey.folder import (
     ORDERS,
     REST,
     Duplicates,
-    Entry,
     Order,
     Paper,
     Survey,
@@ -26,7 +25,7 @@ from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 # -- listing papers ------------------------------------------------------------------
 View = Literal["frontier", "survey", "left-out", "hubs", "regrade"]
@@ -34,7 +33,7 @@ VIEWS: Mapping[View, str] = {
     "frontier": "papers nobody has judged yet",
     "survey": f"papers in the survey, which have grade {IN_SURVEY} and up",
     "left-out": f"papers with a grade below {IN_SURVEY}, read or not",
-    "hubs": "what the survey builds on, whatever its grade: the papers it cites most",
+    "hubs": "what the survey builds on, whatever its grade",
     "regrade": "papers graded before the question, scope, target or criteria changed",
 }
 
@@ -46,33 +45,18 @@ def view_named(words: Sequence[str]) -> View | None:
     return cast("View", words[0]) if is_view else None
 
 
-class _GoesBy(NamedTuple):
-    """What an order goes by."""
-
-    what: str
-    column: str | None = None  # that shows it, when not every list has that one
-
-
-# The views that have one order, which is their own. The papers that are not in the
+# What the views go by that have an order of their own. The papers that are not in the
 # survey come as they are likely to belong there. Of those left out, the grade does not
 # count, as a rule may have given it to a paper that nobody read.
-_PROMISE = _GoesBy("words and weight together", "words")
+_PROMISE = "their words and their links to the survey"
 # While grades are in doubt, the ties to the papers that have them are no guide.
-_PROMISE_IN_DOUBT = _GoesBy("words alone, as there are papers to regrade", "words")
-# The papers to grade again come as their grade is likely to change, by the same order.
-_DOUBT = _GoesBy(
-    "doubt: the last of the survey and the first left out, in turn", "words"
-)
-OWN_ORDER: Mapping[View, _GoesBy] = {
+_PROMISE_IN_DOUBT = "their words alone, as there are papers to regrade"
+OWN_ORDER: Mapping[View, str] = {
     "frontier": _PROMISE,
     "left-out": _PROMISE,
-    "hubs": _GoesBy("in-cites", "in-cites"),
-    "regrade": _DOUBT,
-}
-# The others go by the one that is asked for.
-_ASKED_FOR: Mapping[Order, _GoesBy] = {
-    order: _GoesBy(what, "in-cites" if order == "foundations" else None)
-    for order, what in ORDERS.items()
+    "hubs": "how many papers in the survey cite them",
+    # As their grade is likely to change, by the order of the other two.
+    "regrade": "doubt: the last of the survey and the first left out, in turn",
 }
 LINE = "ID GRADE [THREAD]"
 _OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
@@ -88,50 +72,41 @@ class Filter:
 
     title: Sequence[str] = ()
     not_title: Sequence[str] = ()
-    min_conn: int = 0
     min_grade: int = 0
     to_read: bool = False
     top: int = LISTED
 
-    def takes(self, entry: Entry) -> bool:
+    def takes(self, p: Paper) -> bool:
         """Whether to list this paper, but for `top`."""
-        p = entry.paper
         return (
-            entry.tie.conn >= self.min_conn
-            and (p.grade or 0) >= self.min_grade
+            (p.grade or 0) >= self.min_grade
             and not (self.to_read and p.reading_pass >= DEEP_READ)
             and (not self.title or p.title_has(self.title))
             and not p.title_has(self.not_title)
         )
 
 
-def _entries(survey: Survey, papers: Iterable[Paper]) -> list[Entry]:
-    ties = survey.connections()
-    return [Entry(p, ties[p.id]) for p in papers]
-
-
-def _ranked(survey: Survey, view: View, order: Order) -> list[Entry]:
+def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
     """All papers of a view. `order` is for the view that has none of its own. The hubs
     have one, as they are there to find what the survey builds on and leaves out, which
     a low grade would hide."""
     match view:
         case "survey":
-            papers = survey.by_importance(survey.graded(IN_SURVEY), order)
-            return _entries(survey, papers)
+            return survey.by_importance(survey.graded(IN_SURVEY), order)
         case "hubs":
-            cited = _entries(survey, survey.papers.values())
+            ties = survey.connections()
             return sorted(
-                (e for e in cited if e.tie.citing),
-                key=lambda e: (-e.tie.citing, -e.tie.weight, e.paper.id),
+                (p for p in survey.papers.values() if ties[p.id].citing),
+                key=lambda p: (-ties[p.id].citing, -ties[p.id].weight, p.id),
             )
         case "frontier" | "left-out":
             papers = survey.frontier if view == "frontier" else survey.left_out
             return survey.by_promise(papers)
         case "regrade":
             old = survey.by_promise(survey.to_regrade)
-            inside = [e for e in reversed(old) if (e.paper.grade or 0) >= IN_SURVEY]
-            outside = [e for e in old if (e.paper.grade or 0) < IN_SURVEY]
-            return [e for pair in zip_longest(inside, outside) for e in pair if e]
+            inside = [p for p in reversed(old) if (p.grade or 0) >= IN_SURVEY]
+            outside = [p for p in old if (p.grade or 0) < IN_SURVEY]
+            return [p for pair in zip_longest(inside, outside) for p in pair if p]
 
 
 def _state(p: Paper) -> str:
@@ -141,53 +116,42 @@ def _state(p: Paper) -> str:
 
 
 def _mark(survey: Survey, p: Paper) -> str:
-    """What stands before the title of a paper that the human named, that the years of
-    the survey leave out, or whose date is no sign that it is the newest."""
-    ahead = "[dated ahead] " if survey.is_ahead(p) else ""
-    if survey.is_outside(p):
-        return f"{ahead}[outside the years] "
-    named = p in survey.must_include.values()
-    return f"{ahead}[must-include] " if named else ahead
+    """What stands before the title of a paper when there is something to mind."""
+    marks: list[str] = []
+    if survey.is_ahead(p):
+        marks.append("dated ahead")
+    if p in survey.must_include.values():
+        marks.append("must-include")
+    elif survey.is_outside(p):
+        marks.append("outside the years")
+    return "".join(f"[{mark}] " for mark in marks)
 
 
-def _columns(more: str | None = None) -> list[str]:
-    """The columns of a list, with one `more` if its order goes by that."""
-    extra = [more] if more else []
-    return ["id", "conn", "weight", *extra, "date", "cites", "state", "title"]
+# The columns of a list. `show --help` says what they hold, once for all lists.
+_CITES_HERE = "cites here"
+_STATE = "grade, pass, thread"
 
 
-def _legend(columns: Sequence[str]) -> str:
-    """What the columns are, where the name of one does not say it."""
-    meanings = {
-        "conn": "how many papers in the survey it cites or is cited by",
-        "weight": "conn, with a tie worth less the more its cited paper is cited",
-        "words": (
-            "its place among all of these, before any filter, by how its title and "
-            "abstract alone read, against those you graded and the question; equal "
-            "ones share the last place"
-        ),
-        "in-cites": "how many papers in the survey cite it",
-        "date": "when it first came out, be it as a preprint",
-        "state": "grade, reading pass (p0: nobody read it), thread",
-    }
-    told = "; ".join(f"{c}: {meanings[c]}" for c in columns if c in meanings)
-    return f"{'|'.join(columns)}   ({told})"
+def _columns(*, cites_here: bool = False, state: bool = True) -> list[str]:
+    """What a list shows of each paper."""
+    here, judged = [_CITES_HERE] * cites_here, [_STATE] * state
+    return ["id", *here, "date", "cites", *judged, "title"]
 
 
-def _row(survey: Survey, entry: Entry, columns: Sequence[str]) -> str:
-    p, tie = entry.paper, entry.tie
-    cells = {
-        "id": survey.short_id(p),
-        "conn": str(tie.conn),
-        "weight": f"{tie.weight:.2f}",
-        "words": str(entry.by_words),
-        "in-cites": str(tie.citing),
-        "date": p.date or "?",
-        "cites": str(p.cites),
-        "state": _state(p),
-        "title": _mark(survey, p) + p.title[:_TITLE],
-    }
-    return "|".join(cells[column] for column in columns)
+def _rows(
+    survey: Survey, papers: Iterable[Paper], columns: Sequence[str]
+) -> Iterator[str]:
+    ties = survey.connections() if _CITES_HERE in columns else {}
+    for p in papers:
+        cells = {
+            "id": survey.short_id(p),
+            _CITES_HERE: str(ties[p.id].citing) if ties else "",
+            "date": p.date or "?",
+            "cites": str(p.cites),
+            _STATE: _state(p),
+            "title": _mark(survey, p) + p.title[:_TITLE],
+        }
+        yield "|".join(cells[column] for column in columns)
 
 
 # How many characters of papers one output has. Claude sees that of a command up to some
@@ -228,32 +192,37 @@ def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
     return 1 if errors else 0
 
 
+# What a list repeats of the frame: the fine print, which decides a grade and is the
+# first thing to fade from mind. Whoever grades knows the question.
+_FINE_PRINT = ("scope", "criterion")
+
+
 def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     """List the papers of a view, a line for each."""
-    entries = [e for e in _ranked(survey, view, order) if only.takes(e)]
-    shown = entries[: only.top]
-    for name, text in survey.config.aims:
-        say(f"# {name}: {text}")
-    own = OWN_ORDER.get(view)
-    if own is _PROMISE and survey.to_regrade:
-        own = _PROMISE_IN_DOUBT
-    goes_by = own or _ASKED_FOR[order]
-    count = f"{len(entries)}, {len(shown)} shown"
-    say(f"# {view} ({count}): {VIEWS[view]}, by {goes_by.what}")
-    columns = _columns(goes_by.column)
+    papers = [p for p in _ranked(survey, view, order) if only.takes(p)]
+    shown = papers[: only.top]
+    if view != "survey":  # these have their grades
+        for name, text in survey.config.aims:
+            if name in _FINE_PRINT:
+                say(f"# {name}: {text}")
+    goes_by = OWN_ORDER.get(view) or ORDERS[order]
+    if goes_by is _PROMISE and survey.to_regrade:
+        goes_by = _PROMISE_IN_DOUBT
+    say(f"# {view} ({len(papers)}, {len(shown)} shown): {VIEWS[view]}, by {goes_by}")
+    columns = _columns(
+        cites_here=view == "hubs" or order == "foundations", state=view != "frontier"
+    )
     if shown:
-        say(f"# {_legend(columns)}")
-    for entry in shown:
-        say(_row(survey, entry, columns))
+        say(f"# {'|'.join(columns)}")
+    for row in _rows(survey, shown, columns):
+        say(row)
     if not shown:
         return 0
     if view == "survey":
         say_next(survey, "names the ones to read", "note", survey.dir, "ID")
     elif view != "hubs":
         takes = f"takes '{LINE}' lines"
-        if view == "frontier" and (
-            rest := survey.remember_list([entry.paper for entry in shown])
-        ):
+        if view == "frontier" and (rest := survey.remember_list(shown)):
             takes += f"; the ID {rest} is all papers above without a line of their own"
         say(next_step(takes, "triage", survey.dir))
     if view == "regrade":
@@ -367,12 +336,11 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
             msg = "name the papers of a group that are works of their own, two or more"
             raise SurveyError(msg)
         survey.keep_apart(papers)
-    ties = survey.connections()
 
     def report(same: Duplicates) -> list[str]:
         say(f"{same.reason}:")
-        for p in same.papers:
-            say(f"  {_row(survey, Entry(p, ties[p.id]), _columns())}")
+        for row in _rows(survey, same.papers, _columns()):
+            say(f"  {row}")
         return [survey.short_id(p) for p in same.papers]
 
     certain = survey.duplicates()

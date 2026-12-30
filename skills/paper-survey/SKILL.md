@@ -93,7 +93,7 @@ the first check-in: none should be missing or graded too low.
 list in one call and list again, as every batch makes the order better.
 
 Judge by title, and where that does not settle it by abstract: `show DIR ID ID`. The
-criteria, which every list shows, say what the question asks for, and a paper gets one
+criteria, which these lists show, say what the question asks for, and a paper gets one
 grade, for how much it matters to that:
 
 - **5** answers the question itself, which for a comparison takes both sides: the survey

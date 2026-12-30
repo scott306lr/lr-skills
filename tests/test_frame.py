@@ -262,7 +262,7 @@ def test_what_only_the_new_criterion_asks_for_comes_near_the_top(
     _ = folder.run("init", "--criterion", "Reports the joules it takes")
     assert folder.listed("left-out", "--top", 1) == ["fits"]
     out = folder.run("show", "left-out").out
-    assert "read or not, by words alone, as there are papers to regrade\n" in out
+    assert "read or not, by their words alone, as there are papers to regrade\n" in out
     assert folder.listed("regrade")[1] == "fits"
     # The grades given since teach it more of the same.
     folder.enter(record("more", "Energy, and what it costs"), grade=2)

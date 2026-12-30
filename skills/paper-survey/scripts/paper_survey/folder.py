@@ -246,21 +246,11 @@ class Triage:
 class Connection:
     """How a paper is tied to those in the survey through citations."""
 
-    conn: int  # how many papers in the survey cite it or are cited by it
-    citing: int  # how many of these cite it
-    # Like conn, with each tie worth less the more its cited paper is cited
-    # (Adamic/Adar), so sharing generic canon counts for almost nothing.
+    citing: int  # how many papers in the survey cite it
+    # How closely it is tied to those that cite it or that it cites. A tie is worth less
+    # the more its cited paper is cited (Adamic/Adar), so sharing generic canon counts
+    # for almost nothing.
     weight: float
-
-
-@dataclass(frozen=True)
-class Entry:
-    """A paper in a list, with what its place there goes by."""
-
-    paper: Paper
-    tie: Connection
-    # From `by_promise`: its place, from 1, if the list went by how papers read alone.
-    by_words: int | None = None
 
 
 @dataclass(frozen=True)
@@ -300,7 +290,7 @@ class SetAside:
     count: int
     reviewed: bool  # someone had read the titles
     stretch: Stretch | None  # before it; None when it went by the rule from before that
-    # That rule: papers with a higher conn were spared, and titles that fit this regex.
+    # That rule spared papers with more ties to the survey, and titles that fit a regex.
     max_conn: int | None
     unless_title: str
 
@@ -1582,7 +1572,6 @@ class Survey:
     def connections(self) -> dict[str, Connection]:
         """How each paper, by id, is tied to those in the survey."""
         inside = {p.id for p in self.graded(IN_SURVEY)}
-        links: dict[str, set[str]] = {pid: set() for pid in self._papers}
         citing = Counter[str]()
         weight = dict.fromkeys(self._papers, 0.0)
         for source, cited in self.citations:
@@ -1593,12 +1582,8 @@ class Survey:
             citing[cited] += source in inside
             for one, other in ((source, cited), (cited, source)):
                 if one in inside:
-                    links[other].add(one)
                     weight[other] += tie
-        return {
-            pid: Connection(len(links[pid]), citing[pid], weight[pid])
-            for pid in self._papers
-        }
+        return {pid: Connection(citing[pid], weight[pid]) for pid in self._papers}
 
     def by_importance(
         self, papers: Iterable[Paper], order: Order = DEFAULT_ORDER
@@ -1619,7 +1604,7 @@ class Survey:
 
         return sorted(papers, key=key)
 
-    def by_promise(self, papers: Collection[Paper]) -> list[Entry]:
+    def by_promise(self, papers: Collection[Paper]) -> list[Paper]:
         """These papers, the one that most likely belongs in the survey first.
 
         Two orders make this one, and a place near the top of either counts: the ties to
@@ -1628,17 +1613,16 @@ class Survey:
         count, as they lead to what belonged before the frame changed."""
         like, unlike = self._examples()
         reads = likeness([_text(p) for p in papers], like, unlike)
-        by_words = _places({p.id: r for p, r in zip(papers, reads, strict=True)})
-        orders = [by_words]
-        ties = self.connections()
+        orders = [_places({p.id: r for p, r in zip(papers, reads, strict=True)})]
         if not self.to_regrade:
+            ties = self.connections()
             orders.append(_places({p.id: ties[p.id].weight for p in papers}))
 
         def key(p: Paper) -> tuple[float, float, str]:
             fused = sum(1 / (_FUSION + places[p.id]) for places in orders)
             return -fused, -_recency(p), p.id
 
-        return [Entry(p, ties[p.id], by_words[p.id]) for p in sorted(papers, key=key)]
+        return sorted(papers, key=key)
 
     def _examples(self) -> tuple[list[str], list[str]]:
         """Texts like that of a paper that belongs in the survey, and unlike it: the
@@ -1727,8 +1711,7 @@ class Survey:
         if rest.isdisjoint(graded):
             return
         place = c.last_drawn
-        for entry in self.by_promise(self.frontier):
-            pid = entry.paper.id
+        for pid in (p.id for p in self.by_promise(self.frontier)):
             if pid in rest:
                 if pid not in graded:
                     break

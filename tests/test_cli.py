@@ -73,7 +73,6 @@ def test_a_folder_that_is_no_survey_is_refused(
         ("show", "DIR", "aaaa1111", "--top", 3),  # a flag that is for a view
         ("show", "DIR", "aaaa1111", "--by", "recent"),
         ("show", "DIR", "survey", "--top", 0),
-        ("show", "DIR", "survey", "--min-conn", "two"),
         ("show", "DIR", "survey", "--min-grade", 9),
         ("status", "DIR", "--prov"),  # a flag is written out
         ("brief", "DIR"),
