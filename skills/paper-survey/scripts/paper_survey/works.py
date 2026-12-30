@@ -10,16 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import DEFAULT_ORDER, ORDERS
 from paper_survey.notes import read_notes, thread_of
 from paper_survey.papers import DEEP_READ, IN_SURVEY
+from paper_survey.ranking import DEFAULT_ORDER, ORDERS, by_importance
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from paper_survey.folder import Order, Survey
+    from paper_survey.folder import Survey
     from paper_survey.notes import Note
     from paper_survey.papers import Paper
+    from paper_survey.ranking import Order
 
 NO_THREAD = ""
 
@@ -66,7 +67,7 @@ def mapped_works(survey: Survey) -> list[Work]:
         order: {
             paper.id: place
             for place, paper in enumerate(
-                survey.by_importance(papers.values(), order), 1
+                by_importance(survey, papers.values(), order), 1
             )
         }
         for order in ORDERS

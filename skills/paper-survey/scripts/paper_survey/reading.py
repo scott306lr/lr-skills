@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 
 from paper_survey.folder import SurveyError
 from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE, as_paper
+from paper_survey.ranking import by_promise
 from paper_survey.stopping import enough
 from paper_survey.world import next_step, save_text, saved_json
 
@@ -179,7 +180,7 @@ def _draw(survey: Survey, c: Contents, graded: Collection[str]) -> None:
         return
     shown = _listed_from_the_top(survey)
     place = c.last_drawn
-    for pid in (p.id for p in survey.by_promise(survey.frontier) if p.id in rest):
+    for pid in (p.id for p in by_promise(survey, survey.frontier) if p.id in rest):
         if pid not in graded:
             break
         if pid in shown:

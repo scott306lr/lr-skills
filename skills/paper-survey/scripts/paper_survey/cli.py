@@ -27,9 +27,10 @@ from paper_survey import (
     trace,
     triage,
 )
-from paper_survey.folder import DEFAULT_ORDER, ORDERS, Order, Survey, SurveyError
+from paper_survey.folder import Survey, SurveyError
 from paper_survey.frame import Config, Facet, Thread, Years
 from paper_survey.papers import DIRECTIONS, GRADES, IN_SURVEY, LISTED, TO_TRACE
+from paper_survey.ranking import DEFAULT_ORDER, ORDERS, Order
 from paper_survey.terms import Terms, names
 from paper_survey.world import World, next_step, say, warn
 

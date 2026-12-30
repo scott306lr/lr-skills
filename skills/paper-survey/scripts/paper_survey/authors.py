@@ -30,6 +30,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
+from paper_survey.ranking import by_importance
 from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
 
 if TYPE_CHECKING:
@@ -382,7 +383,7 @@ def find_groups(
                 "grade": p.grade,
                 "cites": p.cites,
             }
-            for p in survey.by_importance(off_map)
+            for p in by_importance(survey, off_map)
         },
     )
     return {"groups": groups, "people": people, "team": team}, "".join(trouble)

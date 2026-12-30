@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import notes, reading
 from paper_survey.dates import is_after
-from paper_survey.folder import ORDERS, Duplicates, Order, Survey, SurveyError
+from paper_survey.folder import Duplicates, Survey, SurveyError
 from paper_survey.frame import Years
 from paper_survey.papers import DEEP_READ, GRADES, IN_SURVEY, LISTED, Paper
+from paper_survey.ranking import ORDERS, Order, by_importance, by_promise
 from paper_survey.reading import KEPT, REST, Triage
 from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
@@ -83,7 +84,7 @@ def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
     a low grade would hide."""
     match view:
         case "survey":
-            return survey.by_importance(survey.graded(IN_SURVEY), order)
+            return by_importance(survey, survey.graded(IN_SURVEY), order)
         case "hubs":
             ties = survey.connections()
             return sorted(
@@ -92,9 +93,9 @@ def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
             )
         case "frontier" | "left-out":
             papers = survey.frontier if view == "frontier" else survey.left_out
-            return survey.by_promise(papers)
+            return by_promise(survey, papers)
         case "regrade":
-            old = survey.by_promise(survey.to_regrade)
+            old = by_promise(survey, survey.to_regrade)
             inside = [p for p in reversed(old) if (p.grade or 0) >= IN_SURVEY]
             outside = [p for p in old if (p.grade or 0) < IN_SURVEY]
             return [p for pair in zip_longest(inside, outside) for p in pair if p]

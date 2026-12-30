@@ -23,6 +23,7 @@ from paper_survey import cli
 from paper_survey.folder import Answer, Survey
 from paper_survey.frame import Years
 from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
+from paper_survey.ranking import by_promise
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.world import World
@@ -155,7 +156,7 @@ class ProgramOrder:
         known = [pid for node in self._judged for pid in self._unread[node]]
         # What `show` lists, but that stops at what fits in one output.
         survey = Survey.open(Path(self._dir), _world())
-        listed = [p.id for p in survey.by_promise(survey.frontier)[:count]]
+        listed = [p.id for p in by_promise(survey, survey.frontier)[:count]]
         return known + [pid for node in listed for pid in self._unread.get(node, ())]
 
 

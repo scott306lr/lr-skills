@@ -14,6 +14,7 @@ Open one with `Survey.open(dir, world)` and read it through plain values, which 
 frozen: `Paper` (papers.py) and `Config` (frame.py). What more there is to know of a
 survey goes into modules above this one, as functions that take the survey. So far:
 
+  ranking.py    in what order to list papers
   reading.py    reading the list from its top: grades, and when the rest may go unread
 
 The rest of Survey has still to go there, by the sections below, so add nothing to
@@ -37,9 +38,9 @@ import unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, cast
+from typing import TYPE_CHECKING, NamedTuple, TypedDict, cast
 
-from paper_survey.dates import in_years, years_in
+from paper_survey.dates import years_in
 from paper_survey.frame import Config, Frames, Years, config_in, put_config
 from paper_survey.older import bring_up_to_date
 from paper_survey.papers import (
@@ -63,7 +64,6 @@ from paper_survey.papers import (
 from paper_survey.stopping import enough_again
 from paper_survey.terms import Terms
 from paper_survey.titles import TELLING_TITLE, normal_title
-from paper_survey.words import likeness
 from paper_survey.world import next_step
 
 if TYPE_CHECKING:
@@ -511,40 +511,6 @@ def _as_wide_search(wide: _Wide, years: str) -> WideSearch:
     terms = Terms(*map(tuple, wide["terms"]))
     date, total, is_all = wide["date"], wide["total"], wide["is_all"]
     return WideSearch(terms, years, date, total, is_all, wide["back_to"])
-
-
-# -- in what order to list papers ---------------------------------------------
-# What counts besides the grade, and never how often the whole world cites a paper:
-# in four surveys that did not go with how relevant their readers found a paper, and the
-# links did.
-Order = Literal["links", "foundations", "recent"]
-# What each goes by, in the words that every list and the map have for it.
-ORDERS: Mapping[Order, str] = {
-    "links": "grade, then the closest ties to the survey",
-    "foundations": "grade, then most cited by the survey",
-    "recent": "date, the latest first",
-}
-DEFAULT_ORDER: Order = next(iter(ORDERS))
-# Reciprocal rank fusion with the constant it was published with (Cormack et al. 2009,
-# doi 10.1145/1571941.1572114): places add up where scores would need a scale.
-_FUSION = 60
-
-
-def _recency(p: Paper) -> float:
-    """The higher the later it came out. Without a date it counts as the oldest."""
-    return in_years(p.date) if p.date else 0
-
-
-def _text(p: Paper) -> str:
-    return f"{p.title} {p.about}"
-
-
-def _places(scores: Mapping[str, float]) -> dict[str, int]:
-    """The place of each by its score, the highest first. Equal ones share the last of
-    their places, so that where most have a score of nothing it lifts none of them."""
-    highest_first = sorted(scores.values(), reverse=True)
-    last = {score: place for place, score in enumerate(highest_first, 1)}
-    return {pid: last[score] for pid, score in scores.items()}
 
 
 # -- the files ---------------------------------------------------------------
@@ -1523,73 +1489,6 @@ class Survey:
             known=len(known),
             enough=enough_again(len(known)),
         )
-
-    # -- in what order to list papers
-    def by_importance(
-        self, papers: Iterable[Paper], order: Order = DEFAULT_ORDER
-    ) -> list[Paper]:
-        """These papers, the one that matters most first, by what ORDERS says of this
-        one. A new paper goes by its date before its grade, as who graded it could not
-        see yet what comes of it. What is left equal goes by links, then by date."""
-        ties = self.connections()
-
-        def key(p: Paper) -> tuple[tuple[float, float], float, float, str]:
-            grade, tie, date = -(p.grade or 0), ties[p.id], -_recency(p)
-            first: Mapping[Order, tuple[float, float]] = {
-                "links": (grade, -tie.weight),
-                "foundations": (grade, -tie.citing),
-                "recent": (date, grade),
-            }
-            return first[order], -tie.weight, date, p.id
-
-        return sorted(papers, key=key)
-
-    def by_promise(self, papers: Collection[Paper]) -> list[Paper]:
-        """These papers, the one that most likely belongs in the survey first.
-
-        Two orders make this one, and a place near the top of either counts: the ties to
-        the papers in the survey (Connection.weight), and how the title and abstract
-        read, by `_examples`. While grades are in doubt (`to_regrade`) the ties do not
-        count, as they lead to what belonged before the frame changed."""
-        like, unlike = self._examples()
-        reads = likeness([_text(p) for p in papers], like, unlike)
-        orders = [_places({p.id: r for p, r in zip(papers, reads, strict=True)})]
-        if not self.to_regrade:
-            ties = self.connections()
-            orders.append(_places({p.id: ties[p.id].weight for p in papers}))
-
-        def key(p: Paper) -> tuple[float, float, str]:
-            fused = sum(1 / (_FUSION + places[p.id]) for places in orders)
-            return -fused, -_recency(p), p.id
-
-        return sorted(papers, key=key)
-
-    def _examples(self) -> tuple[list[str], list[str]]:
-        """Texts like that of a paper that belongs in the survey, and unlike it: the
-        papers in it, and those that someone read and left out.
-
-        What the user asked for counts as a paper in the survey, and so does one the
-        user named until it has a grade. So there is an order before the first grade.
-        The scope does not count, since it names what is out as well as what is in, and
-        words alone do not tell which.
-
-        While grades are in doubt what is asked for now has to lead, or the order finds
-        what it was asked for before. So the question, the target and each criterion
-        count as a paper of their own, next to the grades given since, and the searches
-        and the named papers, which are from before, do not count."""
-        doubted = {p.id for p in self.to_regrade}
-        read = [p for p in self.left_out if not p.is_set_aside_unread]
-        like = [_text(p) for p in self.graded(IN_SURVEY) if p.id not in doubted]
-        unlike = [_text(p) for p in read if p.id not in doubted]
-        config = self.config
-        asked = [config.question, config.target, *config.criteria]
-        if doubted:
-            return [*like, *asked], unlike
-        named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
-        like += map(_text, named.values())
-        if wide := self.wide_search:
-            asked += [*wide.terms.thing, *wide.terms.narrow]
-        return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- loading and saving
     #

@@ -14,7 +14,7 @@ JS modules in MODULES order, sharing one scope. To add a tab, write a module
 that calls addTab() (see core.js), add it to MODULES, and feed it from _page().
 
 works.py says what is on the map. Each work comes with its grade and with its place in
-every order of importance: the program owns those (Survey.by_importance), and the script
+every order of importance: the program owns those (ranking.py), and the script
 only compares places. Detail fields come from a note's `## Survey fields` and
 `## Interrogation` bullets.
 
@@ -38,10 +38,11 @@ from typing import TYPE_CHECKING, Literal, cast
 from paper_survey import atlas_config
 from paper_survey.authors import Groups, find_groups
 from paper_survey.dates import DATE, in_years, padded
-from paper_survey.folder import ORDERS, Survey, SurveyError
+from paper_survey.folder import Survey, SurveyError
 from paper_survey.frame import Config, Thread
 from paper_survey.notes import survey_fields
 from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
+from paper_survey.ranking import ORDERS
 from paper_survey.s2 import FEW_TRIES, S2
 from paper_survey.seed import complete_dates
 from paper_survey.works import NO_THREAD, Work, mapped_works
