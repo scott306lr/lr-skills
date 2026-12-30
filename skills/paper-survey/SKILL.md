@@ -177,8 +177,8 @@ says SATURATED and not what is missing.
 - **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
   topic but does not answer the question. Give none more than a 3, so that `trace` leaves
   them alone; `show DIR frontier --title WORDS` lists them.
-- **Stop after 6 rounds.** Not saturated by then means the question is too broad: narrow
-  it with the human.
+- **Stop after 6 rounds that each bring many new 4s.** The question is too broad: narrow
+  it with the human. Small rounds do not count.
 - **You may stop sooner** when the human wants a small survey, when the steps in `status`
   bring few new papers, or when fewer than 5 have grade 4 and up, too few to tell by.
   Empty the frontier first, if need be with `set-aside DIR --early`, and say beside the
