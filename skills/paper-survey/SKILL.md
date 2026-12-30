@@ -168,9 +168,10 @@ then `triage`, then `seed`, and go on from the `next:` line.
 foundations they share, forward to who built on them. Go back to step 3 until `status DIR`
 says SATURATED and not what is missing.
 
-- **Search again once nothing is left to trace**, in words that the papers of grade 4 and
-  5 use and no search had yet. One that misses the topic counts for nothing. Do it sooner
-  when many papers have no reference list, as `trace` then finds only who cites them.
+- **Search again once nothing is left to trace**, for what no citation leads to, in words
+  that no search had yet. One that aims at papers you have, or misses the topic, proves
+  nothing. Do it sooner when many papers have no reference list, as `trace` then finds
+  only who cites them.
 - **Claim saturation only when `status` does**, after a second look at the core: judge by
   abstract what `show DIR hubs --top 150`, the papers the survey cites most, has on the
   question below grade 3.
