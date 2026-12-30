@@ -39,7 +39,7 @@ PAPERS = """\
 "added": "2026-01-02", "traced_back": true, "traced_fwd": true, \
 "aliases": ["eeee5555"], "ours": ["kept"]}
 {"paperId": "bbbb2222", "title": "An Older Paper", "decision": "keep", \
-"authors": [{"authorId": "7", "name": "Grace Hopper"}], "relevance": 4, "pass": 1}
+"authors": ["Grace Hopper"], "relevance": 4, "pass": 1}
 {"paperId": "cccc3333", "title": "Read by nobody", "year": 2024, "authors": [], \
 "citationCount": 3, "relevance": 1, "decision": "discard", "pass": 1, "round": 1, \
 "triage_rule": "discard-rest max_conn=1"}

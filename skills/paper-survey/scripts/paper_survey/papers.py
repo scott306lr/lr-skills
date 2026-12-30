@@ -17,7 +17,7 @@ from paper_survey.dates import in_order
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
-    from paper_survey.s2 import S2Author, S2Paper
+    from paper_survey.s2 import S2Paper
 
 # A grade says how much a paper matters to the question: 5 answers it, 1 is off topic.
 GRADES = range(1, 6)
@@ -118,7 +118,7 @@ _Node = TypedDict(
     {
         "paperId": str,
         "title": "str | None",
-        "authors": "list[str] | list[S2Author] | None",  # names, but in old folders
+        "authors": "list[str] | None",
         "venue": "str | None",
         "citationCount": "int | None",
         "referenceCount": "int | None",
@@ -201,15 +201,11 @@ TRACED: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
 _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.IGNORECASE)
 
 
-def _author_names(authors: Sequence[S2Author | str] | None) -> list[str]:
-    return [a if isinstance(a, str) else a.get("name") or "" for a in authors or []]
-
-
 def from_s2(p: S2Paper) -> Record:
     """The part of a node that comes from S2."""
     sent = cast("dict[str, object]", cast("object", p))
     kept = {k: sent[k] for k in _S2_KEYS if k in sent}
-    kept["authors"] = _author_names(p.get("authors"))
+    kept["authors"] = [a.get("name") or "" for a in p.get("authors") or []]
     return cast("Record", cast("object", {"paperId": p["paperId"], **kept}))
 
 
@@ -222,7 +218,7 @@ def as_paper(r: Record) -> Paper:
         id=r["paperId"],
         title=r.get("title") or "",
         dates=_dates(r),
-        authors=tuple(_author_names(r.get("authors"))),
+        authors=tuple(r.get("authors") or ()),
         venue=r.get("venue") or "",
         cites=r.get("citationCount") or 0,
         references=r.get("referenceCount") or 0,
