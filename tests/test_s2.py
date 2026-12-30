@@ -91,7 +91,6 @@ def test_a_refusal_that_will_pass_holds_back_every_client(
     assert stop.value.code is None
     assert f"in 8 tries, the last one [{code}] {what}" in str(stop.value)
     assert outside.waits == [pytest.approx(7)] * 7  # between eight tries
-    # The README tells a reader of these words what to do.
     assert f"[{code}] {what}, next request in 7s (1/8)" in capsys.readouterr().err
     _ = S2(outside.world()).search("y", limit=1)
     assert outside.waits[7:] == [pytest.approx(7)]

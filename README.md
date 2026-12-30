@@ -1,39 +1,48 @@
 # paper-survey
 
-A Claude Code plugin that surveys a research field for you. It follows citations
-until nothing new turns up, reads the core papers in depth, and hands you a ranked
-reading list, a summary and an interactive map.
+A Claude Code plugin that surveys a research field, for a researcher who wants to know what
+to read, what works best today, and what is new. It searches
+[Semantic Scholar](https://www.semanticscholar.org/) for your question, follows citations
+in both directions, grades papers by how much they matter to you, and reads the core in
+depth.
 
-It is for a researcher who enters a field and wants to know what to read, and why.
-A chat answer names the papers a model remembers. This builds the citation graph
-from [Semantic Scholar](https://www.semanticscholar.org/), grades every paper by how much
-it matters to your question, and tells you what it did not read.
+## What you get
 
-![The map of a survey on speculative decoding: a timeline with a lane for each of five sub-topics, the citation links of one selected paper, and beside it that paper's grade, problem, findings and the papers it builds on](docs/atlas.png)
+- **The core papers**: a reading list, what the field builds on, and whether it held up.
+- **The state of the art** as a table: what leads in each setting, its result and baseline,
+  who measured it, and what speaks against it.
+- **New directions**, also those that do not win yet, and open questions.
+- **A map**, if you want one: a web page with the table, the directions, and every paper of
+  the survey by date and sub-topic.
 
-*The map of a survey on speculative decoding, which followed citations for two rounds and
-read 13 papers in depth. It opens at the papers of grade 4 and 5, here 60 of 170. The
-plain circles are papers that were graded and not read in depth.*
+![The state of the art tab of a map: a table with the columns setting, what leads, result against baseline, setup, who and when, and what speaks against it. Its first five rows compare diffusion and autoregressive language models on matched data, knowledge and mathematics, and agents.](docs/state-of-the-art.png)
 
-## Quickstart
+*From a survey on how close diffusion language models are to autoregressive (AR) ones: the
+first five of the twelve settings in its table. It was corrected after another Claude
+checked it. No expert did.*
+
+![The timeline of the same map, from 2021 to 2026, with a lane for each of five sub-topics. Lines join the selected paper, DiffusionGemma, to the papers it builds on and to those that build on it.](docs/timeline.png)
+
+*The timeline of the same survey, cut to the 32 papers of the highest grade.*
+
+It lands in one folder: `SUMMARY.md`, the map `atlas.html`, and in `notes/` a note for each
+paper read in depth. For a question about tools or practice, `web-sources.md` has what
+documentation and blogs say.
+
+## Install
 
 You need Claude Code, Python 3.10 or newer, and macOS or Linux.
-
-### 1. Install the plugin
 
 ```bash
 claude plugin marketplace add scott306lr/paper-survey
 claude plugin install paper-survey@paper-survey
 ```
 
-To undo, run `claude plugin uninstall paper-survey@paper-survey`.
+### Set up your Semantic Scholar key
 
-### 2. Set up your Semantic Scholar key
-
-A survey sends far more requests than Semantic Scholar allows without a key. Keys
-are free: [request one](https://www.semanticscholar.org/product/api#api-key-form)
-and it comes by email. Then paste this into your terminal, and paste the key when
-it asks:
+A survey sends more requests than Semantic Scholar answers without a key. Keys are free:
+[request one](https://www.semanticscholar.org/product/api#api-key-form) and it comes by
+email. Then paste this into your terminal, and paste the key when it asks:
 
 ```bash
 { mkdir -p ~/.config/s2 && chmod 700 ~/.config/s2
@@ -41,10 +50,11 @@ printf 'Paste your key, then press Enter: '; read -rs S2_KEY; echo
 printf '%s\n' "$S2_KEY" > ~/.config/s2/api_key; unset S2_KEY; }
 ```
 
-The key does not show as you paste it. It stays out of your shell history, and only
-your account can read the file.
+The key does not show as you paste it, and stays out of your shell history. Only your
+account can read the file. If `S2_API_KEY` is set where you start Claude Code, that key is
+used instead.
 
-### 3. Start a survey
+## Start a survey
 
 Inside Claude Code, in the folder where it should live:
 
@@ -52,102 +62,50 @@ Inside Claude Code, in the folder where it should live:
 /paper-survey:paper-survey how can speculative decoding stay fast at large batch sizes?
 ```
 
-It tests your key first and says what is wrong if it does not work. The rest of this
-page is detail.
+It settles with you the question, the sub-topics, the scope, the years and what makes a
+paper matter. Later it stops twice to show what it found and what it left out, and you can
+change any of that. If you want no stops, say so when you start.
 
-## What happens in a survey
+The survey in the pictures ran without stops, read 20 papers in depth and took about 70
+minutes. Checking and correcting its summary, now the last step, came on top. It takes
+longer when Semantic Scholar is busy. The papers are read by subagents, which count towards
+your Claude usage.
 
-1. **Frame.** You agree on the question, the sub-topics that an answer has to cover, the
-   scope, the years, what makes a paper matter to you, and the papers that must be in.
-   Papers from other years stay out, but for those you name.
-2. **Search and triage.** Claude searches the question and each sub-topic. One more
-   search looks at every paper that has the key terms of the question in its title or
-   abstract, and brings the 1000 most cited and the 1000 newest of them. Claude grades
-   each paper from 1 to 5 by title and abstract. From 3 up it is in the survey. What is
-   tied to it by citations, or reads like it, comes first in the list, and after enough
-   papers in a row that matter little the rest may stay unread. The summary says how
-   many.
-   **Then you steer.** Claude shows the most important papers so far, how many each
-   sub-topic has, the closest calls it left out and the searches it would add. Say yes,
-   or change the question, the sub-topics, the criteria, the searches or any grade. It
-   asks once more after the first round of citations and then runs to the end. For a
-   survey without stops, say so when you start.
-   When your question is about tools or practice, Claude also reads documentation, blogs
-   and issue threads from the start, for what no paper says, and to see that no paper
-   they rely on is missing.
-3. **Follow citations**, in both directions, from the papers of grade 4 and 5. Steps 2
-   and 3 repeat until neither citations nor new searches bring more of them. When a survey
-   stops before that, the summary says so.
-4. **Read in depth** the core papers, the state of the art, the new directions and
-   whatever speaks against the rest. Readers, each with a sub-topic or a few small ones,
-   take the full text and fill in a note for each paper. If the web was read, what the
-   papers claim is then held against today's documentation.
-5. **Summarize.** You get the reading list, a table of the state of the art in each
-   setting, with who measured it and what speaks against it, the core papers, the new
-   directions that need not win yet, open questions, what stayed unread, and up to which day
-   the survey looked for new work. Another Claude, which did not write it, checks the state
-   of the art and the new directions against the notes and the papers before you get it.
-6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
-   per sub-topic and in a ranked list, with the citation links, the research groups and
-   what the web says. Cut it to the papers that matter most, or show them all.
+Weeks later, bring it up to date with the same command:
 
-Weeks later you can ask Claude to bring the survey up to date. The search for the key terms,
-made again, brings what is new since, and only that has to be read.
+```
+/paper-survey:paper-survey bring the survey in my-survey/ up to date
+```
 
-Claude gives the grades, and you correct them on the way and at the end. They rest on
-abstracts for most papers, so read the ones that matter to you yourself.
+To update the plugin, run `claude plugin update paper-survey@paper-survey` and restart
+Claude Code.
 
-## What you get
+## How far to trust it
 
-Each survey is one folder of plain files:
+- **Claude gives the grades**, 1 to 5, by title, and by abstract where the title does not
+  settle it. It keeps papers from 3 up. Read those that matter to you yourself.
+- **Many papers at the end of its list stay unread**, even by title. The summary says how
+  many.
+- **It misses papers, more so on a broad question.** Held against two reviews by experts,
+  the newest survey on a narrow question found 41 of their 42 papers and kept 33. On a
+  broad one it found 34 of 48 and kept 21, so look at what it leaves out, too. That is one
+  run each: [how it was measured](evals/README.md#whole-surveys).
 
-| File | Holds |
-|---|---|
-| `SUMMARY.md` | the reading list, the state of the art, the core papers and the new directions |
-| `notes/` | one note per paper read in depth |
-| `web-sources.md` | what the web says, each source with its link, date and reliability, when your question is about tools or practice |
-| `atlas.html`, `atlas.json` | the interactive map, in a single file, and the texts written for it |
-| `papers.jsonl`, `edges.jsonl` | every paper seen, with its grade, and who cites whom |
-| `meta.json` | the question, the scope, the years, your criteria, the sub-topics and the search history |
-| `.cache/` | answers from Semantic Scholar, Crossref and arXiv, so nothing is asked twice but what may be new, the lists that Claude saw, and grades that wait for a mistake to be mended |
+## What it sends where
 
-## Your key
+- **Semantic Scholar** gets your key, search words from your question, and the papers it is
+  asked about. The key goes nowhere else and is never written into the survey.
+- **Crossref and arXiv** are asked for missing reference lists, and get the name of this
+  plugin.
+- **GitHub and Hugging Face** are asked about code that papers link to. GitHub also gets
+  your `GITHUB_TOKEN` or the token of your `gh` login, if there is one.
+- **Claude** reads papers on arXiv and ar5iv, and other web pages when your question is
+  about tools or practice.
+- **Google** serves the fonts of the map each time you open it.
 
-- `S2_API_KEY` in the environment is used before the file. Start Claude Code from a
-  shell that has it.
-- To replace the key, run the commands of step 2 again. To remove it, delete
-  `~/.config/s2/api_key`.
-- The key is sent only to `api.semanticscholar.org`. It is never written into the
-  survey folder.
-- A new key allows one request per second. All surveys on your machine share that
-  pace, so a large one takes a while. An interrupted search or trace goes on where it
-  stopped.
-
-| It says | Do this |
-|---|---|
-| no S2 API key | do step 2, or check that Claude Code sees `S2_API_KEY` |
-| the key contains characters that no key has, or has length N | paste it again: something else came along with it, or part of it is missing |
-| S2 rejected the API key (403) | the key was mistyped or is no longer valid: paste it again or request a new one |
-| rate-limited, or server error | wait; it slows down and tries again by itself |
-| did not answer in 8 tries, and it is busy | your key is fine: run the same again later, and it goes on from what was done |
-| did not answer in 8 tries, the last one a network error | see whether you are online, then run the same again |
-
-## What it touches
-
-- It reads from Semantic Scholar and arXiv, from [Crossref](https://www.crossref.org/),
-  which has many reference lists that publishers withhold from Semantic Scholar, and from
-  GitHub and Hugging Face to check code links. Crossref gets the DOIs of the papers and the
-  name of this plugin. For GitHub it uses `GITHUB_TOKEN` or your `gh` login to github.com
-  if there is one.
-- Claude reads papers in full on arXiv or its mirror ar5iv. When your question is
-  about tools or practice, it also reads documentation, blogs and forums on the web.
-- The map loads its fonts from Google each time it is opened.
-- It writes to the survey folder, and two small files in `~/.cache/s2` and
-  `~/.cache/crossref` that keep the pace.
-- Nothing is published unless you ask to share it. If you share a survey, credit Semantic
-  Scholar, as [its license](https://www.semanticscholar.org/product/api/license)
-  requires. The map does so by itself. It also holds the abstracts of its papers, which
-  keep licences of their own, so mind that when you share it.
+Nothing is published unless you ask. If you share a survey, credit Semantic Scholar, as
+[its license](https://www.semanticscholar.org/product/api/license) requires. The map does
+so by itself. It also holds the abstracts of its papers, which keep licenses of their own.
 
 ## License
 
