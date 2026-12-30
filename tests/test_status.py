@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.support import Folder, commands_in, record
+from tests.support import TRACED, Folder, commands_in, record
 
 if TYPE_CHECKING:
     from tests.support import Record
@@ -18,7 +18,6 @@ def folder(folder: Folder) -> Folder:
 
 
 KEEP = record("k1", "Keep paper number one with title")
-TRACED = {"traced_back": True, "traced_fwd": True}
 
 
 # -- papers the user named -----------------------------------------------------------

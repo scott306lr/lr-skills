@@ -8,7 +8,15 @@ from urllib.error import URLError
 
 import pytest
 
-from tests.support import CROSSREF, Folder, Outside, commands_in, record, refusal
+from tests.support import (
+    CROSSREF,
+    TRACED,
+    Folder,
+    Outside,
+    commands_in,
+    record,
+    refusal,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -18,7 +26,8 @@ if TYPE_CHECKING:
 WITHHELD = record("k1", "A paper whose publisher withholds", doi="10.1109/ABC.1")
 CITED = record("r1", "Some referenced work with a title", doi="10.1145/7")
 PREPRINT = record("p1", "A preprint that is cited as such", arxiv="2402.05109")
-TRACED = {"traced_back": True, "traced_fwd": True}
+ENTRY = '<li id="bib.bib1" class="ltx_bibitem"><span class="ltx_bibblock">'
+CITES_PREPRINT = f"{ENTRY}arXiv:2402.05109</span></li></html>"  # a page of arXiv
 
 
 def requests_to(outside: Outside, address: str) -> int:
@@ -138,11 +147,9 @@ def test_a_list_that_leads_to_no_paper_is_a_list_all_the_same(
     outside.deposited["10.1109/2"] = [{"unstructured": "Ascet home page."}]
     also = record("k2", "ArXiv has more", doi="10.1109/2", arxiv="2607.00001")
     withheld.enter(also, grade=4)
-    entry = '<span class="ltx_bibblock">'
-    item = f'<li id="bib.bib1" class="ltx_bibitem">{entry}'
     outside.pages["2607.00001"] = (
-        f"{item}arXiv:2402.05109</span></li>{item}A.</span></li>"
-        f"{item}B.</span>{entry}Unknown</span></li></html>"
+        f'{ENTRY}A.</span></li>{ENTRY}B.</span><span class="ltx_bibblock">Unknown'
+        f"</span></li>{CITES_PREPRINT}"
     )
     outside.papers["ARXIV:2402.05109"] = PREPRINT
     done = withheld.run("trace")
@@ -166,11 +173,7 @@ def test_arxiv_is_asked_for_what_crossref_does_not_have(
         grade=4,
     )
     outside.deposited = {"10.1/a": None, "10.1000/c": []}
-    entry = '<span class="ltx_bibblock">arXiv:2402.05109</span>'
-    for n in (1, 2, 3):
-        outside.pages[f"2607.0000{n}"] = (
-            f'<li id="bib.bib1" class="ltx_bibitem">{entry}</li></html>'
-        )
+    outside.pages = {f"2607.0000{n}": CITES_PREPRINT for n in (1, 2, 3)}
     outside.papers["ARXIV:2402.05109"] = PREPRINT
     done = folder.run("trace")
     assert folder.edges() == [("k1", "p1"), ("k2", "p1"), ("k3", "p1")]
@@ -289,8 +292,7 @@ def test_arxiv_is_left_alone_when_it_does_not_answer(
     outside.goes_down_for(*(f"arxiv.org/html/{i}" for i in ids))
     # A page that is in the folder is read all the same.
     page = folder.dir / ".cache" / f"arxiv-html-{ids[4]}.html"
-    entry = '<span class="ltx_bibblock">arXiv:2402.05109</span>'
-    _ = page.write_text(f'<li id="bib.bib1" class="ltx_bibitem">{entry}</li></html>')
+    _ = page.write_text(CITES_PREPRINT)
     outside.papers["ARXIV:2402.05109"] = PREPRINT
     done = folder.run("trace")
     assert requests_to(outside, "arxiv.org") == 3
@@ -363,10 +365,7 @@ def test_a_paper_of_an_old_survey_is_asked_for_after_one_that_arxiv_had(
     folder.set_meta(
         traces=[{"round": 1, "sources": 2, "no_refs": 2, "arxiv_recovered": 1}]
     )
-    entry = '<span class="ltx_bibblock">arXiv:2402.05109</span>'
-    outside.pages["2607.00001"] = (
-        f'<li id="bib.bib1" class="ltx_bibitem">{entry}</li></html>'
-    )
+    outside.pages["2607.00001"] = CITES_PREPRINT
     outside.papers["ARXIV:2402.05109"] = PREPRINT
     outside.deposited["10.1109/abc.1"] = [{"DOI": "10.1145/7"}]
     know(outside, CITED)

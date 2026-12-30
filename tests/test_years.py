@@ -6,12 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.support import Folder, Outside, commands_in, record
+from tests.support import TRACED, Folder, Outside, commands_in, record
 
 if TYPE_CHECKING:
     from tests.support import Record
 
-TRACED = {"traced_back": True, "traced_fwd": True}
 OLD = record("old", "An early paper", year=1999)
 NEW = record("new", "A late paper", year=2024)
 NOW = record("now", "A paper of its time", year=2020)

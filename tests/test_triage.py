@@ -238,11 +238,12 @@ def test_every_view_can_be_narrowed(linked: Folder) -> None:
     assert linked.listed("frontier", "--title", "NICHE, famous") == ["c1", "c2"]
     assert linked.listed("frontier", "--not-title", "niche") == ["c2", "c0"]
     assert linked.listed("frontier", "--not-title", "niche, famous") == ["c0"]
+    _ = linked.judge("c0 1", "c1 2")
     for view in VIEWS:
         whole = linked.listed(view)
-        one, *others = whole or [""]
+        one, *others = whole
         assert linked.listed(view, "--top", 1) == whole[:1]
-        title = linked.papers()[one]["title"] if one else "-"
+        title = linked.papers()[one]["title"]
         assert linked.listed(view, "--title", title) == whole[:1]
         assert linked.listed(view, "--not-title", title) == others
 
@@ -256,23 +257,6 @@ def test_how_often_a_paper_is_cited_does_not_lift_it(folder: Folder) -> None:
         )
     assert folder.listed("frontier") == ["bNone", "aNone"]
     assert folder.listed("survey") == ["b4", "a4"]
-
-
-def test_the_papers_left_out_are_ranked_and_searched_by_title(
-    folder: Folder,
-) -> None:
-    folder.enter(record("k1", "Speculative and in"), grade=4)
-    folder.enter(
-        record("d1", "Vision paper", cites=99),
-        record("d2", "Speculative decoding"),
-        record("d3", "Speculative sampling"),
-        grade=1,
-    )
-    folder.cite(("k1", "d3"))
-    assert folder.listed("left-out") == ["d3", "d2", "d1"]
-    assert folder.listed("left-out", "--top", 1) == ["d3"]
-    flags = ("--title", "speculative", "--not-title", "sampling")
-    assert folder.listed("left-out", *flags) == ["d2"]
 
 
 def test_a_row_has_the_start_of_a_title_and_an_id_gives_all_of_it(

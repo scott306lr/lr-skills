@@ -34,6 +34,7 @@ MOST_BYTES = 10_000_000
 MOST_CITATIONS = 9999
 BULK_PAGE = 1000
 CROSSREF = "api.crossref.org/works"
+TRACED = {"traced_back": True, "traced_fwd": True}  # of a paper, for `Folder.enter`
 
 
 def record(
@@ -240,7 +241,7 @@ class Outside:
         if links == "citations":
             citing = [{"citingPaper": p} for p in self.citations.get(pid, [])]
             return _part(citing, asked)
-        return self.papers.get(name) or _missing(path)
+        return _missing(path)
 
 
 def _part(

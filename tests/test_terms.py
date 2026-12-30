@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from tests.support import Folder, Outside, commands_in, record, refusal
+from tests.support import TRACED, Folder, Outside, commands_in, record, refusal
 
 if TYPE_CHECKING:
     from tests.support import Record
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 DAY = 86_400
 SMELLS = '("code smell" | "bad smell")'
 TERMS = ("--terms", "code smell, bad smell")
-TRACED = {"traced_back": True, "traced_fwd": True}
 
 
 def field(count: int) -> list[Record]:

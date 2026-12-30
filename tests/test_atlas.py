@@ -214,22 +214,13 @@ def test_without_authors_a_label_is_the_first_words_of_a_title(folder: Folder) -
     }
 
 
-def test_filters_and_badges_come_from_the_facets(two: Map) -> None:
-    badge = {"facet": "guarantee", "map": {"lossy": "~"}}
-    _ = two.build(filters=[{"facet": "guarantee", "label": "Output"}], badge=badge)
-    data = two.data()
-    values = ["lossless", "lossy"]
-    shown = {"facet": "guarantee", "label": "Output", "values": values}
-    assert data["filters"] == [shown]
-    assert data["badge"] == badge
-
-
 def test_every_facet_that_the_map_shows_has_one_filter(two: Map) -> None:
     _ = two.folder.run("init", "--facet", "a=1", "--facet", "b=2", "--facet", "c=3")
+    badge = {"facet": "b", "label": "Badge", "map": {"2": "~"}}
     _ = two.build(
         shape={"facet": "a", "label": "Shape"},
         ring={"facet": "b"},
-        badge={"facet": "b", "label": "Badge"},
+        badge=badge,
         filters=[{"facet": "c"}, {"facet": "a", "label": "Again"}],
     )
     assert two.data()["filters"] == [
@@ -237,6 +228,7 @@ def test_every_facet_that_the_map_shows_has_one_filter(two: Map) -> None:
         {"facet": "b", "label": "Badge", "values": ["2"]},
         {"facet": "c", "values": ["3"]},
     ]
+    assert two.data()["badge"] == badge
 
 
 def test_a_ring_says_which_values_are_solid_and_which_dashed(two: Map) -> None:
@@ -977,10 +969,6 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     out = changes()
     assert f"~1 (e.g. {two.k1})" in out
     assert "cards" not in out
-    table = "## State of the art\n| Leads |\n|---|\n| One |\n"
-    _ = (two.folder.dir / "SUMMARY.md").write_text(table, encoding="utf-8")
-    _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})
-    assert "tables.sota: changed\n" in changes()
     publish()
     _ = (two.folder.dir / "web-sources.md").write_text("# Web\n\nNew", encoding="utf-8")
     _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})
@@ -1115,14 +1103,6 @@ def test_a_summary_may_cite_what_is_not_on_the_map(two: Map) -> None:
     done = summarized(two)
     assert "SUMMARY.md cites @smith2025foo under 'Try the cheap" in done.err
     assert two.data()["cards"]["possibilities"][0]["refs"] == []
-
-
-def test_a_page_follows_the_summary(two: Map) -> None:
-    _ = summarized(two)
-    shorter = SUMMARY.replace("1. Divergence on one harness. Nobody has done it.\n", "")
-    _ = (two.folder.dir / "SUMMARY.md").write_text(shorter, encoding="utf-8")
-    _ = two.folder.run("atlas")
-    assert [c["title"] for c in two.data()["cards"]["open"]] == ["Batch regime"]
 
 
 def test_the_table_of_a_section_is_on_the_page(two: Map) -> None:

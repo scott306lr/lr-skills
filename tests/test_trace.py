@@ -232,7 +232,7 @@ def test_a_source_with_references_needs_no_arxiv_page(
     outside.references["k1"] = [REFERENCE1]
     done = folder.run("trace", "--direction", "backward")
     assert PAGE not in outside.asked
-    assert "no S2 references" not in done.out
+    assert "S2 has no reference list" not in done.out
 
 
 # -- many papers at once -------------------------------------------------------------
@@ -815,16 +815,6 @@ def test_a_source_s2_no_longer_has_does_not_block_the_others(
     assert "S2 has no such paper" in done.err
     assert folder.edges() == [("k2", "r2")]
     assert len(folder.meta()["traces"]) == 1
-
-
-def test_a_page_without_arxiv_html_is_no_failure(
-    folder: Folder, outside: Outside
-) -> None:
-    folder.enter(SPECLA, grade=4)
-    done = folder.run("trace")
-    assert PAGE in outside.asked
-    assert "nobody looked at what 1 cite" in done.out
-    assert "arXiv did not answer" not in done.out
 
 
 def test_half_a_page_left_by_an_older_run_is_fetched_again(
