@@ -36,7 +36,7 @@ from collections.abc import Sized
 from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import atlas_config
-from paper_survey.authors import Groups, doubtful, find_groups
+from paper_survey.authors import Groups, find_groups
 from paper_survey.dates import DATE, in_years, padded
 from paper_survey.folder import (
     GRADES,
@@ -590,15 +590,6 @@ def atlas(survey: Survey, world: World) -> int:
         else:
             define = "init", survey.dir, "--thread", "ID:NAME"
             say(next_step("defines a thread", *define))
-    # Those behind what matters most come first, as nobody checks a hundred people.
-    team = groups["team"]
-    behind = dict.fromkeys(a for work in found for a in team.get(work.key, []))
-    to_check = doubtful({a: groups["people"][a] for a in behind})
-    if to_check:
-        say("people to check, as S2 may have merged (⚠) or split (⇄) them:")
-        say("\n".join(f"  {line}" for line in to_check[:_FEW]))
-        if len(to_check) > _FEW:
-            say(f"  … and {len(to_check) - _FEW} more, whom the page marks too")
     gaps = missing_views(data)
     if gaps:
         say("\n".join(["standard views missing:", *(f"  - {gap}" for gap in gaps)]))

@@ -247,12 +247,10 @@ never read even by title.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page of the survey and of what the web
-says, and tells how to fill missing views. What only you can write goes into
-`atlas.json`, from the summary, citing note keys (`note-find` finds one). `atlas --help`
-shows its format. Map one facet to the marker's shape, one to its ring. Done when it
-says `standard views: all present`. Give the human the path and the author records to
-check.
+`atlas DIR` builds `atlas.html`, an interactive page, and tells how to fill missing views.
+What only you can write goes into `atlas.json`, from the summary, citing note keys
+(`note-find` finds one). `atlas --help` shows its format. Done when it says
+`standard views: all present`. Give the human the path.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.

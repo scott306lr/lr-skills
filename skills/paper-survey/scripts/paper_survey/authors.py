@@ -386,14 +386,3 @@ def find_groups(
         },
     )
     return {"groups": groups, "people": people, "team": team}, "".join(trouble)
-
-
-def doubtful(people: Mapping[str, Person]) -> list[str]:
-    """A line for each person whom S2 may have merged with another, or split in two.
-    They keep the order of `people`."""
-    return [
-        f"{mark} {person.get('name')}: {why}"
-        for person in people.values()
-        for mark, flag in (("⚠", "merge"), ("⇄", "split"))
-        if (why := person.get(flag))
-    ]
