@@ -12,8 +12,9 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple, TypedDict, cast
 
-from paper_survey.folder import Nodes, Round
+from paper_survey.folder import Nodes
 from paper_survey.papers import TO_TRACE, UNTRIAGED
+from paper_survey.rounds import Round, rounds
 from paper_survey.stopping import enough_again
 from paper_survey.terms import Terms
 
@@ -405,7 +406,7 @@ def steps(survey: Survey) -> list[Step]:
 
     What came in before its step was on record counts as from before the rounds."""
     c = survey.contents
-    traced = survey.rounds
+    traced = rounds(survey)
     made = Counter(s["after_round"] for s in _searches(c))
     made[0] += len(_unrecorded(c))
     came, brought = Counter[tuple[type, int]](), Counter[tuple[type, int]]()

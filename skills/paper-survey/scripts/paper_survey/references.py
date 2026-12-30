@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Protocol, TypedDict, cast
 from urllib.error import HTTPError
 
-from paper_survey.folder import Answer
+from paper_survey.rounds import Answer
 from paper_survey.s2 import MALFORMED, NOT_FOUND
 from paper_survey.service import Service, UnansweredError
 from paper_survey.titles import TELLING_TITLE, normal_title

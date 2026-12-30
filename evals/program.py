@@ -20,10 +20,11 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
-from paper_survey.folder import Answer, Survey
+from paper_survey.folder import Survey
 from paper_survey.frame import Years
 from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
 from paper_survey.ranking import by_promise
+from paper_survey.rounds import Answer, add_traces
 from paper_survey.searches import add_search
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
@@ -150,7 +151,7 @@ class ProgramOrder:
             if citing := self._citing[pid]:
                 found.append(Answer(self._node[pid], "forward", citing))
         if found:
-            survey.add_traces(found)
+            add_traces(survey, found)
 
     def next(self, count: int) -> list[str]:
         # Another record of a paper that was judged is known at sight.

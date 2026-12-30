@@ -6,8 +6,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
-from paper_survey import reading, searches
-from paper_survey.folder import Round, Survey
+from paper_survey import reading, rounds, searches
 from paper_survey.papers import (
     BESIDE_S2,
     DEEP_READ,
@@ -16,6 +15,7 @@ from paper_survey.papers import (
     TO_TRACE,
     Paper,
 )
+from paper_survey.rounds import Round
 from paper_survey.s2 import OF_A_KIND
 from paper_survey.searches import Named, Searches, Step, WideSearch
 from paper_survey.stopping import FOUND_PER_MISSED
@@ -24,6 +24,7 @@ from paper_survey.world import next_step, say
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
+    from paper_survey.folder import Survey
     from paper_survey.reading import Stretch
 
 
@@ -303,13 +304,9 @@ def _is_traced(p: Paper) -> bool:
 
 
 def _unasked(survey: Survey) -> int:
-    """For how many of the papers worth tracing S2 had no reference list when an older
-    version traced them, which did not ask Crossref."""
-    silent = sum(
-        not p.is_hub and "backward" in p.traced and p.reference_list is None
-        for p in survey.graded(TO_TRACE)
-    )
-    return min(silent, survey.unlisted)
+    """For how many of the papers worth tracing nobody asked Crossref yet."""
+    sources = [p for p in survey.graded(TO_TRACE) if not p.is_hub]
+    return rounds.unasked(survey, sources)
 
 
 def _traced(survey: Survey) -> str:

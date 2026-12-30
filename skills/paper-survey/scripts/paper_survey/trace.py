@@ -23,9 +23,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from paper_survey.folder import Answer, SurveyError
+from paper_survey import rounds
+from paper_survey.folder import SurveyError
 from paper_survey.papers import BESIDE_S2, DIRECTIONS, TO_TRACE
 from paper_survey.references import bibliographies
+from paper_survey.rounds import Answer
 from paper_survey.s2 import S2, Links, S2Error
 from paper_survey.status import say_search, titles_in_brackets, who_had
 from paper_survey.world import next_step, say, warn
@@ -33,8 +35,9 @@ from paper_survey.world import next_step, say, warn
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from paper_survey.folder import OpenRound, Survey
+    from paper_survey.folder import Survey
     from paper_survey.papers import Direction, ListState, Paper
+    from paper_survey.rounds import OpenRound
     from paper_survey.s2 import S2Paper
     from paper_survey.world import World
 
@@ -117,28 +120,12 @@ def trace(
     # and pollutes the graph. Hubs still count in the ranking, for little. (Inciteful
     # degree-cap idiom.)
     hubs = [p.id for p in sources if p.cites > max_cite and not named]
-    survey.skip_hubs(hubs)
-    done = survey.open_round.traced  # by a run that was cut short
-    open_lists = survey.open_lists
-    # What this round already finished is done; what an earlier round traced is skipped
-    # unless it is named, or its reference list may turn up now.
-    todo: dict[str, list[Direction]] = {
-        source.id: [
-            way
-            for way in ways
-            if source.id not in hubs
-            and (source.id, way) not in done
-            and (
-                named
-                or way not in source.traced
-                or (way == "backward" and source.id in open_lists)
-            )
-        ]
-        for source in sources
-    }
+    rounds.skip_hubs(survey, hubs)
+    others = [p for p in sources if p.id not in hubs]
+    todo = rounds.to_trace(survey, others, ways, again=bool(named))
     client = S2(world, survey.files.cache)
     answers = client.links(
-        [_links(source, way) for source in sources for way in todo[source.id]], limit
+        [_links(source, way) for source in others for way in todo[source.id]], limit
     )
     came: dict[Links, list[S2Paper]] = {}
     # What came at once is entered at once, before anything is waited for.
@@ -147,7 +134,7 @@ def trace(
 
     def enter() -> None:
         if to_enter:
-            survey.add_traces(to_enter, picked=bool(named))
+            rounds.add_traces(survey, to_enter, picked=bool(named))
             to_enter.clear()
 
     def trace_source(source: Paper) -> None:
@@ -180,9 +167,9 @@ def trace(
             trace_source(source)
         enter()
         for some in bibliographies(without, survey, world, client):
-            survey.add_traces(some, picked=bool(named))
+            rounds.add_traces(survey, some, picked=bool(named))
     except S2Error:
-        so_far = survey.open_round
+        so_far = rounds.open_round(survey)
         say(
             f"round {so_far.number} is unfinished: {len(so_far.sources)} paper(s)",
             "traced so far",
@@ -190,9 +177,9 @@ def trace(
         raise
 
     # Those of an earlier round, of which nothing new came. Two may be one paper by now.
-    present = [survey.get(p.id) for p in sources if p.id not in hubs]
-    skipped = len({p.id for p in present if p} - survey.open_round.sources)
-    closed = survey.close_round(skipped=skipped, hubs=len(hubs))
+    present = [survey.get(p.id) for p in others]
+    skipped = len({p.id for p in present if p} - rounds.open_round(survey).sources)
+    closed = rounds.close_round(survey, skipped=skipped, hubs=len(hubs))
     if closed.is_news:
         say(
             f"round {closed.number}: {len(closed.sources)} paper(s) traced, {skipped}",
