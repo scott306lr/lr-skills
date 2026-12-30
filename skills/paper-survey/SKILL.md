@@ -126,9 +126,8 @@ second look of step 5, which finds core papers and new directions.
 A long tail may stay unread. After enough titles in a row from the top without a 4 or 5,
 the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as unread. First
 grade what `show DIR frontier --title WORDS` finds by words of the topic, in other
-languages too. The row ends at the first paper you pass over, but not at these. Two flags
-need no row: `--reviewed` when you read every title left and none matters, and `--early`
-when the human wants a small survey.
+languages too. The row ends at the first paper you pass over, but not at these. When you
+read every title left and none matters, `--reviewed` needs no row.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
 and `show DIR regrade` lists them, the likeliest to change first. Grade every paper
@@ -155,8 +154,7 @@ has, and `show DIR left-out --min-grade 2 --top 15` the closest calls. Say on on
 - the closest calls that you left out, and why;
 - what the web adds, in a line;
 - two or three searches you would add, and what you would widen. Propose to narrow only
-  where the scope or a wish for a small survey asks for it, with how many papers that
-  drops.
+  where the scope or a small survey asks for it, with how many papers that drops.
 
 End with one question that "yes" can answer: whether to go on as you recommend. When the
 human changes something, run `init` first, as a grade counts for the question of its time,
@@ -180,10 +178,10 @@ says SATURATED and not what is missing.
   alone; `--title WORDS` lists them.
 - **Stop after 6 rounds that each bring many new 4s.** The question is too broad: narrow
   it with the human. Small rounds do not count.
-- **You may stop sooner** when the human wants a small survey, when the steps in `status`
-  bring few new papers, or when fewer than 5 have grade 4 and up, too few to tell by.
-  Empty the frontier first, if need be with `set-aside DIR --early`, and say beside the
-  "not saturated" of the coverage why you stopped.
+- **A small survey stops sooner**: grade until a whole list brings no 5, run
+  `set-aside DIR --early`, trace one round and do the same again. You may stop, too, when
+  the steps in `status` bring few new papers, or fewer than 5 have grade 4 and up. Say
+  beside the "not saturated" of the coverage why you stopped.
 - When Crossref or arXiv did not answer, run the command it prints later.
 
 ## 5. Read the core
