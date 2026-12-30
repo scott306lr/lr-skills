@@ -3,14 +3,13 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-A survey tells its reader three things: the core papers, the latest state of the art, and
-the new directions, which need not beat the state of the art yet. To find all that an
-expert would list is a means, not the goal. We know it works when the surveys of
-`evals/README.md`, made again by today's skill, keep more than 4 of the 10 most cited
-expert papers on the broad question and all 10 on the other, and when a survey of a fast
-field holds the work of its last months on the question, says up to which day it looked,
-and has both parts in its summary. Then the public repo,
-https://github.com/scott306lr/paper-survey, gets the result.
+The code is as simple inside as it is outside, and nothing in the repo is there for a past
+version of it. `Survey` in `folder.py` has 60 public members, 38 of them for one caller
+each. We know it works when each kind of knowledge has a module of its own with a small
+interface, the tests that run commands pass as they are, and a newcomer finds a short
+README with pictures of today's map. Then 0.2.1 goes to
+https://github.com/scott306lr/paper-survey. Give up on a part of the split that only moves
+code and hides nothing.
 
 What results rely on:
 - One grade, 1 to 5, says how much a paper matters to the question. It replaces keep,
@@ -44,15 +43,14 @@ What results rely on:
   judged on reviews that did not suggest it.
 
 # Questions for you
-- By the citations of Semantic Scholar, with which the bar was set, the last version keeps
-  10 of 10 on the focused question and 7 on the broad one, and passes. By the counts in the
-  data, which stay as they are and which `recall` goes by, it keeps 9 and 6, as the first
-  version did. The one it lacks, on what antipatterns do to classes, was graded 2. The
-  survey of a fast field has all that was asked. Recommended: take the goal as reached, and
-  use the skill on a question of your own and correct what it hands over, as so far only
-  Claude has judged what a summary is worth. It blocks the choice of the next goal.
+- Use the skill on a question of your own and correct what it hands over, as so far only
+  Claude has judged what a summary is worth. Recommended as the next goal.
 
 # Next
-- A whole survey with the check of the summary in it, best that one.
-- The papers that match the key terms but are neither among the 1000 most cited nor the
-  1000 newest are never fetched. Say so, or fetch them, if a survey is found to lack them.
+- Split `Survey` by what it knows: the store, the history of the search, the reading list,
+  and which records are one work. First tests for two bugs that no test caught: a tie of
+  the narrowed terms with the terms alone, and cards that only one of two pages has.
+- A README that a newcomer reads in two minutes, with pictures of today's map.
+- `evals/` without what no result in its README needs, and that README by half.
+- Then a look at the whole for dead code, doubles and stale words (waiting for the first).
+- A whole survey with the check of the summary in it.
