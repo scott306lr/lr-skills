@@ -61,6 +61,7 @@ def test_a_paper_is_stored_as_s2_sent_it_with_its_triage_still_open(
         "after_round": 0,
         "after_search": 1,
         "last_search": 1,
+        "by_query": True,
         "added": paper["added"],
     }
 

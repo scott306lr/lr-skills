@@ -191,6 +191,22 @@ def test_what_the_queries_found_in_other_years_shows_nothing(
     assert "  2 of the 3 papers that the queries found are among these\n" in out
 
 
+def test_what_a_query_found_counts_whatever_brought_it_first(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = field(1500)
+    outside.holding[SMELLS] = papers
+    outside.papers["10.1/p0"] = papers[0]
+    outside.hits["smells"] = [papers[0], papers[1]]
+    _ = folder.run("seed", "--id", "10.1/p0", "--query", "smells")
+    told = "  2 of the 2 papers that the queries found are among these\n"
+    assert told in folder.run("seed", *TERMS).out
+    assert told in folder.run("seed", *TERMS).out
+    # A merge keeps it, whichever record the query returned.
+    _ = folder.run("merge", "p2", "p0")
+    assert told in folder.run("seed", *TERMS).out
+
+
 def test_the_name_that_brings_too_much_stands_out(
     folder: Folder, outside: Outside
 ) -> None:

@@ -497,6 +497,7 @@ _Node = TypedDict(
         "after_round": "int | None",
         "after_search": "int | None",
         "last_search": "int | None",
+        "by_query": "bool | None",  # whether any query returned it
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
         "reference_list": "ListState | None",
@@ -1131,13 +1132,15 @@ class _Contents:
         return (search.get("years") or "") == years and self.holds(search["made_for"])
 
     def found_by_queries(self) -> set[str]:
-        """The papers that a query returned. One that nothing on record says this of
-        came in by a trace, and a query and then a wide search found it again."""
+        """The papers that a query returned. In a survey from before that was on record
+        this lacks some that came in another way first and that a wide search found
+        since."""
         queries = self.queries_made()
         return {
             pid
             for pid, r in self.papers.items()
-            if (r.get("discovered_via") or "").startswith(_BY_QUERY)
+            if r.get("by_query")
+            or (r.get("discovered_via") or "").startswith(_BY_QUERY)
             or r.get("last_search") in queries
         }
 
@@ -1316,6 +1319,8 @@ class _Contents:
         # of the one before stays empty. If there is none, it keeps when it came.
         last_read = max(records, key=lambda r: r.get("drawn") or 0)
         _put_part(k, _Draw.__annotations__, last_read)
+        if any(r.get("by_query") for r in records):
+            k["by_query"] = True
         if last := max(r.get("last_search") or 0 for r in records):
             k["last_search"] = last
         k["aliases"] = [pid for pid in aliases if pid != keep]
@@ -1818,6 +1823,8 @@ class Survey:
             nodes, new = c.enter(found, self._origin("seed", f"{_BY_QUERY}{query}", 0))
             if not is_known:
                 queries.append(query)
+            for node in nodes:
+                c.papers[node]["by_query"] = True
             for node in nodes[looked_at:]:
                 c.papers[node]["last_search"] = len(searches)
             if is_again and not new:
