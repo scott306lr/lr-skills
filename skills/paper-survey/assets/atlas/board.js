@@ -1,6 +1,6 @@
 // ---------- the two views of the board ----------
 // The timeline, and the works as a list with the one that matters most first. The program
-// ranks the works (Survey.by_importance), and the page only sorts by the places it gave.
+// ranks the works (ranking.py), and the page only sorts by the places it gave.
 const VIEWS = [
   {id: "timeline", name: "Timeline", draw: redraw, reveal: function(k){
     const sc = $("#scroller");

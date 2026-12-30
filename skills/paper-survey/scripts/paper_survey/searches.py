@@ -123,7 +123,7 @@ class _Search(TypedDict):
     query: str
     limit: int
     years: str  # missing in some folders, and what such a search asked for is lost
-    made_for: int  # the place in `frames`, as in `graded_for`
+    made_for: int  # the place in `Frames`, as in `graded_for`
     after_round: int  # how many rounds were on record
     # It looked nowhere new, and is here for the papers that it brought all the same.
     is_again: bool
