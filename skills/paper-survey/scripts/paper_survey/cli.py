@@ -29,12 +29,7 @@ from paper_survey import (
 )
 from paper_survey.folder import (
     DEFAULT_ORDER,
-    DIRECTIONS,
-    GRADES,
-    IN_SURVEY,
-    LISTED,
     ORDERS,
-    TO_TRACE,
     Config,
     Facet,
     Order,
@@ -43,6 +38,7 @@ from paper_survey.folder import (
     Thread,
     Years,
 )
+from paper_survey.papers import DIRECTIONS, GRADES, IN_SURVEY, LISTED, TO_TRACE
 from paper_survey.terms import Terms, names
 from paper_survey.world import World, next_step, say, warn
 

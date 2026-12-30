@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
-    from paper_survey.folder import ListState, Paper, Survey
+    from paper_survey.folder import Survey
+    from paper_survey.papers import ListState, Paper
     from paper_survey.s2 import S2, S2Paper
     from paper_survey.world import World
 

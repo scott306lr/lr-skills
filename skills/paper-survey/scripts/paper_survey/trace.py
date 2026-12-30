@@ -23,13 +23,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from paper_survey.folder import (
-    BESIDE_S2,
-    DIRECTIONS,
-    TO_TRACE,
-    Answer,
-    SurveyError,
-)
+from paper_survey.folder import Answer, SurveyError
+from paper_survey.papers import BESIDE_S2, DIRECTIONS, TO_TRACE
 from paper_survey.references import bibliographies
 from paper_survey.s2 import S2, Links, S2Error
 from paper_survey.status import say_search, titles_in_brackets, who_had
@@ -38,7 +33,8 @@ from paper_survey.world import next_step, say, warn
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from paper_survey.folder import Direction, ListState, OpenRound, Paper, Survey
+    from paper_survey.folder import OpenRound, Survey
+    from paper_survey.papers import Direction, ListState, Paper
     from paper_survey.s2 import S2Paper
     from paper_survey.world import World
 

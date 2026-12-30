@@ -21,7 +21,8 @@ from paper_survey.world import say, warn
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from paper_survey.folder import Paper, Survey, Years
+    from paper_survey.folder import Survey, Years
+    from paper_survey.papers import Paper
     from paper_survey.s2 import Holding
     from paper_survey.world import World
 

@@ -8,21 +8,17 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from paper_survey import notes
 from paper_survey.folder import (
-    DEEP_READ,
-    GRADES,
-    IN_SURVEY,
     KEPT,
-    LISTED,
     ORDERS,
     REST,
     Duplicates,
     Order,
-    Paper,
     Survey,
     SurveyError,
     Triage,
     Years,
 )
+from paper_survey.papers import DEEP_READ, GRADES, IN_SURVEY, LISTED, Paper
 from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
 

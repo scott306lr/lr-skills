@@ -1,4 +1,5 @@
-"""A survey folder, and the only code that knows what is in it.
+"""A survey folder: what is in it, and all that is known of it but this: the line of a
+paper is in papers.py, and what older folders say in older.py.
 
   papers.jsonl   one node per line: what S2 says of the paper, then its triage
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
@@ -34,7 +35,27 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, cast
 
-from paper_survey.dates import in_order, in_years, years_in
+from paper_survey.dates import in_years, years_in
+from paper_survey.older import bring_up_to_date
+from paper_survey.papers import (
+    GRADES,
+    IN_SURVEY,
+    LISTED,
+    TO_TRACE,
+    TRACED,
+    UNTRIAGED,
+    Direction,
+    ListState,
+    Origin,
+    Paper,
+    Record,
+    as_paper,
+    from_s2,
+    join,
+    note_dated,
+    note_list,
+    refresh,
+)
 from paper_survey.stopping import enough, enough_again
 from paper_survey.terms import Terms
 from paper_survey.titles import TELLING_TITLE, normal_title
@@ -53,14 +74,9 @@ if TYPE_CHECKING:
     )
     from pathlib import Path
 
-    from paper_survey.s2 import Holding, S2Author, S2Paper
+    from paper_survey.s2 import Holding, S2Paper
     from paper_survey.world import World
 
-# A grade says how much a paper matters to the question: 5 answers it, 1 is off topic.
-GRADES = range(1, 6)
-IN_SURVEY = 3  # the grade from which a paper is in the survey
-TO_TRACE = 4  # and the one from which its citations are followed
-LISTED = 50  # how many papers a list shows unless told otherwise
 # What counts besides the grade, and never how often the whole world cites a paper:
 # in four surveys that did not go with how relevant their readers found a paper, and the
 # links did.
@@ -72,16 +88,7 @@ ORDERS: Mapping[Order, str] = {
     "recent": "date, the latest first",
 }
 DEFAULT_ORDER: Order = next(iter(ORDERS))
-PASSES = range(4)
-DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
-Direction = Literal["backward", "forward"]
-DIRECTIONS: tuple[Direction, ...] = ("backward", "forward")
 Citation = tuple[str, str]  # (citing paper, cited paper)
-# What came of looking for the reference list of a paper: who had it, or that nobody
-# has, or that S2 has none and one who may have it did not answer.
-ListState = Literal["S2", "Crossref", "arXiv", "unanswered", "none"]
-# Who is asked for the lists that S2 lacks.
-BESIDE_S2: tuple[ListState, ...] = ("Crossref", "arXiv")
 
 
 class SurveyError(Exception):
@@ -89,80 +96,6 @@ class SurveyError(Exception):
 
 
 # -- what a survey holds, as callers see it ----------------------------------
-@dataclass(frozen=True)
-class Paper:
-    """One node of the citation graph. Text S2 does not have is "", and a count it does
-    not have is 0."""
-
-    id: str
-    title: str
-    dates: tuple[str, ...]  # of the records of this work, the first one first
-    authors: tuple[str, ...]
-    venue: str
-    cites: int  # how many papers cite it
-    references: int  # how many it cites
-    arxiv: str
-    doi: str
-    url: str
-    abstract: str
-    tldr: str
-    # Triage: set by whoever judges the paper, never by a refetch.
-    grade: int | None  # one of GRADES, or None until someone judges it
-    graded_for: int  # a place in the folder's own record: ask `Survey.to_regrade`
-    reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
-    thread: str  # id of a sub-thread in Config.threads
-    # How it got here: "search:QUERY", "terms:TERMS", "id:ID", "title:TITLE",
-    # "ref_of:PAPER", "cited_by:PAPER"...
-    found_via: str
-    round: int | None  # the trace round that found it (0 = seeded)
-    traced: frozenset[Direction]
-    # None when it was not traced backward, or by a version that did not say. It is of
-    # the work: another of its records may have been traced, and not this one.
-    reference_list: ListState | None
-    left_out: int  # entries of that list that led to no paper
-    is_hub: bool  # a trace passed over it because too many papers cite it
-    aliases: tuple[str, ...]  # other S2 ids of the same work, folded into this node
-
-    @property
-    def date(self) -> str:
-        """When the work first came out, as dates.py has it, and "" when nobody knows.
-        What could be read as a preprint before is not new when it is in print."""
-        return self.dates[0] if self.dates else ""
-
-    @property
-    def year(self) -> int | None:
-        return int(self.date[:4]) if self.date else None
-
-    @property
-    def addresses(self) -> dict[str, str]:
-        """Where to read it, by the name of the site, the best first."""
-        known = (
-            ("arXiv", "https://arxiv.org/abs/", self.arxiv),
-            ("DOI", "https://doi.org/", self.doi),
-            ("S2", "", self.url),
-        )
-        return {name: f"{site}{ident}" for name, site, ident in known if ident}
-
-    @property
-    def address(self) -> str:
-        """The best of them, "" when there is none."""
-        return next(iter(self.addresses.values()), "")
-
-    @property
-    def is_set_aside_unread(self) -> bool:
-        """Whether a rule gave it its grade, the lowest, and nobody has read even its
-        title. Such a grade says what became of the paper, not what it is about."""
-        return self.grade is not None and self.reading_pass == 0
-
-    @property
-    def about(self) -> str:
-        """Its abstract, or else a machine's summary of it."""
-        return " ".join((self.abstract or self.tldr).split())
-
-    def title_has(self, words: Iterable[str]) -> bool:
-        """Whether any of these is part of the title, in upper or lower case."""
-        title = self.title.lower()
-        return any(word.lower() in title for word in words)
 
 
 @dataclass(frozen=True)
@@ -485,90 +418,10 @@ class Files:
 _PAPERS, _EDGES, _META = "papers.jsonl", "edges.jsonl", "meta.json"
 
 
-class _Judgement(TypedDict, total=False):
-    grade: int | None
-    graded_for: int  # the place in `frames`, or the first when it is not there
-    # In place of the grade in folders from before it, until `_graded` has read them.
-    relevance: int | None
-    decision: str | None
-    triage_rule: str  # what set the paper aside
-
-
-# Not a class, since `pass` is a keyword.
-_Node = TypedDict(
-    "_Node",
-    {
-        "paperId": str,
-        "title": "str | None",
-        "authors": "list[str] | list[S2Author] | None",
-        "venue": "str | None",
-        "citationCount": "int | None",
-        "referenceCount": "int | None",
-        "influentialCitationCount": "int | None",
-        "externalIds": "dict[str, str] | None",
-        "url": "str | None",
-        "abstract": "str | None",
-        "tldr": "dict[str, str] | None",
-        "pass": "int | None",
-        "thread": "str | None",
-        "discovered_via": "str | None",
-        "round": "int | None",
-        "after_round": "int | None",
-        "after_search": "int | None",
-        "last_search": "int | None",
-        "by_query": "bool | None",  # whether any query returned it
-        "traced_back": "bool | None",
-        "traced_fwd": "bool | None",
-        "reference_list": "ListState | None",
-        "references_left_out": "int | None",
-        "hub_skipped": "int | None",
-        "aliases": "list[str] | None",
-        # These are those of `_Draw`.
-        "drawn": "int | None",
-        "drawn_for": "int | None",
-        "after_drawn": "int | None",
-    },
-)
-
-
-class _Dates(TypedDict, total=False):
-    year: int | None
-    publicationDate: str | None
-    dates: list[str]  # all that are known, when that is not just this one
-    undated: list[str]  # the ids, of all these records, that S2 was not asked it for
-    # In place of these in older folders, until `_dated` has read them.
-    other_years: list[int] | None
-
-
-class _Record(_Node, _Judgement, _Dates):
-    """A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
-    .get()."""
-
-
 class _Edge(TypedDict):
     src: str
     dst: str
     rel: str
-
-
-class _Origin(TypedDict):
-    """What a node says of how it got here."""
-
-    role: str
-    discovered_via: str
-    round: int
-    after_round: int
-    after_search: int
-    added: str
-
-
-class _Draw(TypedDict, total=False):
-    """What a node says of being read from the top of the frontier. All three go
-    together: the draw says something of the papers that came on it no later."""
-
-    drawn: int  # its place, from 1, among the papers read so
-    drawn_for: int  # the place in `frames`, as in `graded_for`, of what for
-    after_drawn: int  # the last `drawn` when it came on the frontier, if there was one
 
 
 class _Traced(TypedDict, total=False):
@@ -687,196 +540,15 @@ class _Meta(TypedDict, total=False):
     apart: list[list[str]]  # ids of papers that look like one work and are not
 
 
-# What a node keeps of an S2 record, in the order it is written.
-_S2_KEYS = (
-    "title",
-    "year",
-    "publicationDate",
-    "authors",
-    "venue",
-    "citationCount",
-    "referenceCount",
-    "influentialCitationCount",
-    "externalIds",
-    "url",
-    "abstract",
-    "tldr",
-)
-_UNTRIAGED = {"grade": None, "pass": 0, "thread": None}
-_TRACED_KEY: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
-    "backward": "traced_back",
-    "forward": "traced_fwd",
-}
-_LISTS: tuple[ListState, ...] = ("S2", *BESIDE_S2)  # what is a list
 # What `Paper.found_via` begins with when no search found it.
 _BY_NAME = ("id:", "title:")
 _BY_QUERY, _BY_TERMS = "search:", "terms:"  # and when a query or a wide one did
-_SET_ASIDE = 1  # the grade that a rule gives
-_BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles read
-
-
-def _graded(r: _Record) -> _Record:
-    """A record with a grade in place of the relevance and the decision that folders
-    held before. A paper that was kept, or was a maybe, is in the survey, and one that
-    was discarded is not, whatever its relevance. One that was rated and still to be
-    decided is judged anew, and its rating goes. No other code knows of the old form."""
-    if "decision" not in r and "relevance" not in r:
-        return r
-    decision, relevance = r.pop("decision", None), r.pop("relevance", None)
-    rule = r.pop("triage_rule", _BY_TITLE)
-    match decision:
-        case "keep":
-            r["grade"] = max(relevance or IN_SURVEY, IN_SURVEY)
-        case "maybe":
-            r["grade"] = IN_SURVEY
-        case "discard":
-            r["grade"] = min(relevance or _SET_ASIDE, IN_SURVEY - 1)
-        case _:
-            r["grade"] = None
-            return r
-    # A paper that a rule had set aside unread was at pass 1, like one that was read.
-    # The name of the rule alone does not tell: it stayed when a reader judged a paper.
-    reading = r.get("pass") or 0
-    is_by_rule = (decision, relevance, reading) == ("discard", _SET_ASIDE, 1)
-    is_unread = is_by_rule and not rule.endswith(_BY_TITLE)
-    r["pass"] = 0 if is_unread else max(reading, 1)
-    return r
-
-
-def _dated(r: _Record) -> _Record:
-    """A record with the dates of those folded into it, where folders held only their
-    years before, and with all of them still to be asked for. No other code knows of the
-    old form."""
-    if years := r.pop("other_years", None):
-        r["dates"] = [str(year) for year in years]
-    if "publicationDate" not in r and "undated" not in r:
-        r["undated"] = [r["paperId"], *(r.get("aliases") or [])]
-    return r
-
-
-def _was_asked(r: _Dates, pid: str) -> None:
-    """Note that S2 was asked for the date of this record of a work."""
-    left = [other for other in r.get("undated") or [] if other != pid]
-    _ = r.pop("undated", None)
-    if left:
-        r["undated"] = left
-
-
-def _own_date(r: _Dates) -> str:
-    """The date of the record itself, "" when nobody knows."""
-    return r.get("publicationDate") or str(r.get("year") or "")
-
-
-def _dates(r: _Dates) -> tuple[str, ...]:
-    """`Paper.dates`."""
-    return in_order([_own_date(r), *(r.get("dates") or [])])
-
-
-def _count_unlisted(meta: _Meta) -> int:
-    """How many papers the rounds counted that S2 had no reference list for, in a folder
-    from before papers said so themselves. arXiv had some of the lists, and Crossref was
-    asked for none. No other code knows of the old form."""
-    rounds = cast("list[dict[str, int | None]]", meta.get("traces") or [])
-    partial = cast("dict[str, dict[str, object]]", meta.get("trace_partial") or {})
-    open_round = cast("dict[str, dict[str, bool]]", partial.get("finished") or {})
-    return sum(row.get("no_refs") or 0 for row in rounds) + sum(
-        bool(line.get("no_refs")) for line in open_round.values()
-    )
-
-
-def _author_names(authors: Sequence[S2Author | str] | None) -> list[str]:
-    return [a if isinstance(a, str) else a.get("name") or "" for a in authors or []]
-
-
-def _s2_part(p: S2Paper) -> _Record:
-    """The part of a node that comes from S2."""
-    sent = cast("dict[str, object]", cast("object", p))
-    kept = {k: sent[k] for k in _S2_KEYS if k in sent}
-    kept["authors"] = _author_names(p.get("authors"))
-    return cast("_Record", cast("object", {"paperId": p["paperId"], **kept}))
-
-
-# The DOI that arXiv gives to every paper it has, which holds the arXiv id.
-_ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.IGNORECASE)
-
-
-def _as_paper(r: _Record) -> Paper:
-    ids = r.get("externalIds") or {}
-    doi = str(ids.get("DOI") or "")
-    # Some records of S2 have the arXiv id in their DOI alone.
-    by_doi = _ARXIV_DOI.fullmatch(doi)
-    return Paper(
-        id=r["paperId"],
-        title=r.get("title") or "",
-        dates=_dates(r),
-        authors=tuple(_author_names(r.get("authors"))),
-        venue=r.get("venue") or "",
-        cites=r.get("citationCount") or 0,
-        references=r.get("referenceCount") or 0,
-        arxiv=str(ids.get("ArXiv") or (by_doi.group(1) if by_doi else "")),
-        doi=doi,
-        url=r.get("url") or "",
-        abstract=r.get("abstract") or "",
-        tldr=(r.get("tldr") or {}).get("text") or "",
-        grade=r.get("grade"),
-        graded_for=r.get("graded_for") or 0,
-        reading_pass=r.get("pass") or 0,
-        thread=r.get("thread") or "",
-        found_via=r.get("discovered_via") or "",
-        round=r.get("round"),
-        traced=frozenset(d for d, key in _TRACED_KEY.items() if r.get(key)),
-        reference_list=r.get("reference_list"),
-        left_out=r.get("references_left_out") or 0,
-        is_hub=bool(r.get("hub_skipped")),
-        aliases=tuple(r.get("aliases") or ()),
-    )
 
 
 def _words_of(query: str) -> set[str]:
     """What a search looks for. The signs in "C++" and "C#" are a part of it."""
     words = unicodedata.normalize("NFKC", query).lower().split()
     return {word.strip(",.;:?!'\"()") for word in words}
-
-
-def _came_in(r: _Node) -> tuple[int, bool, int]:
-    """When this record came in, against others: the searches after a round come before
-    the next one."""
-    number, after = r.get("round") or 0, r.get("after_round")
-    before = max(number - 1, 0) if after is None else after
-    return before, number > 0, r.get("after_search") or 0
-
-
-# What a paper says of its reference list: `Paper.reference_list` and `Paper.left_out`.
-_ListNote = tuple["ListState | None", int]
-
-
-def _list_note(r: _Record) -> _ListNote:
-    return r.get("reference_list"), r.get("references_left_out") or 0
-
-
-def _put_list_note(r: _Record, note: _ListNote) -> None:
-    _ = r.pop("reference_list", None), r.pop("references_left_out", None)
-    state, left_out = note
-    if state:
-        r["reference_list"] = state
-    if left_out:
-        r["references_left_out"] = left_out
-
-
-def _put_part(r: _Record, part: Collection[str], other: _Record) -> None:
-    """Let a node say in these fields what the other one does, and no more."""
-    if other is not r:
-        node = cast("dict[str, object]", cast("object", r))
-        for name in part:
-            _ = node.pop(name, None)
-        node |= {name: said for name, said in other.items() if name in part}
-
-
-def _of_one_work(notes: Iterable[_ListNote]) -> _ListNote:
-    """What holds for a paper that was traced as several records. One list is enough to
-    have looked at what it cites, and one that may turn up leaves it open."""
-    best_first = (*_LISTS, None, "unanswered", "none")
-    return min(notes, key=lambda note: best_first.index(note[0]), default=(None, 0))
 
 
 def _as_trace(r: OpenRound, skipped: int = 0, hubs: int = 0) -> _Trace:
@@ -1072,8 +744,8 @@ def _worth(p: Paper) -> tuple[bool, bool, int]:
     return p.references > 0, bool(p.arxiv), p.cites
 
 
-def _is_better(r: _Record, other: _Record) -> bool:
-    return _worth(_as_paper(r)) > _worth(_as_paper(other))
+def _is_better(r: Record, other: Record) -> bool:
+    return _worth(as_paper(r)) > _worth(as_paper(other))
 
 
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
@@ -1108,7 +780,7 @@ def _places(scores: Mapping[str, float]) -> dict[str, int]:
 class _Contents:
     """What papers.jsonl, edges.jsonl and meta.json hold, to be changed in place."""
 
-    papers: dict[str, _Record]
+    papers: dict[str, Record]
     citations: dict[Citation, _Edge]
     meta: _Meta
     # What `enter` finds a work by: its node by every id, and by every mark of it (see
@@ -1220,7 +892,7 @@ class _Contents:
             for pid, r in self.papers.items()
             if (r.get("discovered_via") or "").startswith(_BY_TERMS)
             and r.get("discovered_via") != via
-            and not any(r.get(told) for told in _UNTRIAGED)
+            and not any(r.get(told) for told in UNTRIAGED)
             and pid not in kept
         ]
         for pid in gone:
@@ -1282,7 +954,7 @@ class _Contents:
         if self._known is None:
             holder: dict[str, str] = {}
             for pid, r in self.papers.items():
-                for key in _identity(_as_paper(r)):
+                for key in _identity(as_paper(r)):
                     _ = holder.setdefault(key, pid)
             self._known = self.owner(), holder
         return self._known
@@ -1294,7 +966,7 @@ class _Contents:
     def node_of(self, found: S2Paper) -> str | None:
         """The node of the work that this is a record of, or None if it is not here."""
         owner, holder = self._index()
-        p = _as_paper(_s2_part(found))
+        p = as_paper(from_s2(found))
         same = (node for key in _identity(p) if (node := holder.get(key)))
         return owner.get(p.id) or next(same, None)
 
@@ -1308,16 +980,16 @@ class _Contents:
         nodes: list[str] = []
         new = 0
         for p in found:
-            fresh = _s2_part(p)
+            fresh = from_s2(p)
             pid = p["paperId"]
             node = self.node_of(p)
             owner, holder = self._index()
             is_known = pid in owner
             if node and (is_known or not _is_better(fresh, self.papers[node])):
-                self._refresh(node, pid, fresh)
+                refresh(self.papers[node], pid, fresh)
             else:
-                row = {**fresh, **_UNTRIAGED, **origin}
-                self.papers[pid] = cast("_Record", cast("object", row))
+                row = {**fresh, **UNTRIAGED, **origin}
+                self.papers[pid] = cast("Record", cast("object", row))
                 if node:
                     self.fold(pid, [node])
                     owner, holder = self._index()
@@ -1328,85 +1000,28 @@ class _Contents:
             if not is_known and pid != node:
                 r["aliases"] = [*(r.get("aliases") or []), pid]
             if "publicationDate" in fresh:
-                _was_asked(r, pid)
+                note_dated(r, pid)
             elif not is_known:  # an answer from before S2 was asked for it
                 r["undated"] = [*(r.get("undated") or []), pid]
             owner[pid] = node
-            for key in _identity(_as_paper(fresh)):
+            for key in _identity(as_paper(fresh)):
                 _ = holder.setdefault(key, node)
             nodes.append(node)
         owner, _ = self._index()
         return [owner[node] for node in nodes], new
-
-    def _standing(self, r: _Record) -> tuple[bool, bool, int, int]:
-        """What makes the grade of one record of a work count and not that of another:
-        that there is one, that it still holds, and that it is higher. Last its place in
-        `frames`, which goes with it."""
-        grade, place = r.get("grade") or 0, r.get("graded_for") or 0
-        return grade > 0, self.holds(place), grade, place
-
-    def _refresh(self, node: str, pid: str, sent: _Dates) -> None:
-        """Take in what a record of the work says: all of it when the node goes by its
-        id, and else only its date. A date that was known before stays known: the work
-        was out by then, though S2 may give the day of the print now."""
-        r = self.papers[node]
-        known = in_order([*_dates(r), *_dates(sent)])
-        if node == pid:
-            r.update(cast("_Record", sent))
-        if any(date != _own_date(r) for date in known):
-            r["dates"] = list(known)
 
     def add_dates(self, dates: Mapping[str, str | None]) -> None:
         """Note what S2 says of the date of each of these records, None for nothing."""
         owner = self.owner()
         for pid, date in dates.items():
             if node := owner.get(pid):
-                self._refresh(node, pid, {"publicationDate": date})
-                _was_asked(self.papers[node], pid)
+                refresh(self.papers[node], pid, {"publicationDate": date})
+                note_dated(self.papers[node], pid)
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
-        """Make `drops` aliases of `keep`, which takes over the highest grade, the
-        deepest reading and every citation. The grade that a rule gave to a paper nobody
-        had read does not count once someone has read a record of the work, and one in
-        doubt not when another holds. Only what `keep` was traced for itself counts as
-        traced, as S2 was asked for the citations of the others alone."""
-        k = self.papers[keep]
-        aliases = dict.fromkeys(k.get("aliases") or [])
-        records = [k, *(self.papers[pid] for pid in drops)]
-        read = [r for r in records if r.get("pass")]
-        *_, grade, place = max(map(self._standing, read or records))
-        k["grade"], k["graded_for"] = grade or None, place
-        for pid in drops:
-            r = self.papers.pop(pid)
-            self._refresh(keep, pid, r)
-            k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
-            k["thread"] = k.get("thread") or r.get("thread")
-            aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
-        if undated := [pid for r in records for pid in r.get("undated") or []]:
-            k["undated"] = undated
-        # A list may have come through a record that was folded into one of these.
-        lists = [
-            _list_note(r)
-            for r in records
-            if r.get("traced_back") or r.get("reference_list")
-        ]
-        _put_list_note(k, _of_one_work(lists))
-        # The work came in with its first record, and any may have been found since.
-        # Of two of one step that is the one which was dropped, as a better record may
-        # take over the moment it is found.
-        first = min([*records[1:], k], key=_came_in)
-        _put_part(k, _Origin.__annotations__, first)
-        # The last draw of it, so that the row since then is never too long. The place
-        # of the one before stays empty. If there is none, it came with the last one.
-        draw = max(
-            records, key=lambda r: (r.get("drawn") or 0, r.get("after_drawn") or 0)
-        )
-        _put_part(k, _Draw.__annotations__, draw)
-        if any(r.get("by_query") for r in records):
-            k["by_query"] = True
-        if last := max(r.get("last_search") or 0 for r in records):
-            k["last_search"] = last
-        k["aliases"] = [pid for pid in aliases if pid != keep]
+        """Make the nodes `drops` a part of the node `keep`, as `papers.join` has it."""
+        dropped = [self.papers.pop(pid) for pid in drops]
+        join(self.papers[keep], dropped, self.holds)
         self._known = None
         self.move_citations(dict.fromkeys(drops, keep))
 
@@ -1780,7 +1395,7 @@ class Survey:
                     r["pass"] = t.reading_pass
                 if t.thread is not None:
                     r["thread"] = t.thread
-            now = {pid: _as_paper(c.papers[pid]) for pid in judged}
+            now = {pid: as_paper(c.papers[pid]) for pid in judged}
             self._draw(c, {pid for pid, p in now.items() if p.grade is not None})
             return sum(paper != self._papers[pid] for pid, paper in now.items())
 
@@ -1860,7 +1475,7 @@ class Survey:
                 msg = f"nothing set aside: read on, as {stretch.so_far}\n{lists}"
                 raise SurveyError(msg)
             for p in rest:
-                c.grade(p.id, _SET_ASIDE)
+                c.grade(p.id, GRADES[0])
                 c.papers[p.id]["pass"] = int(reviewed)
             rule: _Rule = {
                 "date": self._world.today(),
@@ -2060,7 +1675,7 @@ class Survey:
         with self._change() as c:
             c.add_dates(dates)
 
-    def _origin(self, role: str, via: str, number: int) -> _Origin:
+    def _origin(self, role: str, via: str, number: int) -> Origin:
         """What a node says of how it got here."""
         return {
             "role": role,
@@ -2121,7 +1736,7 @@ class Survey:
         r = self._node(c, answer.source)
         node = r["paperId"]
         direction = answer.direction
-        again = bool(r.get(_TRACED_KEY[direction]))
+        again = bool(r.get(TRACED[direction]))
         via = "ref_of" if direction == "backward" else "cited_by"
         if answer.reference_list != "S2":
             via = f"{answer.reference_list.lower()}_{via}"
@@ -2130,7 +1745,7 @@ class Survey:
         r = self._node(c, node)  # among them may be a better record of it
         node = r["paperId"]
         if node == answer.source:  # and S2 was asked about this record
-            r[_TRACED_KEY[direction]] = True
+            r[TRACED[direction]] = True
         held = (self._node(c, pid)["paperId"] for pid in answer.held)
         others += [pid for pid in dict.fromkeys(held) if pid not in others]
         before = len(c.citations)
@@ -2156,19 +1771,17 @@ class Survey:
         c.meta["trace_partial"] = progress
 
     @staticmethod
-    def _note_list(c: _Contents, r: _Record, answer: Answer, *, again: bool) -> None:
-        """Let a paper say what came of its reference list. One that turned up stays,
-        whatever a later trace gives."""
-        was = _list_note(r)
-        now: _ListNote = answer.reference_list, answer.left_out
-        if again and was[0] is None and now[0] != "S2" and c.meta.get("unlisted"):
+    def _note_list(c: _Contents, r: Record, answer: Answer, *, again: bool) -> None:
+        state, meta = answer.reference_list, c.meta
+        if (
+            again
+            and not r.get("reference_list")
+            and state != "S2"
+            and meta.get("unlisted")
+        ):
             # Then it is one of these, as S2 gives the answer that it gave before.
-            c.meta["unlisted"] = c.meta.get("unlisted", 0) - 1
-        if was[0] and answer.source != r["paperId"]:
-            # It was asked for as a paper of its own, and folded into this one since.
-            now = _of_one_work([was, now])
-        if was[0] not in _LISTS or now[0] in _LISTS:
-            _put_list_note(r, now)
+            meta["unlisted"] = meta.get("unlisted", 0) - 1
+        note_list(r, answer.source, state, answer.left_out)
 
     def skip_hubs(self, sources: Iterable[str]) -> None:
         """Mark papers too widely cited to trace from, so that they do not count as
@@ -2461,16 +2074,14 @@ class Survey:
             for name in (_PAPERS, _EDGES, _META)
             if (path := self._path(name)).is_file()
         }
-        records = cast("Iterator[_Record]", _rows(text.get(_PAPERS, "")))
+        lines = cast("Iterator[dict[str, object]]", _rows(text.get(_PAPERS, "")))
         edges = cast("Iterator[_Edge]", _rows(text.get(_EDGES, "")))
+        meta = cast("dict[str, object]", json.loads(text.get(_META, "{}")))
         self._contents = _Contents(
-            papers={r["paperId"]: _dated(_graded(r)) for r in records},
+            papers={r["paperId"]: r for r in bring_up_to_date(lines, meta)},
             citations={(e["src"], e["dst"]): e for e in edges},
-            meta=cast("_Meta", json.loads(text.get(_META, "{}"))),
+            meta=cast("_Meta", cast("object", meta)),
         )
-        meta = self._contents.meta
-        if "unlisted" not in meta and (unlisted := _count_unlisted(meta)):
-            meta["unlisted"] = unlisted
         self._show()
         # A folder may still cite a work under an id since folded into another.
         self._contents.move_citations(self._owner)
@@ -2478,7 +2089,7 @@ class Survey:
 
     def _show(self) -> None:
         """Let readers see the contents."""
-        self._papers = {pid: _as_paper(r) for pid, r in self._contents.papers.items()}
+        self._papers = {pid: as_paper(r) for pid, r in self._contents.papers.items()}
         self._owner = self._contents.owner()
         years = self.config.years
         named = {p.id for p in self.must_include.values() if p}
@@ -2489,7 +2100,7 @@ class Survey:
         )
         self._starts = Counter(pid[:_SHORT] for pid in self._owner)
 
-    def _node(self, c: _Contents, pid: str) -> _Record:
+    def _node(self, c: _Contents, pid: str) -> Record:
         """The record to change for a paper that goes by this id."""
         node = c.holder_of(pid)
         if node is None:

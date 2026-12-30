@@ -10,14 +10,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import DEEP_READ, DEFAULT_ORDER, IN_SURVEY, ORDERS
+from paper_survey.folder import DEFAULT_ORDER, ORDERS
 from paper_survey.notes import read_notes, thread_of
+from paper_survey.papers import DEEP_READ, IN_SURVEY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from paper_survey.folder import Order, Paper, Survey
+    from paper_survey.folder import Order, Survey
     from paper_survey.notes import Note
+    from paper_survey.papers import Paper
 
 NO_THREAD = ""
 

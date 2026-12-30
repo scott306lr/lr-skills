@@ -38,17 +38,9 @@ from typing import TYPE_CHECKING, Literal, cast
 from paper_survey import atlas_config
 from paper_survey.authors import Groups, find_groups
 from paper_survey.dates import DATE, in_years, padded
-from paper_survey.folder import (
-    GRADES,
-    IN_SURVEY,
-    ORDERS,
-    TO_TRACE,
-    Config,
-    Survey,
-    SurveyError,
-    Thread,
-)
+from paper_survey.folder import ORDERS, Config, Survey, SurveyError, Thread
 from paper_survey.notes import survey_fields
+from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
 from paper_survey.s2 import FEW_TRIES, S2
 from paper_survey.seed import complete_dates
 from paper_survey.works import NO_THREAD, Work, mapped_works

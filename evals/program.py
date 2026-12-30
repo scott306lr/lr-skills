@@ -20,14 +20,8 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, NoReturn, cast
 
 from paper_survey import cli
-from paper_survey.folder import (
-    GRADES,
-    IN_SURVEY,
-    TO_TRACE,
-    Answer,
-    Survey,
-    Years,
-)
+from paper_survey.folder import Answer, Survey, Years
+from paper_survey.papers import GRADES, IN_SURVEY, TO_TRACE
 from paper_survey.stopping import enough
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.world import World

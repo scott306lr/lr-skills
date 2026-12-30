@@ -7,19 +7,21 @@ from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
 from paper_survey.folder import (
-    BESIDE_S2,
-    DEEP_READ,
-    DIRECTIONS,
-    IN_SURVEY,
-    TO_TRACE,
     Named,
-    Paper,
     Round,
     Searches,
     Step,
     Stretch,
     Survey,
     WideSearch,
+)
+from paper_survey.papers import (
+    BESIDE_S2,
+    DEEP_READ,
+    DIRECTIONS,
+    IN_SURVEY,
+    TO_TRACE,
+    Paper,
 )
 from paper_survey.s2 import OF_A_KIND
 from paper_survey.stopping import FOUND_PER_MISSED
