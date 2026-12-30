@@ -107,11 +107,10 @@ grade, for how much it matters to that:
   it may a literature review.
 - **1** is off topic.
 
-From 3 up a paper is in the survey: it needs a thread (a new one if none fits), lifts
-papers like it in the list and puts off the end of the reading. From 4 up `trace` follows
-its citations. When a paper is on the question and its abstract does not show that it
-meets the criteria, give the 3, as the full text may. When it only shares words with the
-question, give the 2. Record grades in batches:
+From 3 up a paper is in the survey: it needs a thread (a new one if none fits) and lifts
+papers like it in the list. From 4 up `trace` follows its citations. When a paper is on
+the question and its abstract does not show that it meets the criteria, give the 3, as the
+full text may. When it only shares words with the question, give the 2. Record grades so:
 
 ```bash
 python3 .../survey.py triage DIR <<'END'
@@ -124,11 +123,11 @@ A paper on the question that has no abstract gets a 3 too, unless its title alon
 or 5. A list ends with an ID like `rest-9c0d`: once you have read every title, a last line
 `rest-9c0d 1` grades all on it without a line of their own.
 
-A long tail may stay unread. After enough papers in a row, from the top of the list, that
-held nothing for the survey, the `next:` line names `set-aside DIR`: the rest gets a 1 and
-counts as never read. The row ends at the first paper you pass over, so leave no gaps. Two
-flags do not wait for it: `--reviewed` when you read every title left and none matters,
-and `--early` when the human wants a small survey.
+A long tail may stay unread. After enough papers in a row, from the top of the list,
+without a 4 or 5, the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as
+never read. The row ends at the first paper you pass over, so leave no gaps. Two flags do
+not wait for it: `--reviewed` when you read every title left and none matters, and
+`--early` when the human wants a small survey.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
 and `show DIR regrade` lists them, the likeliest to change first. Grade every paper

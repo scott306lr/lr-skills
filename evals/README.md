@@ -254,6 +254,31 @@ on the same runs, each review with the mean over its starts:
   may look better here than it is. On all records of the 15 quick reviews it reads
   56.7 [49.7, 60.5], finds 97.3 [95.9, 97.8], and 92.5 in the worst.
 
+### What the row counts
+
+Here every included paper counts. A survey has grades, and up to 2026-12-29 a 3 ended the row,
+though it is only cited. Now a 4 or a 5 does, or a 3 too where that lets the rest go sooner. Five
+surveys that Claude made were read again to where each rule ends, asked after every 100
+papers. The three newest have the place at which each paper was read. The lists of the two
+before them were put in the order of the program again:
+
+| the row ends at | titles read, of 22,542 | 4s and 5s missed, of 517 | 3s missed, of 1825 |
+| --- | ---: | ---: | ---: |
+| a 3 and up | 11,865 | 1 | 41 |
+| a 4 and up, or a 3 where that is sooner (the program) | 9,588 | 4 | 114 |
+
+- It reads less in each of the five, by 10% to 27%, and misses at most 2 of the 125 papers of
+  grade 4 and up of a survey.
+- Of the newest papers, from the last six months in a fast field and since 2021 or 2022 in the
+  others, none with a 4 or a 5 is missed. Of the 3s among them 8 of 320 are, and 1 before, and
+  of the 2s 207 of 1045, and 60 before.
+- The row of a 4 alone is worse in a small survey. With 15 papers of grade 4 and up left in the
+  three newest, drawn 20 times, it reads 19% to 51% more than that of a 3, as few finds can
+  show little. The two together read no more than either.
+- What a paper that nobody read would have got is not known, so these are misses among the
+  papers that someone read. Both rules went by grades that Claude gave.
+- The replay is not in the repo, as the surveys are not.
+
 ## When to stop searching
 
 A survey calls its search done when nothing is left to trace and new searches found enough of
@@ -372,6 +397,9 @@ with an idea of another kind got a 4 or more under both rules, and of the 15 var
 not 9. The builder of the rule sorted these by hand. On 60 others, a third each of what a
 survey had given a 2, a 3 and a 4, 16 got a 4 or more and not 25: the rule is stricter, and
 does not show that it finds more new ideas.
+
+Since then the rules lost a half sentence, that a 3 puts off the end of the reading, as it
+seldom does now. The grades were not measured again after that.
 
 The rules before 2026-12-29 said to give a 3 when in doubt. Then all 56 included papers had
 3 and up, and of the rejected 33% and 40% (two graders of Greca_2023), 7% and 26%. With a 2

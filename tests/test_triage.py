@@ -682,7 +682,7 @@ def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
 
 def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) -> None:
     out = grade(long, *range(95)).out
-    row = "the last 95 from the top held nothing for the survey, and 96 in a row are"
+    row = "none of the last 95 from the top has grade 4 or up, and 96 in a row are"
     assert f"5 paper(s) wait to be judged; {row} enough to leave the rest" in out
     assert commands_in(out) == [["show", str(long.dir), "frontier"]]
     before = long.files()
@@ -691,11 +691,13 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
     assert long.files() == before
 
     assert commands_in(grade(long, 95).out) == [["set-aside", str(long.dir)]]
-    why = "after 96 in a row, from the top of the list, that held nothing for the "
-    why += "survey; so very likely fewer than 1 in 5 of the papers that belong are "
+    why = "after 96 in a row without one of grade 4 and up, from the top of the list; "
+    why += "so very likely the survey has at least 4 in 5 of all such papers that the "
     done = long.run("set-aside")
     assert "set aside 4 paper(s)\nnobody read them, even by title. " in done.out
-    assert f"They were left {why}among them\nsearch: not saturated" in done.out
+    assert (
+        f"They were left {why}search had brought in\nsearch: not saturated" in done.out
+    )
     out = long.run("status", "--provenance").out
     assert "never read, even by title: 4 of 101 papers, set aside by a rule\n" in out
     assert "- **Never read, even by title:** 4 of 101 papers, set aside by a" in out
@@ -708,29 +710,56 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
 
 def read_in_a_row(folder: Folder) -> int:
     """As the refusal to set the rest aside has it."""
-    found = re.search(r"the last (\d+) from", folder.run("set-aside", code=1).err)
+    found = re.search(
+        r"none of the last (\d+) from", folder.run("set-aside", code=1).err
+    )
     return int(found[1]) if found else -1
 
 
-def test_a_paper_that_belongs_starts_the_row_again(long: Folder) -> None:
+def test_a_paper_worth_tracing_starts_the_row_again(long: Folder) -> None:
     _ = grade(long, *range(20))
     assert read_in_a_row(long) == 20
     # One batch holds papers from before and after it, in whatever order they are told.
-    _ = long.judge("c022 2", "c023 1", "c021 3", "c020 2")
+    _ = long.judge("c022 2", "c023 1", "c021 4", "c020 2")
     assert read_in_a_row(long) == 2
-    _ = grade(long, 23, to=4)  # on second thoughts
+    _ = grade(long, 23, to=5)  # on second thoughts
     assert read_in_a_row(long) == 0
     _ = grade(long, 23)
     assert read_in_a_row(long) == 2
 
 
+def test_a_paper_that_is_only_cited_ends_no_row(long: Folder) -> None:
+    long.enter(*(record(f"k{n}", f"Kept {n}") for n in range(20)), grade=4)
+    _ = grade(long, *range(30))
+    _ = grade(long, 30, to=3)
+    assert commands_in(grade(long, *range(31, 50)).out) == [
+        ["set-aside", str(long.dir)]
+    ]
+
+
+def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
+    long: Folder,
+) -> None:
+    long.enter(*(record(f"k{n}", f"Kept {n}") for n in range(20)), grade=3)
+    _ = grade(long, 0, to=3)
+    out = grade(long, *range(1, 20)).out
+    row = "none of the last 19 from the top has grade 3 or up, and 50 in a row are"
+    assert row in out
+    assert commands_in(grade(long, *range(20, 51)).out) == [
+        ["set-aside", str(long.dir)]
+    ]
+    assert (
+        "after 50 in a row without one of grade 3 and up" in long.run("set-aside").out
+    )
+
+
 def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
     _ = grade(long, *range(65))
     # Judged out of turn, as from a list of titles with some word.
-    out = long.judge("c090 1", "c091 3", "c092 2").out
-    assert "the last 65 from the top held nothing for the survey, and 93 in a" in out
+    out = long.judge("c090 1", "c091 4", "c092 2").out
+    assert "none of the last 65 from the top has grade 4 or up, and 93 in a row" in out
     # It was found in the list itself when it is the next one.
-    out = grade(long, 65, to=3).out
+    out = grade(long, 65, to=4).out
     assert "from the top" not in out
 
 
@@ -788,7 +817,7 @@ def test_a_merge_leaves_the_row_as_it_is(long: Folder, merged: tuple[str, str]) 
 
 
 @pytest.mark.parametrize("is_new_kept", [True, False])
-@pytest.mark.parametrize(("to", "row"), [(3, 9), (2, 20)])
+@pytest.mark.parametrize(("to", "row"), [(4, 9), (2, 20)])
 def test_a_merge_with_a_record_that_came_later_leaves_the_row_as_it_is(
     long: Folder, to: int, row: int, *, is_new_kept: bool
 ) -> None:
@@ -823,7 +852,7 @@ def test_two_records_that_were_read_count_where_the_last_one_was(
     long: Folder, merged: tuple[str, str]
 ) -> None:
     _ = grade(long, *range(4), *range(5, 10))
-    _ = grade(long, 4, to=3)
+    _ = grade(long, 4, to=4)
     _ = grade(long, *range(10, 20))
     _ = long.run("merge", *merged)
     assert read_in_a_row(long) == 9
@@ -872,7 +901,7 @@ def test_a_short_list_is_read_to_its_end(frontier: Folder) -> None:
     out = frontier.judge("aaaa1 2", "aaaa2 1").out
     assert "not known yet: 1 paper(s) wait to be judged\n" in out
     done = frontier.run("set-aside", code=1)
-    assert "held nothing for the survey, and none of the rest may go unread" in done.err
+    assert "has grade 4 or up, and none of the rest may go unread" in done.err
 
 
 def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
@@ -880,13 +909,20 @@ def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
 ) -> None:
     _ = grade(long, *range(20))
     assert "set aside 80 paper(s)\n" in long.run("set-aside", "--early").out
-    why = (
-        "before the stop rule allowed it: it asks for 96 in a row that hold nothing for"
-    )
-    why += " the survey, and there were 20"
+    why = "before the stop rule allowed it: it asks for 96 in a row without one of "
+    why += "grade 4 and up, and there were 20"
     assert f"80 papers at the time, {why}.\n" in long.run("status", "--provenance").out
     done = long.run("set-aside", "--early", "--reviewed", code=2)
     assert "not allowed with" in done.err
+
+
+def test_a_row_from_before_is_told_by_the_grade_that_ended_it(long: Folder) -> None:
+    """Which was that of a paper in the survey."""
+    row = {"read_in_a_row": 96, "enough_in_a_row": 96}
+    left = {"date": "2026-01-02", "count": 4, "reviewed": False, **row}
+    long.set_meta(auto_rules=[left])
+    out = long.run("status", "--provenance").out
+    assert "4 papers at the time, after 96 in a row without one of grade 3 and" in out
 
 
 def test_a_list_left_before_its_first_paper_was_read_is_told_as_one(
@@ -894,7 +930,7 @@ def test_a_list_left_before_its_first_paper_was_read_is_told_as_one(
 ) -> None:
     out = long.run("set-aside", "--early").out
     assert "They were left before the stop rule allowed it: it asks for " in out
-    assert "in a row that hold nothing for the survey, and there were none\n" in out
+    assert "in a row without one of grade 4 and up, and there were none\n" in out
 
 
 @pytest.mark.parametrize("line", ["aaaa1111 1", "aaaa1111 4 A"])

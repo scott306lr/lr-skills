@@ -65,7 +65,7 @@ page is detail.
    abstract, and brings the 1000 most cited and the 1000 newest of them. Claude grades
    each paper from 1 to 5 by title and abstract. From 3 up it is in the survey. What is
    tied to it by citations, or reads like it, comes first in the list, and after enough
-   papers in a row that do not belong the rest may stay unread. The summary says how
+   papers in a row that matter little the rest may stay unread. The summary says how
    many.
    **Then you steer.** Claude shows the most important papers so far, how many each
    sub-topic has, the closest calls it left out and the searches it would add. Say yes,

@@ -564,8 +564,9 @@ def parser() -> argparse.ArgumentParser:
         ),
         "leave the rest of the frontier unread, once it holds next to nothing",
         (
-            "It may go when enough papers in a row, read from the top, held nothing "
-            "for the survey; status says how many are enough. The rest gets grade 1, "
+            "It may go after enough papers in a row, read from the top, without one of "
+            f"grade {TO_TRACE} and up, or of {IN_SURVEY} and up where few have a "
+            f"{TO_TRACE}; status says how many are enough. The rest gets grade 1, "
             "and the coverage that status reports says what that rests on. "
             "Must-includes stay, and so do papers that someone has read."
         ),

@@ -260,8 +260,9 @@ class Entry:
 @dataclass(frozen=True)
 class Stretch:
     """The papers read one after another, from the top of the frontier, since the last
-    one that belongs in the survey."""
+    one of this grade and up."""
 
+    lowest: int  # the grade
     read: int
     enough: int  # that many in a row, and the rest may go unread
     left: int  # the rest, but for papers that the user named or someone has read
@@ -279,7 +280,7 @@ class Stretch:
     @property
     def so_far(self) -> str:
         """How far that is, in words."""
-        row = f"the last {self.read} from the top held nothing for the survey"
+        row = f"none of the last {self.read} from the top has grade {self.lowest} or up"
         if self.takes_all:
             return f"{row}, and none of the rest may go unread yet"
         return f"{row}, and {self.enough} in a row are enough to leave the rest unread"
@@ -620,7 +621,10 @@ class _Rule(TypedDict, total=False):
     reviewed: bool
     read_in_a_row: int
     enough_in_a_row: int
-    # What the rule was before it went by those two.
+    # The grade from which papers ended the row. Missing when it was that of a paper in
+    # the survey, as it was for all rows once.
+    counted_from: int
+    # What the rule was before it went by papers read in a row.
     max_conn: int | None
     unless_title: str | None
 
@@ -892,7 +896,12 @@ def _as_set_aside(r: _Rule) -> SetAside:
     count = r.get("count") or 0
     stretch = None
     if "read_in_a_row" in r and "enough_in_a_row" in r:
-        stretch = Stretch(r["read_in_a_row"], r["enough_in_a_row"], left=count)
+        stretch = Stretch(
+            r.get("counted_from") or IN_SURVEY,
+            r["read_in_a_row"],
+            r["enough_in_a_row"],
+            left=count,
+        )
     return SetAside(
         date=r.get("date") or "",
         count=count,
@@ -1731,7 +1740,12 @@ class Survey:
         """How far the reading has come towards leaving the rest of the frontier
         unread. It goes by the papers read from the top of the same list for the same
         question. So those that were read before one of the rest came in do not count,
-        and a paper that was judged out of turn is none of them, whatever its grade."""
+        and a paper that was judged out of turn is none of them, whatever its grade.
+
+        What the reading must not miss are the papers worth tracing, so a paper that is
+        only cited ends no row of these. But a survey with few of them can tell little
+        by them, and nearly all would have to be read. There the row without any paper
+        of the survey is enough sooner. This gives the row that is closer to its end."""
         c, rest = self._contents, self._rest()
         since = max((c.papers[p.id].get("after_drawn") or 0 for p in rest), default=0)
         drawn: list[tuple[int, Paper]] = []
@@ -1742,11 +1756,16 @@ class Survey:
             if was_there and c.holds(r.get("drawn_for") or 0):
                 drawn.append((place, p))
         drawn.sort(key=lambda draw: -draw[0])
-        belongs = (n for n, (_, p) in enumerate(drawn) if self.includes(p))
-        read, left = next(belongs, len(drawn)), len(rest)
-        return Stretch(
-            read, enough(len(self.graded(IN_SURVEY)), unread=read + left), left
-        )
+        left = len(rest)
+
+        def since_one_of(lowest: int) -> Stretch:
+            found = (n for n, (_, p) in enumerate(drawn) if (p.grade or 0) >= lowest)
+            read = next(found, len(drawn))
+            needed = enough(len(self.graded(lowest)), unread=read + left)
+            return Stretch(lowest, read, needed, left)
+
+        rows = map(since_one_of, (TO_TRACE, IN_SURVEY))
+        return min(rows, key=lambda row: row.enough - row.read)
 
     def _rest(self) -> list[Paper]:
         """What of the frontier may be set aside."""
@@ -1774,6 +1793,7 @@ class Survey:
                 "reviewed": reviewed,
                 "read_in_a_row": stretch.read,
                 "enough_in_a_row": stretch.enough,
+                "counted_from": stretch.lowest,
             }
             if rest:
                 c.meta.setdefault("auto_rules", []).append(rule)

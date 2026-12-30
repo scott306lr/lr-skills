@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 # The papers that the stop rule counts, which are those that a trace starts from.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
 _FEW = 8  # papers that a line names
+# What the stop rule and the end of the search promise to have, at the least.
+_GOAL = f"{FOUND_PER_MISSED} in {FOUND_PER_MISSED + 1}"
 
 
 def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str:
@@ -81,16 +83,16 @@ def _threads(survey: Survey) -> list[str]:
 
 
 def rests_on(stretch: Stretch) -> str:
-    """When papers were left unread, and how safe that is."""
+    """When papers were left unread, and what the survey has all the same."""
+    row = f"in a row without one of grade {stretch.lowest} and up"
     if not stretch.is_enough:
         return (
-            f"before the stop rule allowed it: it asks for {stretch.enough} in a row "
-            f"that hold nothing for the survey, and there were {stretch.read or 'none'}"
+            f"before the stop rule allowed it: it asks for {stretch.enough} {row}, "
+            f"and there were {stretch.read or 'none'}"
         )
     return (
-        f"after {stretch.read} in a row, from the top of the list, that held nothing "
-        "for the survey; so very likely fewer than 1 in "
-        f"{FOUND_PER_MISSED + 1} of the papers that belong are among them"
+        f"after {stretch.read} {row}, from the top of the list; so very likely the "
+        f"survey has at least {_GOAL} of all such papers that the search had brought in"
     )
 
 
@@ -224,13 +226,12 @@ def _standing(survey: Survey) -> _Standing:
     looked = f"since the last new paper {_WORTH_TRACING}"
     found = f"found {check.again} of the {check.known} known ones again"
     if not check.is_enough:
-        share = f"1 in {FOUND_PER_MISSED + 1}"
         stands = f"not saturated: none is left to trace, but {looked} new searches "
         stands += f"{found}, and "
         stands += (
             f"it takes {check.enough}"
             if check.enough
-            else f"so few cannot show that fewer than {share} are missing"
+            else f"so few cannot show that it has at least {_GOAL} of all there are"
         )
         if wanted := _queries_again(survey):
             repeats = "makes the searches again that were for other years"

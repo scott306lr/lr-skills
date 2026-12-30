@@ -131,9 +131,9 @@ def test_wider_years_start_the_row_of_papers_read_again(folder: Folder) -> None:
     folder.enter(record("in", "One that belongs"), grade=4)
     _ = folder.run("init", "--years", "2025")
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 50)))
-    assert "the last 50 from the top held nothing" in folder.run("status").out
+    assert "none of the last 50 from the top" in folder.run("status").out
     _ = folder.run("init", "--years", "2024-")
-    assert "from the top held nothing" not in folder.run("status").out
+    assert "from the top has" not in folder.run("status").out
 
 
 def test_a_work_that_turns_out_to_belong_starts_the_row_again(
@@ -144,7 +144,7 @@ def test_a_work_that_turns_out_to_belong_starts_the_row_again(
     folder.enter(record("in", "One that belongs", year=2024), grade=4)
     _ = folder.run("init", "--years", "2023-")
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 50)))
-    row = "the last 50 from the top held nothing"
+    row = "none of the last 50 from the top"
     assert row in folder.run("status").out
     outside.hits["q"] = [record("jour", "In print", year=2023, arxiv="2212.1")]
     _ = folder.run("seed", "--query", "q")
@@ -158,7 +158,7 @@ def test_a_grade_for_a_paper_from_outside_ends_no_row(folder: Folder) -> None:
     _ = folder.run("init", "--years", "2010-")
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 50)))
     _ = folder.judge("old 5")
-    assert "the last 50 from the top held nothing" in folder.run("status").out
+    assert "none of the last 50 from the top" in folder.run("status").out
 
 
 def test_a_paper_from_outside_is_on_the_map_only_for_its_thread(folder: Folder) -> None:
