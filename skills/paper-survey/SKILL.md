@@ -43,8 +43,7 @@ are must-includes, and what they cover narrows the question. Then settle with th
 recommending an answer to each: the question in a line or two, the threads, what is in and
 out of scope, from which years, the must-include papers, what the result is for, and what
 makes one paper on the topic matter more to them than another. Scope found late costs a
-second survey, so do this however briefly they asked. To compare two things takes a survey
-of each: say so, and ask whether one would do.
+second survey, so do this however briefly they asked.
 
 **Threads** are the sub-topics that a good answer has to cover. Name those you expect
 before you search, as a survey holds little on what nobody searched for. Each gets its own
