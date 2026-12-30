@@ -221,6 +221,31 @@ better and for the worse:
 | read to 95%, less than half of them linked | 28 | 91.2 [82.3, 94.1] | 31.1 [21.4, 46.0] | -49.3 [-67.2, -39.1] 27:1 |
 | read to 95%, half or more linked | 53 | 64.6 [51.7, 76.1] | 19.4 [16.0, 22.6] | -37.1 [-45.0, -26.5] 50:3 |
 
+### Papers without an abstract
+
+In real surveys direct hits with only a title came late, one on datasets of code smells as
+the 376th of 743. So on 2026-12-29 the cause was looked for, on all records of the train split:
+
+- **The text that is missing.** With half of the abstracts taken away, the same included
+  papers come later in 37 of 43 reviews, by 3.3 [1.7, 5.6] points in the median.
+- **Not the links.** The first list has none, as nothing was traced yet. In the later ones
+  they help: without them the papers of grade 4 and up of a list stand 1.1 to 2.2 times as far
+  down.
+
+Three other orders were tried on 22 reviews and then, by a rule written down before, on the 57
+others of at most 6200 records. Against the order of today, from 3 known papers, 2 starts:
+
+| place by words | place of included without an abstract | with one | found in the first 200 |
+| --- | ---: | ---: | ---: |
+| of the title among all titles, when there is no abstract | -0.0 [-0.2, 0.1] 31:24 | 0.2 [0.0, 0.3] 16:36 | 13:18 |
+| the better of title and text | -0.0 [-0.4, 0.1] 29:26 | 0.2 [0.0, 0.4] 19:33 | 15:18 |
+| among the papers of its kind, with or without an abstract | -1.0 [-1.6, -0.4] 44:12 | 0.5 [0.2, 1.1] 12:39 | 21:11 |
+
+The last one brings those without an abstract up, and puts the others down by about as much.
+What is found in the first 200 titles is not better by more than chance (p = 0.11), and from
+the title as question alone it is 17:12. So the order stays. More would come of
+abstracts from elsewhere than of another order. The trial is not in the repo.
+
 ## When to stop
 
 `set-aside` leaves the rest of the list unread after enough papers in a row that do not
