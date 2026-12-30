@@ -32,7 +32,7 @@ What results rely on:
   - `show DIR VIEW` lists papers, `show DIR ID ...` gives their abstracts; `triage` grades from stdin; `set-aside` the unread tail by rule
   - `status` counts, saturation, what needs attention, `--provenance`
   - `dupes` report; `merge` fold
-  - `note` scaffold; `note-set` edit; `note-find` look up; `brief` one reader's prompt
+  - `note` scaffold; `note-set` edit; `note-find` look up; `brief` the prompt of a reader, of the web, and of who checks the summary
   - `check-notes` lint, then carry pass and thread into the survey
   - `atlas` build the page, with summary lists and research groups filled in for
     the user; `atlas-diff` compare two pages
@@ -44,10 +44,11 @@ What results rely on:
   judged on reviews that did not suggest it.
 
 # Questions for you
-- None.
+- The goal is met. Next, use the skill on a question of your own and correct what it hands
+  over. Recommended before any more work on it, as so far only Claude has judged what a
+  summary is worth. It blocks the choice of the next goal.
 
 # Next
-- Read the two scored surveys and one of a fast field that played no part in the work
-  (diffusion language models, up to its summary), all made at 07d223c; put the results
-  in `evals/README.md` and mend what they show (running).
-- Publish when the goal is met.
+- A whole survey with the check of the summary in it, best that one.
+- The papers that match the key terms but are neither among the 1000 most cited nor the
+  1000 newest are never fetched. Say so, or fetch them, if a survey is found to lack them.
