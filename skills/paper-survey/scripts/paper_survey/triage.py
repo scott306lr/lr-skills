@@ -20,6 +20,7 @@ from paper_survey.folder import (
     Survey,
     SurveyError,
     Triage,
+    Years,
 )
 from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
@@ -119,11 +120,13 @@ def _mark(survey: Survey, p: Paper) -> str:
     """What stands before the title of a paper when there is something to mind."""
     marks: list[str] = []
     if survey.is_ahead(p):
-        marks.append("dated ahead")
+        marks.append("date of an issue to come")
     if p in survey.must_include.values():
         marks.append("must-include")
     elif survey.is_outside(p):
         marks.append("outside the years")
+    elif not p.date and survey.config.years != Years():
+        marks.append("maybe outside the years")
     return "".join(f"[{mark}] " for mark in marks)
 
 

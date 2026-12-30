@@ -56,6 +56,19 @@ def test_a_paper_the_human_named_is_marked_in_every_list(folder: Folder) -> None
     assert f"p0|{mark}\n" in folder.run("dupes").out
 
 
+def test_a_paper_without_a_date_is_marked_when_the_survey_has_years(
+    folder: Folder,
+) -> None:
+    folder.enter({**record("a1", "Of who knows when"), "year": None})
+    folder.enter(record("a2", "Of a year", 2024))
+    assert "a1|?|10|Of who knows when\n" in folder.run("show", "frontier").out
+    _ = folder.run("init", "--years", "-2024")
+    out = folder.run("show", "frontier").out
+    assert "a1|?|10|[maybe outside the years] Of who knows when\n" in out
+    assert "a2|2024|10|Of a year\n" in out
+    assert "[maybe outside the years] Of who" in folder.run("show", "a1").out
+
+
 def test_the_ids_of_a_view_go_back_into_triage(folder: Folder) -> None:
     ids = ["0123456789", "0123456799", "2222222222"]
     folder.enter(*(record(pid, f"Candidate {pid}") for pid in ids))

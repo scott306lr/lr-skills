@@ -80,7 +80,7 @@ def test_a_list_marks_a_date_that_is_still_to_come(
         grade=4,
     )
     out = folder.run("show", "survey").out
-    mark = "[dated ahead] Of "
+    mark = "[date of an issue to come] Of "
     marked = re.findall(rf"^(\w+)\|.*\|{re.escape(mark)}", out, re.MULTILINE)
     assert sorted(marked) == ["issue", "volume"]
     assert f"{mark}an issue" in folder.run("show", "issue").out
