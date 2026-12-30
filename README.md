@@ -79,9 +79,9 @@ page is detail.
    and 3 repeat until neither citations nor new searches bring more of them. When a survey
    stops before that, the summary says so.
 4. **Read in depth** the core papers, the state of the art, the new directions and
-   whatever speaks against the rest. One reader per sub-topic takes the full text and
-   fills in a note for each paper. If the web was read, what the papers claim is then held
-   against today's documentation.
+   whatever speaks against the rest. Readers, each with a sub-topic or a few small ones,
+   take the full text and fill in a note for each paper. If the web was read, what the
+   papers claim is then held against today's documentation.
 5. **Summarize.** You get the reading list, the state of the art in each setting, with who
    measured it and whether the results compare, the core papers, the new directions that
    need not win yet, open questions, what stayed unread, and up to which day the survey

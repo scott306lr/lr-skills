@@ -45,10 +45,10 @@ out of scope, from which years, the must-include papers, what the result is for,
 makes one paper on the topic matter more to them than another. Scope found late costs a
 second survey, so do this however briefly they asked.
 
-**Threads** are the sub-topics that a good answer has to cover. Name those you expect
-before you search, as a survey holds little on what nobody searched for. Each gets its own
-searches, reader and lane of the atlas. When papers show a better one, `init DIR --thread
-ID:NAME` adds it, or gives an ID a new name.
+**Threads** are the sub-topics that a good answer has to cover. Name them before you
+search, as a survey holds little on what nobody searched for. Each gets its own
+searches and lane of the atlas. When papers show a better one, `init DIR --thread ID:NAME`
+adds it, or gives an ID a new name.
 
 `init DIR` records it, and adds to it when you run it again:
 
@@ -198,12 +198,14 @@ down to the 4s:
   `show DIR left-out --min-grade 2`. Give a 4 to what does so by its abstract;
 - the strongest **counter-papers**, since a set of supporters only confirms itself.
 
-`note DIR ID ID` makes a note for each. Start one subagent per thread, all at once, each
-with the output of `brief DIR THREAD` word for word: one who reads the 6 to 10 papers of a
-thread sees where they disagree. `--focus` adds what matters most; a question in it needs
-a `--field` of `init DIR` too. Readers also name what the survey may lack: bring it in
-with `seed DIR --title TITLE`, grade it, and judge again what was left out. After a new 4
-or 5 go on from the `next:` line of `status DIR` before you write.
+`note DIR ID ID` makes a note for each, and names a `brief DIR THREAD` for each reader:
+start them all at once, as subagents, each with that output word for word. `--focus` adds
+what matters most; a question in it needs a `--field` of `init DIR` too. What a reader
+finds the survey to lack, bring in with `seed DIR --title TITLE`, and grade it.
+
+**What the answer hangs on is read in depth, however late it turns up**: its abstract may
+not tell the result that decides. So trace each new 4 or 5 (the `next:` line of
+`status DIR`), and give a paper you rest a claim on a note and a reader before you write.
 
 Once the core is read, with a `web-sources.md`, give out `brief DIR --web` again: it has
 the papers' claims held against today's docs.

@@ -412,7 +412,7 @@ def test_a_paper_read_from_its_abstract_is_done_and_named(read: Folder) -> None:
     assert f"from the abstract only by their pass: {note.stem}\n" in out
     assert "2 of 2 note(s) are complete" in out
     assert read.papers()["k2"]["pass"] == 1
-    assert "thread B has no note left" in read.run("brief", "B", code=1).err
+    assert "no note on thread B is left" in read.run("brief", "B", code=1).err
 
 
 @pytest.mark.parametrize("stated", ["pass:", "pass: 0"])
@@ -639,7 +639,7 @@ def test_the_note_of_a_paper_merged_away_is_one_of_the_paper_it_went_into(
 def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
     _ = noted.judge("k2 - A")
     _ = noted.run("merge", "k2", "k1")
-    assert f"\n{noted.note('k1').name}, " in noted.run("brief", "A").out
+    assert f"\n- thread A: {noted.note('k1').name}, " in noted.run("brief", "A").out
 
 
 # -- set -----------------------------------------------------------------------------
@@ -781,12 +781,41 @@ def test_a_brief_tells_a_reader_all_they_need(assigned: Folder) -> None:
     mine = sorted(assigned.note(pid).name for pid in ("k1", "k2"))
     assert ", ".join(mine) in out
     assert assigned.note("k3").name not in out
-    assert "`thread: A`, or another when" in out
-    assert "(the\n   others: B (Beta))" in out
+    assert f"\n- thread A: {', '.join(mine)}\n" in out
+    assert "belongs\n   there, of A (Alpha), B (Beta); " in out
     keys = " ".join(name[1:].removesuffix(".md") for name in mine)
     assert f" check-notes {assigned.dir} {keys}`" in out
     rule = "Lossless iff the output distribution is exact."
     assert f"- `guarantee`: lossless | lossy. {rule}" in out
+
+
+def test_one_reader_takes_small_threads_together(folder: Folder) -> None:
+    _ = folder.run("init", "--thread", "C:Gamma", "--thread", "D:Delta")
+    for thread, n in (("A", 4), ("B", 6), ("C", 11), ("D", 1)):
+        papers = (record(f"{thread}{i}", f"{thread} paper {i}") for i in range(n))
+        folder.enter(*papers, grade=4, thread=thread)
+    out = folder.run("note").out
+    place = str(folder.dir)
+    assert commands_in(out) == [
+        ["brief", place, "A", "B"],
+        ["brief", place, "C"],
+        ["brief", place, "D"],
+    ]
+    assert "a prompt for one reader of 10 note(s)" in out
+    brief = folder.run("brief", "A", "B").out
+    mine = [*(f"A{i}" for i in range(4)), *(f"B{i}" for i in range(6))]
+    assert all(f"{folder.note(pid).stem}.md" in brief for pid in mine)
+    assert re.search(r"^- thread A: @.*\n- thread B: @", brief, re.MULTILINE)
+
+
+def test_a_reader_is_asked_for_references_that_nobody_has_seen(
+    assigned: Folder,
+) -> None:
+    asked = "has not seen the reference list of"
+    assert asked not in assigned.run("brief", "A").out
+    assigned.enter(EXPERTS, traced_back=True, reference_list="none")
+    key = assigned.note("k1").stem
+    assert f"{asked} {key}. End with" in assigned.run("brief", "A").out
 
 
 def test_a_brief_names_the_folder_in_full(runner: Runner) -> None:
@@ -797,7 +826,6 @@ def test_a_brief_names_the_folder_in_full(runner: Runner) -> None:
     out = here.run("brief", "A").out
     program = shlex.join([sys.executable, str(SURVEY_PY)])
     assert f"`{program} check-notes {Path.cwd()} lovelace2025keep`" in out
-    assert "(the\n   others: none)" in out
     assert f"`{program} repos <url>`" in out
     assert str(Path.cwd() / "notes") in out
 
@@ -843,7 +871,7 @@ def test_there_is_no_brief_without_something_to_read(assigned: Folder) -> None:
     assert commands_in(done.err) == [define]
     _ = assigned.edit(assigned.note("k3").stem, "pass=2")
     done = assigned.run("brief", "B", code=1)
-    assert "thread B has no note left to fill in" in done.err
+    assert "no note on thread B is left to fill in" in done.err
 
 
 # -- find ----------------------------------------------------------------------------

@@ -88,7 +88,6 @@ class _Args(Protocol):
     # status
     provenance: bool
     # note, brief, note-find, check-notes, atlas-diff, repos
-    thread: str | None
     web: bool
     focus: str
     texts: list[str]
@@ -265,11 +264,12 @@ def _note(args: _Args, world: World) -> int:
 
 
 def _brief(args: _Args, world: World) -> int:
-    if bool(args.thread) == args.web:
+    if bool(args.threads) == args.web:
         args.usage.error("give either a THREAD or --web")
-    if args.thread:
-        return notes.reader_brief(_open(args, world), args.thread, args.focus)
-    return notes.web_brief(_open(args, world), args.focus)
+    survey = _open(args, world)
+    if args.web:
+        return notes.web_brief(survey, args.focus)
+    return notes.reader_brief(survey, args.threads, args.focus)
 
 
 def _open(args: _Args, world: World) -> Survey:
@@ -666,12 +666,12 @@ def parser() -> argparse.ArgumentParser:
     )
     p = add(
         "brief",
-        "DIR (THREAD | --web) [--focus TEXT]",
+        "DIR (THREAD ... | --web) [--focus TEXT]",
         _brief,
         "print the prompt for one reader",
-        "It covers the notes of a thread that are not read in depth yet.",
+        "It covers the notes of these threads that are not read in depth yet.",
     )
-    _ = p.add_argument("thread", nargs="?", metavar="THREAD")
+    _ = p.add_argument("threads", nargs="*", metavar="THREAD")
     _ = p.add_argument(
         "--web", action="store_true", help="for sources that are no papers, instead"
     )

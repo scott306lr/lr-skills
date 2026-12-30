@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
+    from paper_survey.folder import ListState
+
 DEFAULT_FIELDS = {
     "Setting": "models, hardware, batch size / scale",
     "Mechanism": "one line",
@@ -585,30 +587,74 @@ def _named(threads: Mapping[str, Thread]) -> str:
     return ", ".join(f"{tid} ({thread.name})" for tid, thread in threads.items())
 
 
-def reader_brief(survey: Survey, thread: str, focus: str) -> int:
-    """Print the prompt for the reader of one thread: its notes that are still to be
-    read."""
+_A_SHARE = 10  # papers that one reader takes, enough to see where they disagree
+# The states of a paper of which nobody has seen the reference list.
+_NO_LIST: tuple[ListState, ...] = ("unanswered", "none")
+
+
+def _shares(threads: Mapping[str, Sequence[str]]) -> list[list[str]]:
+    """The threads that one reader takes together: as many small ones, in their order,
+    as make up a share, and a large one by itself."""
+    shares: list[list[str]] = []
+    taken = 0
+    for thread, keys in threads.items():
+        if shares and taken + len(keys) <= _A_SHARE:
+            shares[-1].append(thread)
+            taken += len(keys)
+        else:
+            shares.append([thread])
+            taken = len(keys)
+    return shares
+
+
+def _unlisted(survey: Survey, unread: Iterable[Note]) -> str:
+    """What to ask of a reader when citations led nowhere from some of the papers."""
+    keys = [
+        f"@{note.key}"
+        for note in unread
+        if (paper := survey.get(note.paper_id)) and paper.reference_list in _NO_LIST
+    ]
+    if not keys:
+        return ""
+    return (
+        f"The survey has not seen the reference list of {', '.join(keys)}. End with up "
+        "to ten works\nfrom there that bear on the question themselves, by exact title "
+        "and year."
+    )
+
+
+def reader_brief(survey: Survey, threads: Sequence[str], focus: str) -> int:
+    """Print the prompt for the reader of these threads: their notes that are still to
+    be read."""
     config = survey.config
-    if problem := config.no_thread(thread):
-        msg = f"{problem}\n{survey.step_to_define(thread)}"
-        raise SurveyError(msg)
-    unread = _unread(survey)
-    keys = [note.key for note in unread if thread_of(survey, note) == thread]
+    for thread in threads:
+        if problem := config.no_thread(thread):
+            msg = f"{problem}\n{survey.step_to_define(thread)}"
+            raise SurveyError(msg)
+    unread = [note for note in _unread(survey) if thread_of(survey, note) in threads]
+    keys = [note.key for note in unread]
     if not keys:
         why = "ranks what to read"
         rank = next_step(why, "show", survey.dir, "survey", "--to-read")
-        msg = f"thread {thread} has no note left to fill in\n{rank}"
+        msg = f"no note on thread {', '.join(threads)} is left to fill in\n{rank}"
         raise SurveyError(msg)
-    others = {t: has for t, has in config.threads.items() if t != thread}
+    files = {
+        thread: [f"@{n.key}.md" for n in unread if thread_of(survey, n) == thread]
+        for thread in threads
+    }
     facets = [f"   - `{name}`: {_facet_hint(f)}" for name, f in config.facets.items()]
     slots = {
         "FOCUS": focus,
         "NOTES_DIR": str(survey.files.notes.resolve()),
-        "NOTE_FILES": ", ".join(f"@{key}.md" for key in keys),
+        "NOTE_FILES": "\n".join(
+            f"- thread {thread}: {', '.join(names)}"
+            for thread, names in files.items()
+            if names
+        ),
         "NOTE_KEYS": shlex.join(keys),
-        "THREAD": thread,
-        "OTHER_THREADS": _named(others) or "none",
+        "THREADS": _named(config.threads),
         "FACETS": "\n".join(facets) or "   (none)",
+        "UNLISTED": _unlisted(survey, unread),
     }
     say(_brief(survey, 1, slots))
     return 0
@@ -627,7 +673,6 @@ def web_brief(survey: Survey, focus: str) -> int:
     return 0
 
 
-# -- find: note keys for card refs ---------------------------------------------
 _HITS_SHOWN = 8
 
 
@@ -704,10 +749,10 @@ def _say_briefs(survey: Survey) -> None:
         thread = thread_of(survey, note)
         known = thread if thread in survey.config.threads else ""
         threads.setdefault(known, []).append(note.key)
-    for thread in survey.config.threads:
-        if thread in threads:
-            why = f"a prompt for the reader of {len(threads[thread])} note(s)"
-            say(next_step(why, "brief", survey.dir, thread))
+    known = {t: threads[t] for t in survey.config.threads if t in threads}
+    for share in _shares(known):
+        why = f"a prompt for one reader of {sum(len(known[t]) for t in share)} note(s)"
+        say(next_step(why, "brief", survey.dir, *share))
     if "" in threads:
         say(f"on no thread of the survey, so in no brief: {', '.join(threads[''])}")
         assign = "takes 'KEY thread=ID' lines"

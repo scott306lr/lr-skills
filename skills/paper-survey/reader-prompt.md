@@ -1,7 +1,8 @@
 # Prompts for readers
 
 `survey.py brief` prints one of the two prompts below, with every `{{SLOT}}` filled in.
-This is the first: for one subagent that reads the papers of one thread in depth.
+This is the first: for one subagent that reads papers of one thread, or of a few small
+ones, in depth.
 
 ---
 
@@ -30,8 +31,8 @@ For each paper:
    one blank. The Claim says whether the idea is new or a variant, of what, and what it
    opens if it holds. Leave Pass 3 empty.
 3. **Set the frontmatter:** `pass: 2`, or `pass: 1` when you had only the abstract;
-   `thread: {{THREAD}}`, or another when the paper clearly belongs there (the
-   others: {{OTHER_THREADS}}); `short:` (a 1–3 word label, e.g. the method name);
+   `thread:` the one it stands under above, or another when the paper clearly belongs
+   there, of {{THREADS}}; `short:` (a 1–3 word label, e.g. the method name);
    `counter: true` if its main result speaks against what the other papers of the
    survey claim, as a critique or a failed replication does, and not merely because
    it is about a failure; and each facet to one of its values, by its rule:
@@ -55,9 +56,9 @@ Final reply, no preamble, leaving detail in the notes: one table row per paper (
 mechanism | headline result vs baseline | cost or loss | evidence quality), then 2–3
 observations across the cluster, especially contradictions between papers. Say what
 leads in which setting, or that the results do not compare, and which papers start
-something new. Last, up to ten works from the reference lists of your papers that bear
-on the question themselves, by exact title and year: citations led the survey to few of
-them, as publishers withhold many reference lists.
+something new.
+
+{{UNLISTED}}
 
 ---
 
@@ -75,11 +76,11 @@ You research the non-paper side of a literature survey. This is what it is for:
 
 {{FOCUS}}
 
-Read the docs and release notes of the target first, or of the main tools in the
-question. Then go on to technical blogs, issue threads and community reports, and the
-benchmarks and metrics the field uses, with what leads on them today and who ran it. Use
-literature reviews only to find names. Some 30 pages are enough, fewer once new ones add
-nothing.
+Read the docs and release notes of the main systems and tools in the question first, and
+of the target if it is one. Then go on to technical blogs, issue threads and community
+reports, and the benchmarks and metrics the field uses, with what leads on them today and
+who ran it. Use literature reviews only to find names. Some 30 pages are enough, fewer
+once new ones add nothing.
 
 Write the findings to `{{WEB_SOURCES}}`: on top the day you read the pages, then a `##`
 heading each for facts, tooling, blogs and reports, paper claims against today's
