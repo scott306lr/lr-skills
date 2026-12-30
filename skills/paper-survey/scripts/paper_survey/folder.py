@@ -418,9 +418,14 @@ class Haul(NamedTuple):
 
     search: WideSearch
     new: int
-    by_queries: int  # how many papers of its years the queries have found
-    again: int  # and how many of these it returned
     taken_back: int  # papers that are out again, as only other terms had brought them
+
+
+class Again(NamedTuple):
+    """What a wide search returns of what the queries of the survey have found."""
+
+    held: int
+    of: int
 
 
 @dataclass(frozen=True)
@@ -1220,6 +1225,23 @@ class _Contents:
                 moved: _Edge = {**e, "src": pair[0], "dst": pair[1]}
                 _ = self.citations.setdefault(pair, moved)
 
+    def _index(self) -> tuple[dict[str, str], dict[str, str]]:
+        """The node of each id, and of all else that tells a work (`_identity`)."""
+        if self._known is None:
+            holder: dict[str, str] = {}
+            for pid, r in self.papers.items():
+                for key in _identity(_as_paper(r)):
+                    _ = holder.setdefault(key, pid)
+            self._known = self.owner(), holder
+        return self._known
+
+    def node_of(self, found: S2Paper) -> str | None:
+        """The node of the work that this is a record of, or None if it is not here."""
+        owner, holder = self._index()
+        keys = _identity(_as_paper(_s2_part(found)))
+        same = (holder[key] for key in keys if key in holder)
+        return owner.get(found["paperId"]) or next(same, None)
+
     def enter(
         self, found: Iterable[S2Paper], origin: Mapping[str, object]
     ) -> tuple[list[str], int]:
@@ -1227,21 +1249,13 @@ class _Contents:
         held under another id becomes an alias of that node. `origin` is what a new node
         says of how it got here. Returns the node of each record, and how many are
         new."""
-        if self._known is None:
-            holder: dict[str, str] = {}
-            for pid, r in self.papers.items():
-                for key in _identity(_as_paper(r)):
-                    _ = holder.setdefault(key, pid)
-            self._known = self.owner(), holder
-        owner, holder = self._known
+        owner, holder = self._index()
         nodes: list[str] = []
         new = 0
         for p in found:
             fresh = _s2_part(p)
             pid = p["paperId"]
-            keys = _identity(_as_paper(fresh))
-            same = (holder[key] for key in keys if key in holder)
-            node = owner.get(pid) or next(same, None)
+            node = self.node_of(p)
             if node is None:
                 node = pid
                 new += 1
@@ -1257,7 +1271,7 @@ class _Contents:
             elif pid not in owner:  # an answer from before S2 was asked for it
                 r["undated"] = [*(r.get("undated") or []), pid]
             owner[pid] = node
-            for key in keys:
+            for key in _identity(_as_paper(fresh)):
                 _ = holder.setdefault(key, node)
             nodes.append(node)
         return nodes, new
@@ -1876,11 +1890,17 @@ class Survey:
             is_told = not new and last and last["wide"] == wide
             if is_slip or is_told:
                 _ = searches.pop()
-            # The others could not be among what S2 was asked for.
-            by_queries = {q for q in by_queries if years.take(_dates(c.papers[q]))}
-        again = by_queries.intersection(nodes)
-        search = _as_wide_search(wide, years.text)
-        return Haul(search, new, len(by_queries), len(again), taken_back)
+        return Haul(_as_wide_search(wide, years.text), new, taken_back)
+
+    def found_again(self, found: Holding) -> Again:
+        """How many of the papers that the queries found these are, which shows whether
+        the terms fit. Papers from outside the years do not count, as S2 was not asked
+        for any."""
+        c, years = self._contents, self.config.years
+        found_before = c.found_by_queries()
+        theirs = {pid for pid in found_before if years.take(self._papers[pid].dates)}
+        these = map(c.node_of, (*found.most_cited, *found.newest))
+        return Again(len(theirs.intersection(these)), len(theirs))
 
     @property
     def wide_search(self) -> WideSearch | None:

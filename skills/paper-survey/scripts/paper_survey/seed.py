@@ -108,9 +108,10 @@ def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
         say(f"  how many of these show each name: {counts}")
     if haul.taken_back:
         say(f"  {haul.taken_back} papers that only other terms had brought are out")
-    if haul.by_queries and found.total:
+    again = survey.found_again(found)
+    if again.of and found.total:
         say(
-            f"  {haul.again} of the {haul.by_queries} papers that the queries found",
+            f"  {again.held} of the {again.of} papers that the queries found",
             "are among these",
         )
         if not found.is_all:
