@@ -141,8 +141,8 @@ def test_a_few_papers_cannot_show_that_none_is_missing(
     folder.enter(*papers, grade=4, **TRACED)
     out = search(folder, "one", *papers)
     assert f"search: {code}: none is left to trace" in out
-    few = "found 4 of the 4 known ones again, and so few cannot show that it has at "
-    few += "least 4 in 5 of all there are"
+    few = "found 4 of the 4 known ones again, and so few cannot show that the "
+    few += "survey has at least 4 in 5 of all"
     assert (few in out) == (count == 4)
 
 

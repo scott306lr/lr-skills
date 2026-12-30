@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
 
-# The papers that the stop rule counts, which are those that a trace starts from.
+# The papers that a trace starts from, and that the end of the search counts.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
 _FEW = 8  # papers that a line names
 # What the stop rule and the end of the search promise to have, at the least.
@@ -231,7 +231,7 @@ def _standing(survey: Survey) -> _Standing:
         stands += (
             f"it takes {check.enough}"
             if check.enough
-            else f"so few cannot show that it has at least {_GOAL} of all there are"
+            else f"so few cannot show that the survey has at least {_GOAL} of all"
         )
         if wanted := _queries_again(survey):
             repeats = "makes the searches again that were for other years"
