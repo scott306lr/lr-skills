@@ -29,7 +29,7 @@ What results rely on:
 - One entry point, `scripts/survey.py COMMAND DIR ...`, always in that order:
   - `check` the key works (no DIR); `init` create or extend the survey, its years too
   - `seed` search, or add papers by id or title; `trace` follow citations
-  - `show DIR VIEW` lists papers, `show DIR ID ...` gives them in full; `triage` grades from stdin; `set-aside` the unread tail by rule
+  - `show DIR VIEW` lists papers, `show DIR ID ...` gives their abstracts; `triage` grades from stdin; `set-aside` the unread tail by rule
   - `status` counts, saturation, what needs attention, `--provenance`
   - `dupes` report; `merge` fold
   - `note` scaffold; `note-set` edit; `note-find` look up; `brief` one reader's prompt
@@ -47,14 +47,7 @@ What results rely on:
 - None.
 
 # Next
-- Every paper has its full date where S2 knows it, in the lists and on the map.
-- SATURATED rests on how the reading ended, not on how many papers searches returned.
-- Measure on reviews from several fields what a search for every paper that holds the key
-  terms finds, the most cited and the newest above all.
-- One kind of search, by what that shows, which also brings the newest work and says up
-  to which day it looked (waiting for the first and the third).
-- The summary and the map have the state of the art, with who measured what and whether
-  it compares, and the new directions, judged by what they open and how well that is
-  supported. The grades let a new direction in though it wins nothing yet. The most cited
-  papers that were left out get a second look (waiting for the first two).
-- Then the scored surveys again, and one of a fast field.
+- Read the two scored surveys and one of a fast field that played no part in the work
+  (diffusion language models, up to its summary), all made at 07d223c; put the results
+  in `evals/README.md` and mend what they show (running).
+- Publish when the goal is met.
