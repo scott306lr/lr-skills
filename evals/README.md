@@ -13,8 +13,7 @@ This is for developers and is not part of the skill.
 
 ```sh
 uv run python -m evals quick                 # 15 small train reviews, a minute
-uv run python -m evals full                  # the 91 train reviews
-uv run python -m evals full --order program  # without the other orders, 17 minutes
+uv run python -m evals full                  # the 91 train reviews, 17 minutes
 uv run python -m evals compare OLD.json NEW.json
 uv run python -m evals folder DIR            # your own survey, which is only read
 

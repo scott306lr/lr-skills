@@ -10,13 +10,18 @@ from evals.measures import ATD, MEASURES, READ, Measure, median_interval, stoppe
 from evals.program import STOP_RULE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
 
     from evals.simulation import Review, Run
 
 
+# The key of the runs. Up to 2cf5fbf other orders were measured too, each under its
+# name, and the files of older versions are there to be compared with.
+_PROGRAM = "program"
+
+
 class Screened(TypedDict):
-    """One review, and its runs by order: a run per start, the same starts for all."""
+    """One review, and a run of it from each start."""
 
     name: str
     domain: str
@@ -35,7 +40,7 @@ class Results(TypedDict):
     reviews: list[Screened]
 
 
-def screened(review: Review, runs: Mapping[str, list[Run]]) -> Screened:
+def screened(review: Review, runs: list[Run]) -> Screened:
     return {
         "name": review.name,
         "domain": review.domain,
@@ -44,13 +49,13 @@ def screened(review: Review, runs: Mapping[str, list[Run]]) -> Screened:
         "included": len(review.included),
         "linked": review.linked,
         "digest": review.digest,
-        "runs": dict(runs),
+        "runs": {_PROGRAM: runs},
     }
 
 
-def _value(review: Screened, order: str, measure: Measure) -> float:
+def _value(review: Screened, measure: Measure) -> float:
     """The mean of a measure over the starts."""
-    return fmean(measure.of(run) for run in review["runs"][order])
+    return fmean(measure.of(run) for run in review["runs"][_PROGRAM])
 
 
 # Links can only find an included paper that has one, so results are split by that.
@@ -89,11 +94,6 @@ def _middle(values: Sequence[float]) -> str:
     return f"{median(values):.1f} [{low:.1f}, {high:.1f}]"
 
 
-def _spread(values: Sequence[float]) -> str:
-    low, _, high = quantiles(values, n=4, method="inclusive")
-    return f"{low:.1f} to {high:.1f}"
-
-
 def _paired(ours: Sequence[float], theirs: Sequence[float], measure: Measure) -> str:
     """The median of the differences, and which was better how often."""
     gains = [a - b for a, b in zip(ours, theirs, strict=True)]
@@ -114,7 +114,7 @@ _STOPS: dict[str, Callable[[int, int], int]] = {
 }
 
 
-def _stopping(reviews: Sequence[Screened], order: str) -> str:
+def _stopping(reviews: Sequence[Screened]) -> str:
     """What reading in this order comes to when it stops early. Each review counts with
     the mean over its starts, and what matters is those where much is missed."""
     rows: list[list[str]] = []
@@ -122,7 +122,7 @@ def _stopping(reviews: Sequence[Screened], order: str) -> str:
         ends = [
             [
                 stopped(run, r["included"] - len(run["found_at"]), rule)
-                for run in r["runs"][order]
+                for run in r["runs"][_PROGRAM]
             ]
             for r in reviews
         ]
@@ -132,19 +132,16 @@ def _stopping(reviews: Sequence[Screened], order: str) -> str:
         cells = [_middle(read), _middle(found), f"{tenth:.1f}", f"{min(found):.1f}"]
         rows.append([name, *cells])
     head = ["stop after", "read", "found", "a tenth find less than", "the worst finds"]
-    return table(f"{order}, when it stops early, {_INTERVAL}:", head, rows)
+    return table(f"When it stops early, {_INTERVAL}:", head, rows)
 
 
-def report(results: Results, ours: str) -> str:
-    """What was measured, in Markdown. `ours` is the order to hold against the others,
-    when there are any."""
+def report(results: Results) -> str:
+    """What was measured, in Markdown."""
     reviews = results["reviews"]
-    orders = list(reviews[0]["runs"])
 
-    def of(some: Sequence[Screened], order: str, measure: Measure) -> list[float]:
-        return [_value(r, order, measure) for r in some]
+    def of(some: Sequence[Screened], measure: Measure) -> str:
+        return _middle([_value(r, measure) for r in some])
 
-    names = [m.name for m in MEASURES]
     protocol = ", ".join(f"{what} {n}" for what, n in results["protocol"].items())
     papers, included = (
         sum(r[what] for r in reviews) for what in ("papers", "included")
@@ -156,54 +153,20 @@ def report(results: Results, ours: str) -> str:
         f"{about} of {papers} papers, {included} of them included. {protocol}.",
         table(
             f"In % of the papers to read, {_INTERVAL}:",
-            ["order", *names],
-            [[o, *(_middle(of(reviews, o, m)) for m in MEASURES)] for o in orders],
+            ["reviews", "n", *(m.name for m in MEASURES)],
+            [
+                [name, str(len(some)), *(of(some, m) for m in MEASURES)]
+                for name, some in _groups(reviews)
+            ],
         ),
     ]
     if len(reviews) > 1:
-        spread = [[o, *(_spread(of(reviews, o, m)) for m in MEASURES)] for o in orders]
-        parts.append(
-            table("What the middle half of the reviews has:", ["order", *names], spread)
-        )
-        parts += [
-            table(
-                f"{measure.name}, {_INTERVAL}:",
-                ["reviews", "n", *orders],
-                [
-                    [
-                        name,
-                        str(len(some)),
-                        *(_middle(of(some, o, measure)) for o in orders),
-                    ]
-                    for name, some in _groups(reviews)
-                ],
-            )
-            for measure in (READ, ATD)
-        ]
-        if ours in orders:
-            parts.append(_stopping(reviews, ours))
-    if others := [o for o in orders if o != ours and ours in orders]:
-        parts.append(
-            table(
-                f"{ours} less another order, {_CHANGE}, in reviews:",
-                [f"{ours} less", *names],
-                [
-                    [
-                        o,
-                        *(
-                            _paired(of(reviews, ours, m), of(reviews, o, m), m)
-                            for m in MEASURES
-                        ),
-                    ]
-                    for o in others
-                ],
-            )
-        )
+        parts.append(_stopping(reviews))
     return "\n\n".join(parts)
 
 
-def compare(old: Results, new: Results, order: str) -> str:
-    """What `new` changed in an order, review by review, in Markdown."""
+def compare(old: Results, new: Results) -> str:
+    """What `new` changed, review by review, in Markdown."""
     for what in ("data", "protocol"):
         if old[what] != new[what]:
             msg = f"not the same {what}, so no pairs: {old[what]} and {new[what]}"
@@ -214,14 +177,9 @@ def compare(old: Results, new: Results, order: str) -> str:
         msg = "not the same papers and labels in both"
         raise ValueError(msg)
 
-    for results in (old, new):
-        if order not in (has := list(results["reviews"][0]["runs"])):
-            msg = f"{results['program']} was measured without {order}: only {has}"
-            raise ValueError(msg)
-
     def row(name: str, some: Sequence[Screened], measure: Measure) -> list[str]:
-        ours = [_value(r, order, measure) for r in some]
-        theirs = [_value(was[r["name"]], order, measure) for r in some]
+        ours = [_value(r, measure) for r in some]
+        theirs = [_value(was[r["name"]], measure) for r in some]
         change = _paired(ours, theirs, measure)
         return [name, str(len(some)), _middle(theirs), _middle(ours), change]
 
@@ -229,7 +187,7 @@ def compare(old: Results, new: Results, order: str) -> str:
     return "\n\n".join(
         [
             table(
-                f"{order} on {new['data']}, {_CHANGE}, in reviews:",
+                f"{new['data']}, {_CHANGE}, in reviews:",
                 ["measure", *head],
                 [row(m.name, new["reviews"], m) for m in MEASURES],
             ),

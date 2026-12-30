@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from evals import frames, grades, program, recall, synergy
 from evals.report import Results, compare, report
-from evals.run import MOST_WORKERS, ORDERS, PROGRAM, measure
+from evals.run import MOST_WORKERS, measure
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -29,8 +29,6 @@ class _Args(Protocol):
     dir: Path
     old: Path
     new: Path
-    order: list[str]
-    compared: str
     starts: int
     workers: int
     out: Path | None
@@ -48,13 +46,6 @@ def parser() -> argparse.ArgumentParser:
         p = commands.add_parser(name, help=f"screen {what}")
         _ = p.add_argument("--starts", type=int, default=starts, help="per review")
         _ = p.add_argument("--workers", type=int, default=MOST_WORKERS)
-        _ = p.add_argument(
-            "--order",
-            action="append",
-            choices=list(ORDERS),
-            default=[],
-            help="only this one; can be repeated",
-        )
         _ = p.add_argument("--out", type=Path, help="the file for the results")
         if name == "folder":
             _ = p.add_argument("dir", type=Path)
@@ -75,9 +66,6 @@ def parser() -> argparse.ArgumentParser:
     p = commands.add_parser("compare", help="compare two files of results")
     _ = p.add_argument("old", type=Path)
     _ = p.add_argument("new", type=Path)
-    _ = p.add_argument(
-        "--order", dest="compared", choices=list(ORDERS), default=PROGRAM
-    )
     p = commands.add_parser("sheet", help="papers of a review for Claude to grade")
     _ = p.add_argument("review", choices=list(frames.GRADES))
     _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where it goes")
@@ -95,7 +83,6 @@ def _read(path: Path) -> Results:
 
 def _screen(args: _Args) -> str:
     """Measure the order of the program on reviews, and keep the results."""
-    names = args.order or list(ORDERS)
     if args.command == "folder":
         reviews = [program.read_survey(args.dir)]
         data = f"survey {reviews[0].name}"
@@ -105,15 +92,15 @@ def _screen(args: _Args) -> str:
     else:
         reviews = synergy.Synergy().reviews(args.split, args.records)
         data = f"SYNERGY+ {synergy.VERSION} {args.split}, {args.records} records"
-    results = measure(data, reviews, names, args.starts, args.workers)
+    results = measure(data, reviews, args.starts, args.workers)
     # The time keeps apart what the rest does not, such as two changes not committed.
     when = time.strftime("%Y%m%d-%H%M%S")
-    label = "-".join([data, *args.order, results["program"], when])
+    label = "-".join([data, results["program"], when])
     slug = "-".join(label.replace("+", " plus ").replace(",", "").split()).lower()
     out = args.out or synergy.CACHE / "results" / f"{slug}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     _ = out.write_text(json.dumps(results), encoding="utf-8")
-    return f"{report(results, PROGRAM)}\n\nResults: {out}"
+    return f"{report(results)}\n\nResults: {out}"
 
 
 def _draw(args: _Args) -> str:
@@ -126,7 +113,7 @@ def main(argv: Sequence[str]) -> int:
     args = cast("_Args", cast("object", parser().parse_args(argv)))
     match args.command:
         case "compare":
-            text = compare(_read(args.old), _read(args.new), args.compared)
+            text = compare(_read(args.old), _read(args.new))
         case "sheet":
             text = _draw(args)
         case "grades":

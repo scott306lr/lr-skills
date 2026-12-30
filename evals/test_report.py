@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from evals.report import Results, Screened, compare, report
 
 if TYPE_CHECKING:
@@ -31,7 +33,7 @@ NEW: dict[str, Found] = {
 LINKED = {"none": 0.0, "some": 0.49, "half": 0.5}
 
 
-def results(version: str, orders: dict[str, dict[str, Found]]) -> Results:
+def results(version: str, found_at: dict[str, Found]) -> Results:
     def runs(found: Found) -> list[Run]:
         return [{"unread": 100, "found_at": at} for at in found]
 
@@ -44,7 +46,7 @@ def results(version: str, orders: dict[str, dict[str, Found]]) -> Results:
             "included": 5,
             "linked": linked,
             "digest": name,
-            "runs": {order: runs(found[name]) for order, found in orders.items()},
+            "runs": {"program": runs(found_at[name])},
         }
         for name, linked in LINKED.items()
     ]
@@ -70,8 +72,7 @@ def _cells(row: str) -> list[str]:
 
 
 def test_compare_says_what_the_new_one_changed() -> None:
-    old, new = results("old", {"program": OLD}), results("new", {"program": NEW})
-    first, read, _ = tables(compare(old, new, "program"))
+    first, read, _ = tables(compare(results("old", OLD), results("new", NEW)))
     assert first == {
         "read to 95%": [
             "3",
@@ -121,8 +122,7 @@ def test_compare_says_what_the_new_one_changed() -> None:
 
 
 def test_compare_calls_the_way_back_worse() -> None:
-    old, new = results("old", {"program": OLD}), results("new", {"program": NEW})
-    first, _, atd = tables(compare(new, old, "program"))
+    first, _, atd = tables(compare(results("new", NEW), results("old", OLD)))
     assert {name: row[-1] for name, row in first.items()} == {
         "read to 95%": "20.0 [-20.0, 22.0] 1:2",
         "WSS@95": "-20.0 [-22.0, 20.0] 1:2",
@@ -133,30 +133,34 @@ def test_compare_calls_the_way_back_worse() -> None:
     assert atd["half or more linked"] == ["1", "6.5", "22.5", "16.0 0:1"]
 
 
-def test_report_holds_our_order_against_the_other() -> None:
-    both = results("new", {"program": NEW, "random": OLD})
-    text = report(both, "program")
+def test_only_like_is_compared_with_like() -> None:
+    one = results("old", OLD)
+    with pytest.raises(ValueError, match="not the same data"):
+        _ = compare(one, {**one, "data": "made up again"})
+    with pytest.raises(ValueError, match="not the same protocol"):
+        _ = compare(one, {**one, "protocol": {"starts": 3}})
+    [first, *others] = one["reviews"]
+    changed: Screened = {**first, "digest": "another"}
+    for reviews in (others, [changed, *others]):
+        with pytest.raises(ValueError, match="not the same papers and labels"):
+            _ = compare(one, {**one, "reviews": reviews})
+
+
+def test_report_gives_the_medians_and_what_is_found_by_who_stops_early() -> None:
+    text = report(results("new", NEW))
     assert "3 review(s) of 318 papers, 15 of them included. starts 2" in text
-    medians, spread, read, _, stops, paired = tables(text)
+    medians, stops = tables(text)
+    assert medians["all reviews"] == [
+        "3",
+        "40.0 [8.0, 70.0]",
+        "55.0 [25.0, 87.0]",
+        "50.0 [0.0, 100.0]",
+        "75.0 [50.0, 100.0]",
+        "22.5 [6.5, 45.0]",
+    ]
+    half = ["1", "8.0", "87.0", "100.0", "100.0", "6.5"]
+    assert medians["half or more linked"] == half
     # The second run on "none" stops after 55, with one of two found.
     fifty = ["62.5 [58.0, 100.0]", "100.0 [75.0, 100.0]", "80.0", "75.0"]
     assert stops["50 in a row"] == fifty
     assert stops["100 in a row"][0] == "100.0 [100.0, 100.0]"
-    assert medians["random"][:3] == [
-        "50.0 [30.0, 60.0]",
-        "45.0 [35.0, 65.0]",
-        "0.0 [0.0, 50.0]",
-    ]
-    assert spread["program"][:2] == ["24.0 to 55.0", "40.0 to 71.0"]
-    assert read["no included paper linked to another"] == ["1", "40.0", "60.0"]
-    assert read["less than half of them linked"] == ["1", "70.0", "50.0"]
-    assert read["half or more linked"] == ["1", "8.0", "30.0"]
-    assert paired == {
-        "random": [
-            "-20.0 [-22.0, 20.0] 2:1",
-            "20.0 [-20.0, 22.0] 2:1",
-            "50.0 [-50.0, 100.0] 2:1",
-            "25.0 [0.0, 50.0] 2:0",
-            "-16.0 [-17.5, 17.5] 2:1",
-        ]
-    }

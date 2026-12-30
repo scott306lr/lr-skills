@@ -1,4 +1,4 @@
-"""The screening of a review, in every order there is."""
+"""The screening of a review."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from evals.measures import time_to_discovery
-from evals.run import ORDERS, PROGRAM
+from evals.program import ProgramOrder
 from evals.simulation import Corpus, Review, screen
 
 if TYPE_CHECKING:
@@ -108,10 +108,7 @@ def shuffled(corpus: Corpus, seed: int) -> Corpus:
     )
 
 
-@pytest.mark.parametrize("name", ORDERS)
-def test_an_order_does_not_depend_on_where_papers_stand(
-    name: str, review: Review
-) -> None:
+def test_the_order_does_not_depend_on_where_papers_stand(review: Review) -> None:
     # Two records of every work, and the second is cited more often than the first.
     works = [
         replace(p, title=f"A title that tells one work from another, {p.title}")
@@ -123,7 +120,7 @@ def test_an_order_does_not_depend_on_where_papers_stand(
     included = frozenset(_by_chance((p.id for p in papers), 0)[:30])
     for start in range(3):
         runs = [
-            screen(replace(review, corpus=c, included=included), ORDERS[name], start)
+            screen(replace(review, corpus=c, included=included), ProgramOrder, start)
             for c in (corpus, *(shuffled(corpus, seed) for seed in range(1, 4)))
         ]
         assert runs == runs[:1] * 4
@@ -140,24 +137,13 @@ def test_linked_is_the_share_of_included_papers_with_a_link_to_one(
     assert replace(review, corpus=Corpus(papers, citations[1:])).linked == 0
 
 
-@pytest.mark.parametrize("name", ["random", "citation count", PROGRAM])
-def test_equal_papers_are_read_by_chance(name: str, review: Review) -> None:
+def test_equal_papers_are_read_by_chance(review: Review) -> None:
     alike = replace(review.corpus.papers[0], cites=5)
     same = tuple(replace(alike, id=p.id) for p in review.corpus.papers)
     equal = replace(review, corpus=Corpus(same, ()))
-    mean = sum(time_to_discovery(screen(equal, ORDERS[name], n)) for n in range(8)) / 8
+    mean = sum(time_to_discovery(screen(equal, ProgramOrder, n)) for n in range(8)) / 8
     assert mean == pytest.approx(51, abs=8)  # of 8 x 7 ranks, two standard errors
 
 
-@pytest.mark.parametrize(
-    ("name", "first"),
-    [
-        (PROGRAM, 1),  # by their links to those known and their words
-        ("ASReview SVM", 1),  # by their words
-        ("ASReview NB", 1),
-        ("citation count", 38),  # the others are cited more
-    ],
-)
-def test_an_order_finds_what_it_goes_by(name: str, first: int, review: Review) -> None:
-    found_at = screen(review, ORDERS[name], 0)["found_at"]
-    assert found_at == list(range(first, first + 7))
+def test_papers_like_the_known_ones_come_first(review: Review) -> None:
+    assert screen(review, ProgramOrder, 0)["found_at"] == list(range(1, 8))

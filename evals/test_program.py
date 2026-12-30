@@ -155,8 +155,7 @@ def test_the_commands_measure_a_survey_and_compare(
 ) -> None:
     out = tmp_path / "results.json"
     options = ["--starts", "2", "--workers", "1", "--out", str(out)]
-    orders = ["--order", "program", "--order", "random"]
-    assert command.main(["folder", str(survey), *options, *orders]) == 0
+    assert command.main(["folder", str(survey), *options]) == 0
     said = capsys.readouterr().out
     assert "1 review(s) of 10 papers, 5 of them included. starts 2" in said
     # Two of the included papers are known, and as many others: 6 are left to read.
@@ -164,23 +163,3 @@ def test_the_commands_measure_a_survey_and_compare(
     assert [run["unread"] for run in kept["reviews"][0]["runs"]["program"]] == [6, 6]
     assert command.main(["compare", str(out), str(out)]) == 0
     assert "| 0.0 0:0 |" in capsys.readouterr().out
-
-
-def test_only_like_is_compared_with_like(survey: Path, tmp_path: Path) -> None:
-    def measured(name: str, starts: int) -> str:
-        out = str(tmp_path / name)
-        options = ["--order", "random", "--starts", str(starts), "--out", out]
-        assert command.main(["folder", str(survey), *options]) == 0
-        return out
-
-    one, two = measured("one", 1), measured("two", 2)
-    with pytest.raises(ValueError, match="not the same protocol"):
-        _ = command.main(["compare", "--order", "random", one, two])
-    with pytest.raises(ValueError, match="measured without program"):
-        _ = command.main(["compare", one, one])
-    review = read_survey(survey)
-    excluded = min({p.id for p in review.corpus.papers} - review.included)
-    world = World(read_input=lambda: f"{excluded} 4")
-    assert cli.main(["triage", str(survey)], world) == 0
-    with pytest.raises(ValueError, match="not the same papers and labels"):
-        _ = command.main(["compare", one, measured("one, after", 1)])
