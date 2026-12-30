@@ -962,6 +962,10 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     _ = two.build()
     publish()
     assert changes() == "no data changes\n"
+    now = published.read_text(encoding="utf-8")
+    assert '"tables":{},' in now  # which a page from before these does not have
+    _ = published.write_text(now.replace('"tables":{},', ""), encoding="utf-8")
+    assert changes() == "no data changes\n"
     card = {"title": "t", "body": "b"}
     _ = two.build(cards={"possibilities": [card]}, title="Renamed", filters=[])
     out = changes()
@@ -973,6 +977,10 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     out = changes()
     assert f"~1 (e.g. {two.k1})" in out
     assert "cards" not in out
+    table = "## State of the art\n| Leads |\n|---|\n| One |\n"
+    _ = (two.folder.dir / "SUMMARY.md").write_text(table, encoding="utf-8")
+    _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})
+    assert "tables.sota: changed\n" in changes()
     publish()
     _ = (two.folder.dir / "web-sources.md").write_text("# Web\n\nNew", encoding="utf-8")
     _ = two.build(roles={two.k1: "First"}, cards={"possibilities": [card]})

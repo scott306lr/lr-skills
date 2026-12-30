@@ -528,11 +528,17 @@ def diff(survey: Survey, published: Path) -> int:
         msg = f"the survey has no page yet\n{build_it}"
         raise SurveyError(msg)
     before, after = _page_data(published), _page_data(survey.files.atlas_page)
-    changed = [k for k in sorted({*before, *after}) if before.get(k) != after.get(k)]
+    # What an older page lacks and this one has empty is no change.
+    changed = [
+        name
+        for name in sorted({*before, *after})
+        if (before.get(name) or None) != (after.get(name) or None)
+    ]
     for name in changed:
         a, b = before.get(name), after.get(name)
-        if name == "cards":
-            _diff_cards(cast("_Sections", a or {}), cast("_Sections", b or {}))
+        if name in {"cards", "tables"}:
+            sections = cast("_Sections", a or {}), cast("_Sections", b or {})
+            _diff_sections(name, *sections)
         elif name == "papers":
             _diff_papers(cast("_Works", a or []), cast("_Works", b or []))
         elif isinstance(a or b, list | dict):
@@ -552,11 +558,13 @@ _Sections = dict[str, "list[object] | None"]
 _Works = list[dict[str, str]]
 
 
-def _diff_cards(a: _Sections, b: _Sections) -> None:
+def _diff_sections(name: str, a: _Sections, b: _Sections) -> None:
     for section in sorted({*a, *b}):
         if a.get(section) != b.get(section):
-            count = [len(cards.get(section) or []) for cards in (a, b)]
-            say(f"cards.{section}: {count[0]} → {count[1]} item(s)")
+            before, after = (len(items.get(section) or []) for items in (a, b))
+            # A table is there as lines, whose number says little.
+            how = f"{before} → {after} item(s)" if name == "cards" else "changed"
+            say(f"{name}.{section}: {how}")
 
 
 def _diff_papers(a: _Works, b: _Works) -> None:
