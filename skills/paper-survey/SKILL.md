@@ -24,17 +24,16 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/survey.py" COMMAND DIR ...
 
 `--help` lists the commands, and `COMMAND --help` explains one and its flags. A `next:`
 line in the output has the command to go on with, without that path. DIR is the folder of
-the survey, which the human names (say `./survey-spec-decoding`). The program looks after
-the files in it; you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
+the survey, which the human names. The program looks after the files in it; you write only
+`SUMMARY.md`, `atlas.json` and the text of `notes/`.
 
 **First run `check`**, without a DIR. It says whether the Semantic Scholar (S2) key works.
 If not, stop and tell the human what it said: the README it names has the commands for
-their own terminal. Never ask for the key in the chat, which is kept. If S2 is busy,
-the key is fine: try again later.
+their own terminal. Never ask for the key in the chat, which is kept.
 
-When S2 is busy the program asks again, so searches and traces may take minutes:
-run a long one in the background. When it says `stopped`, S2 did not answer or refused the
-key: tell the human which, and once `check` passes run the `next:` command.
+When S2 is busy the program asks again, which may take minutes: run a long search or trace
+in the background. When it says `stopped`, S2 did not answer or refused the key: tell the
+human which, and once `check` passes run the `next:` command.
 
 ## 1. Agree on the frame
 
@@ -84,7 +83,7 @@ but the must-includes.
 If the question touches tools or practice, start a subagent with the first searches, on
 the output of `brief DIR --web`, for what no citation leads to. It writes `web-sources.md`
 and names papers that several sources rely on. Look these up with `seed --title` before
-the first check-in: none should be missing or graded too low.
+the first check-in.
 
 ## 3. Triage
 
@@ -156,9 +155,9 @@ has, and `show DIR left-out --min-grade 2 --top 15` the closest calls. Say on on
 - two or three searches you would add, and what you would widen. Propose to narrow only
   where the scope or a small survey asks for it, with how many papers that drops.
 
-End with one question that "yes" can answer: whether to go on as you recommend. When the
-human changes something, run `init` first, as a grade counts for the question of its time,
-then `triage`, then `seed`, and go on from the `next:` line.
+End with one question that "yes" can answer. When the human changes something, run `init`
+first, as a grade counts for the question of its time, then `triage`, then `seed`, and go
+on from the `next:` line.
 
 ## 4. Trace, and repeat
 
@@ -215,44 +214,48 @@ question, go back to step 3.
 
 ## 6. Write SUMMARY.md
 
-One coherent account of the field, which tells each paper once after the reading list:
+One coherent account of the field, which tells each paper once:
 
-- **Reading list**, first: the papers for the human to read, in order, from the four kinds
+- **Reading list**, first: what the human should read, in order, from the four kinds
   of step 5. For each, why it matters, what to look for, its date, and whether to read it
-  for the idea, the evidence or the framing.
+  for idea, evidence or framing.
 - **The field**: the answer in short, why it matters, the threads.
-- **State of the art**: what leads today in each setting that matters, by what result,
-  setup and baseline, who measured it (its authors or others), when, and what practice
-  uses. Where results do not compare, say so and name no winner. Without benchmarks: the
-  best supported practice.
+- **State of the art**, first a table: for each setting that matters what leads, by the
+  notes, `web-sources.md` and recent abstracts, closed systems too, with result, baseline,
+  setup, who measured it (its authors or others), date and link. Beneath, only what a
+  table cannot say: what does not compare, which sources contradict each other, what
+  practice uses. Without benchmarks: the best supported practice.
 - **Core papers**: what the field builds on: claim, evidence and whether it held up.
-- **New directions**: what recent papers have started, though it may win nothing yet: what
-  is new, what it could open, its support, above all from a second group, and what stands
-  in its way.
+- **New directions**: what several recent papers of the survey have in common, read in
+  depth or not, though it may win nothing yet: what is new, what it could open, its
+  support, above all from a second group, and what stands in its way. Say so when it rests
+  on a single paper.
 - **Open questions**: where papers disagree and what nobody has tried, best supported
   first, each with what would settle it.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
   grade 4 and up but was not read in depth, what S2 lacks, and what the human changed.
 
-State of the art, New directions and Open questions are numbered lists (`1. **Title.**
-body`, citing notes as `@key`), which the atlas shows as cards. What the web adds goes
-where it bears on the answer, marked "web", with link, date and reliability.
+Beneath that table, and in New directions and Open questions, write numbered lists
+(`1. **Title.** body`), which the atlas shows as cards. Cite a note as `[@key]`, which the
+coverage block makes a link, and all else as `[title](address)`; mark what is from the web,
+with date and reliability, or from an abstract.
 
-Check every number in the first three sections against its source, or mark it as one
-reader's or an abstract's. Abstracts and S2 metadata only filter: counts lag, summaries
-are machine-made, and retractions are not flagged.
+**A number travels with its strongest objection**, the one in its note, and with what
+others measured, where anybody did. Before you write "only", "every" or "none", search the
+survey for the exception.
 
-Hand it over for correction: the reading list, how you graded, and how many papers were
-never read even by title.
+**Have it checked before you hand it over**: give a fresh subagent the output of
+`brief DIR --check`, and correct what it finds, in every section that repeats it. Then
+say how you graded, and how many papers were never read even by title.
 
 ## 7. Atlas, if the human wants a map
 
-`atlas DIR` builds `atlas.html`, an interactive page, and tells how to fill missing views.
-What only you can write goes into `atlas.json`, from the summary, citing note keys
-(`note-find` finds one). `atlas --help` shows its format. Done when it says
-`standard views: all present`. Give the human the path.
+`atlas DIR` builds `atlas.html` and tells how to fill missing views. What only you can
+write goes into `atlas.json`, from the summary, citing note keys (`note-find` finds one).
+`atlas --help` shows its format. Done when it says `standard views: all present`. Give the
+human the path.
 
 **Publish only when asked**, and the page as it is. Before you update a published one,
 save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
-Whatever you publish must credit Semantic Scholar, as the page does. Its abstracts keep
-their own licences.
+Whatever you publish must credit Semantic Scholar, as the page does; abstracts keep their
+own licences.

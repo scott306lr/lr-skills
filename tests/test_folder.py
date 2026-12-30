@@ -106,6 +106,19 @@ def test_a_folder_people_already_have_opens(old: Folder) -> None:
     assert "guarantee:   # one of: lossless | lossy. Lossless is exact.\n" in note
 
 
+def test_a_cited_note_leads_somewhere_in_the_plain_text_too(folder: Folder) -> None:
+    folder.enter(
+        record("p1", "One", arxiv="2601.00001"), record("p2", "Two", doi="10.1/x")
+    )
+    _ = folder.judge("p1 5 A", "p2 5 A")
+    _ = folder.run("note", "p1", "p2")
+    assert "\nhttps://doi.org/10.1/x\n" in folder.run("show", "p2").out
+    out = folder.run("status", "--provenance").out
+    assert "\n[@lovelace2025one]: https://arxiv.org/abs/2601.00001\n[@" in out
+    assert "\n[@lovelace2025two]: https://doi.org/10.1/x\n" in out
+    assert "]: " not in folder.run("status").out
+
+
 def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     papers = {row["paperId"]: row for row in rows(old, "papers.jsonl")}
     edges = rows(old, "edges.jsonl")

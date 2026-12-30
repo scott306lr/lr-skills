@@ -82,10 +82,11 @@ page is detail.
    whatever speaks against the rest. Readers, each with a sub-topic or a few small ones,
    take the full text and fill in a note for each paper. If the web was read, what the
    papers claim is then held against today's documentation.
-5. **Summarize.** You get the reading list, the state of the art in each setting, with who
-   measured it and whether the results compare, the core papers, the new directions that
-   need not win yet, open questions, what stayed unread, and up to which day the survey
-   looked for new work.
+5. **Summarize.** You get the reading list, a table of the state of the art in each
+   setting, with who measured it and what speaks against it, the core papers, the new
+   directions that need not win yet, open questions, what stayed unread, and up to which day
+   the survey looked for new work. Another Claude, which did not write it, checks the state
+   of the art and the new directions against the notes and the papers before you get it.
 6. **Map**, if you want one: a web page with every paper of the survey, on a timeline
    per sub-topic and in a ranked list, with the citation links, the research groups and
    what the web says. Cut it to the papers that matter most, or show them all.

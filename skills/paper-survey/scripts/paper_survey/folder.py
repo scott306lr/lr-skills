@@ -134,6 +134,21 @@ class Paper:
         return int(self.date[:4]) if self.date else None
 
     @property
+    def addresses(self) -> dict[str, str]:
+        """Where to read it, by the name of the site, the best first."""
+        known = (
+            ("arXiv", "https://arxiv.org/abs/", self.arxiv),
+            ("DOI", "https://doi.org/", self.doi),
+            ("S2", "", self.url),
+        )
+        return {name: f"{site}{ident}" for name, site, ident in known if ident}
+
+    @property
+    def address(self) -> str:
+        """The best of them, "" when there is none."""
+        return next(iter(self.addresses.values()), "")
+
+    @property
     def is_set_aside_unread(self) -> bool:
         """Whether a rule gave it its grade, the lowest, and nobody has read even its
         title. Such a grade says what became of the paper, not what it is about."""

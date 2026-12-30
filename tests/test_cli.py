@@ -77,6 +77,7 @@ def test_a_folder_that_is_no_survey_is_refused(
         ("status", "DIR", "--prov"),  # a flag is written out
         ("brief", "DIR"),
         ("brief", "DIR", "A", "--web"),
+        ("brief", "DIR", "--web", "--check"),
     ],
 )
 def test_a_command_line_it_does_not_take_ends_with_2(
@@ -125,7 +126,8 @@ def test_the_examples_of_the_skill_are_taken(folder: Folder) -> None:
 def test_a_prompt_names_commands_that_exist(folder: Folder) -> None:
     folder.enter(record("k1", "A paper"), grade=4, thread="A")
     _ = folder.run("note")
-    for given in (("A",), ("--web",)):
+    _ = (folder.dir / "SUMMARY.md").write_text("# S\n", encoding="utf-8")
+    for given in (("A",), ("--web",), ("--check",)):
         text = folder.run("brief", *given).out
         assert "{{" not in text
         typed = [shlex.split(s) for s in spans(text) if "survey.py" in s]

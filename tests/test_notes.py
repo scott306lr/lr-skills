@@ -818,6 +818,17 @@ def test_a_reader_is_asked_for_references_that_nobody_has_seen(
     assert f"{asked} {key}. End with" in assigned.run("brief", "A").out
 
 
+def test_the_checker_of_the_summary_knows_what_it_rests_on(folder: Folder) -> None:
+    assert "SUMMARY.md to check yet" in folder.run("brief", "--check", code=1).err
+    _ = (folder.dir / "SUMMARY.md").write_text("# S\n", encoding="utf-8")
+    out = folder.run("brief", "--check", "--focus", "Only the first table.").out
+    assert out.startswith("You check a literature survey")
+    here = folder.dir.resolve()
+    assert f"`{here / 'SUMMARY.md'}`" in out
+    assert f"`{here / 'notes'}`, `{here / 'web-sources.md'}`" in out
+    assert "\n\nOnly the first table.\n\n" in out
+
+
 def test_a_brief_names_the_folder_in_full(runner: Runner) -> None:
     here = Folder(Path(), runner)  # a reader works in another folder
     _ = here.run("init", "--thread", "A:Alpha")

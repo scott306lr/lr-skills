@@ -109,15 +109,7 @@ def _facet_hint(facet: Facet) -> str:
 
 def render(p: Paper, config: Config) -> str:
     """A new note for a paper."""
-    links = [
-        f"[**{name}**]({url}{ident})"
-        for name, url, ident in (
-            ("arXiv", "https://arxiv.org/abs/", p.arxiv),
-            ("DOI", "https://doi.org/", p.doi),
-            ("S2", "", p.url),
-        )
-        if ident
-    ]
+    links = [f"[**{name}**]({address})" for name, address in p.addresses.items()]
     facets = "".join(
         f"{name}:   # one of: {_facet_hint(facet)}\n"
         for name, facet in config.facets.items()
@@ -673,6 +665,34 @@ def web_brief(survey: Survey, focus: str) -> int:
     return 0
 
 
+def check_brief(survey: Survey, focus: str) -> int:
+    """Print the prompt for the one who checks the summary."""
+    if not survey.files.summary.is_file():
+        msg = f"there is no {survey.files.summary} to check yet"
+        raise SurveyError(msg)
+    slots = {
+        "FOCUS": focus,
+        "SUMMARY": str(survey.files.summary.resolve()),
+        "WEB_SOURCES": str(survey.files.web_sources.resolve()),
+        "NOTES_DIR": str(survey.files.notes.resolve()),
+    }
+    say(_brief(survey, 3, slots))
+    return 0
+
+
+def say_links(survey: Survey) -> None:
+    """Where each `[@key]` of the summary leads, in the form of Markdown that shows
+    nothing itself."""
+    links = [
+        f"[@{note.key}]: {paper.address}"
+        for note in read_notes(survey)
+        if (paper := survey.get(note.paper_id)) and paper.address
+    ]
+    if links:
+        say("\n".join(["", *links]))
+
+
+# -- find: note keys for card refs ---------------------------------------------
 _HITS_SHOWN = 8
 
 

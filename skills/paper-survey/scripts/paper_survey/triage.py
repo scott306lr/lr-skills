@@ -180,7 +180,8 @@ def _block(survey: Survey, p: Paper) -> str:
         _state(p),
         _mark(survey, p) + p.title,
     ]
-    return f"### {' · '.join(head)}\n{p.about}\n"
+    about = [line for line in (p.about, p.address) if line]
+    return "\n".join([f"### {' · '.join(head)}", *about, ""])
 
 
 def show_papers(survey: Survey, tokens: Sequence[str]) -> int:

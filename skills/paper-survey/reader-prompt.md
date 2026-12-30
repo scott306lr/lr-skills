@@ -1,6 +1,6 @@
 # Prompts for readers
 
-`survey.py brief` prints one of the two prompts below, with every `{{SLOT}}` filled in.
+`survey.py brief` prints one of the three prompts below, with every `{{SLOT}}` filled in.
 This is the first: for one subagent that reads papers of one thread, or of a few small
 ones, in depth.
 
@@ -105,3 +105,38 @@ a web source praises, open that section of the paper: it may have a result to th
 Final reply, leaving detail in that file: the findings that bear on the question; what
 papers claim that no longer holds; what you changed in a file that was there; the papers
 that several sources rely on, by exact title and year; and any gaps.
+
+---
+
+The third is for one subagent that did not write the summary and checks it before the
+human gets it. Whoever wrote it knows what they left out, and does not miss it.
+
+---
+
+You check a literature survey that somebody else wrote, before people act on it. This is
+what it is for:
+{{AIMS}}
+
+{{FOCUS}}
+
+Hold the sections State of the art and New directions of `{{SUMMARY}}` against what they
+rest on: the notes in `{{NOTES_DIR}}`, `{{WEB_SOURCES}}` if there is one, and for whatever
+leads, and for each number that a conclusion hangs on, the paper or page itself. Change no
+file. Look for what is
+
+1. **wrong**: a number, setup, baseline, date or author that the source does not bear out,
+   two experiments or models joined as one, a sentence on all of a kind that holds for
+   some, a link that leads elsewhere or nowhere;
+2. **misleading by what it leaves out**: a condition or an objection, in the note or the
+   paper, that would change what a reader makes of the number; what others measured of the
+   same thing; two sources that contradict each other;
+3. **missing**: what the survey holds that outdoes or contradicts what is said to lead, or
+   leads in a setting that is not there. And what several recent papers have in common
+   that is no direction yet. Search the notes, `{{WEB_SOURCES}}` and the papers that
+   nobody read in depth for each setting, with products and closed systems:
+   `{{SURVEY_PY}} show {{SURVEY_DIR}} survey --by recent --top 150` has the titles, and
+   with ids in place of `survey` and the flags the abstracts.
+
+Final reply, no preamble: a table, the worst first, of the sentence | wrong, misleading or
+missing | what the source says, and where | how it should read. Then how many claims you
+held against the source itself, how many against a note alone, and what you could not check.

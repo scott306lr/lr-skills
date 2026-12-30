@@ -89,6 +89,7 @@ class _Args(Protocol):
     provenance: bool
     # note, brief, note-find, check-notes, atlas-diff, repos
     web: bool
+    check: bool
     focus: str
     texts: list[str]
     page: Path
@@ -263,12 +264,22 @@ def _note(args: _Args, world: World) -> int:
     return notes.scaffold(survey, papers)
 
 
+def _status(args: _Args, world: World) -> int:
+    survey = _open(args, world)
+    code = status.status(survey, provenance=args.provenance)
+    if args.provenance:
+        notes.say_links(survey)
+    return code
+
+
 def _brief(args: _Args, world: World) -> int:
-    if bool(args.threads) == args.web:
-        args.usage.error("give either a THREAD or --web")
+    if [bool(args.threads), args.web, args.check].count(True) != 1:
+        args.usage.error("give one of THREAD, --web and --check")
     survey = _open(args, world)
     if args.web:
         return notes.web_brief(survey, args.focus)
+    if args.check:
+        return notes.check_brief(survey, args.focus)
     return notes.reader_brief(survey, args.threads, args.focus)
 
 
@@ -621,9 +632,7 @@ def parser() -> argparse.ArgumentParser:
     p = add(
         "status",
         "DIR [flags]",
-        lambda args, world: status.status(
-            _open(args, world), provenance=args.provenance
-        ),
+        _status,
         "say where the survey stands and what comes next",
     )
     _ = p.add_argument(
@@ -666,7 +675,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p = add(
         "brief",
-        "DIR (THREAD ... | --web) [--focus TEXT]",
+        "DIR (THREAD ... | --web | --check) [--focus TEXT]",
         _brief,
         "print the prompt for one reader",
         "It covers the notes of these threads that are not read in depth yet.",
@@ -674,6 +683,9 @@ def parser() -> argparse.ArgumentParser:
     _ = p.add_argument("threads", nargs="*", metavar="THREAD")
     _ = p.add_argument(
         "--web", action="store_true", help="for sources that are no papers, instead"
+    )
+    _ = p.add_argument(
+        "--check", action="store_true", help="for one who checks the summary, instead"
     )
     _ = p.add_argument(
         "--focus",
