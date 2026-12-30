@@ -15,7 +15,6 @@ This is for developers and is not part of the skill.
 uv run python -m evals quick                 # 15 small train reviews, a minute
 uv run python -m evals full                  # the 91 train reviews, 17 minutes
 uv run python -m evals compare OLD.json NEW.json
-uv run python -m evals folder DIR            # your own survey, which is only read
 
 uv run python -m evals sheet REVIEW          # papers for Claude to grade
 uv run python -m evals grades                # the grades against the experts
@@ -33,9 +32,9 @@ drive that version and to have its `STOP_RULE`. The branch `evals-75f7108` has t
 `75f7108`, with the folder as it was at `cfe4602`. Its results still compare with those
 made here.
 
-**Do not run `full --split test` again.** It was used twice: at `be9af5f` for the final
+**The test split is spent, so do not bring back a way to run it.** It was used twice: at `be9af5f` for the final
 numbers of that version, and once more for [the choice of the text
-model](#the-choice-of-the-text-model). It is spent, and a later choice needs new data.
+model](#the-choice-of-the-text-model). A later choice needs new data.
 
 ## How the order is measured
 
@@ -538,5 +537,3 @@ so what both overlook does not show.
 - Experts decided on full texts, by strict criteria. A survey takes a paper for being
   useful, and has grades where this has yes and no.
 - Citation counts are those of 2026, not of when the review was made.
-- Of your own survey only the papers that someone judged are used. You judged them in
-  the order of the program, which favors it.

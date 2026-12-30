@@ -149,20 +149,20 @@ def report(results: Results) -> str:
     about = (
         f"Program {results['program']} on {results['data']}. {len(reviews)} review(s)"
     )
-    parts = [
-        f"{about} of {papers} papers, {included} of them included. {protocol}.",
-        table(
-            f"In % of the papers to read, {_INTERVAL}:",
-            ["reviews", "n", *(m.name for m in MEASURES)],
-            [
-                [name, str(len(some)), *(of(some, m) for m in MEASURES)]
-                for name, some in _groups(reviews)
-            ],
-        ),
-    ]
-    if len(reviews) > 1:
-        parts.append(_stopping(reviews))
-    return "\n\n".join(parts)
+    return "\n\n".join(
+        [
+            f"{about} of {papers} papers, {included} of them included. {protocol}.",
+            table(
+                f"In % of the papers to read, {_INTERVAL}:",
+                ["reviews", "n", *(m.name for m in MEASURES)],
+                [
+                    [name, str(len(some)), *(of(some, m) for m in MEASURES)]
+                    for name, some in _groups(reviews)
+                ],
+            ),
+            _stopping(reviews),
+        ]
+    )
 
 
 def compare(old: Results, new: Results) -> str:

@@ -120,11 +120,12 @@ def test_an_answer_that_is_not_one_grade_for_each_is_refused(
 def test_the_command_scores_every_grader(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "keys").mkdir()
+    folder = tmp_path / "grades"
+    (folder / "keys").mkdir(parents=True)
     for name in ("ab12", "cd34"):  # two sheets of one review
-        _ = (tmp_path / "keys" / f"{name}.json").write_text(json.dumps(KEY), "utf-8")
+        _ = (folder / "keys" / f"{name}.json").write_text(json.dumps(KEY), "utf-8")
     with pytest.raises(ValueError, match="no grades in"):
-        _ = command.main(["grades", "--dir", str(tmp_path)])
+        _ = command.main(["grades"], tmp_path)
     answers = {
         "ab12.a": (5, 3, 3, 1),
         "ab12.v5.6": (5, 1, 4, 1),
@@ -132,8 +133,8 @@ def test_the_command_scores_every_grader(
     }
     for name, grades in answers.items():
         lines = "".join(f"p{n:03} {grade}\n" for n, grade in enumerate(grades, 1))
-        _ = (tmp_path / f"{name}.txt").write_text(f"{lines}\n", "utf-8")
-    assert command.main(["grades", "--dir", str(tmp_path)]) == 0
+        _ = (folder / f"{name}.txt").write_text(f"{lines}\n", "utf-8")
+    assert command.main(["grades"], tmp_path) == 0
     rows = [
         line.strip("| ").split(" | ")
         for line in capsys.readouterr().out.splitlines()

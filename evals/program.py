@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,14 +33,13 @@ from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.world import World
 
 from evals import ROOT
-from evals.simulation import Corpus, Paper, Review
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Mapping
 
     from paper_survey.s2 import S2Paper
 
-    from evals.simulation import Lots
+    from evals.simulation import Corpus, Lots, Paper
 
 # The grade of a paper by its label. The citations of an included one are followed.
 _GRADES = {True: TO_TRACE, False: IN_SURVEY - 1}
@@ -204,16 +203,6 @@ def rules_in(skill: str) -> str:
     raise ValueError(msg)
 
 
-@contextmanager
-def _opened(folder: Path) -> Generator[Survey]:
-    """A survey that is only read: opening one leaves a lock in it, so this opens a
-    copy."""
-    with TemporaryDirectory(prefix="paper-survey-evals-") as copy:
-        skip = shutil.ignore_patterns(".cache", "notes", "*.html")
-        _ = shutil.copytree(folder, copy, ignore=skip, dirs_exist_ok=True)
-        yield Survey.open(Path(copy), _world())
-
-
 @dataclass(frozen=True)
 class Held:
     """A paper in a survey folder, and what became of it."""
@@ -228,8 +217,12 @@ class Held:
 
 
 def read_papers(folder: Path) -> list[Held]:
-    """All papers of a survey folder."""
-    with _opened(folder) as survey:
+    """All papers of a survey folder, which is only read: opening one leaves a lock in
+    it, so this opens a copy."""
+    with TemporaryDirectory(prefix="paper-survey-evals-") as copy:
+        skip = shutil.ignore_patterns(".cache", "notes", "*.html")
+        _ = shutil.copytree(folder, copy, ignore=skip, dirs_exist_ok=True)
+        survey = Survey.open(Path(copy), _world())
         return [
             Held(
                 p.title,
@@ -242,28 +235,3 @@ def read_papers(folder: Path) -> list[Held]:
             )
             for p in survey.papers.values()
         ]
-
-
-def read_survey(folder: Path) -> Review:
-    """The papers of a survey folder that someone judged, as a review to screen
-    again."""
-    with _opened(folder) as survey:
-        judged = {
-            p.id
-            for p in survey.inside
-            if p.grade is not None and not p.is_set_aside_unread
-        }
-        return Review(
-            name=folder.resolve().name,
-            domain="",
-            field="",
-            corpus=Corpus(
-                papers=tuple(
-                    Paper(p.id, p.title, p.abstract, p.year, p.cites)
-                    for p in survey.papers.values()
-                    if p.id in judged
-                ),
-                citations=tuple(c for c in survey.citations if judged.issuperset(c)),
-            ),
-            included=frozenset(judged & {p.id for p in survey.graded(IN_SURVEY)}),
-        )

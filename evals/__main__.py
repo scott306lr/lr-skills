@@ -12,65 +12,41 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from evals import frames, grades, program, recall, synergy
 from evals.report import Results, compare, report
-from evals.run import MOST_WORKERS, measure
+from evals.run import measure
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-_QUICK_STARTS, _FULL_STARTS = 3, 5
-_GRADES = synergy.CACHE / "grades"
+# The runs of a review, each from other known papers, and which reviews there are.
+_RUNS = {"quick": (3, synergy.QUICK), "full": (5, ())}
 
 
 class _Args(Protocol):
     command: str
-    split: synergy.Split
     records: synergy.Records
     review: str
     dir: Path
     old: Path
     new: Path
-    starts: int
-    workers: int
-    out: Path | None
 
 
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m evals", description=__doc__)
     commands = ap.add_subparsers(dest="command", required=True)
-    runs = {
-        "quick": ("a few small reviews of the train split", _QUICK_STARTS),
-        "full": ("a whole split", _FULL_STARTS),
-        "folder": ("a survey of yours, which is only read", _FULL_STARTS),
-    }
-    for name, (what, starts) in runs.items():
-        p = commands.add_parser(name, help=f"screen {what}")
-        _ = p.add_argument("--starts", type=int, default=starts, help="per review")
-        _ = p.add_argument("--workers", type=int, default=MOST_WORKERS)
-        _ = p.add_argument("--out", type=Path, help="the file for the results")
-        if name == "folder":
-            _ = p.add_argument("dir", type=Path)
-        else:
-            _ = p.add_argument(
-                "--records",
-                choices=["open", "all"],
-                default="open",
-                help="all: also those without an abstract",
-            )
-    full = commands.choices["full"]
-    _ = full.add_argument(
-        "--split",
-        choices=["train", "test"],
-        default="train",
-        help="test: spent on the final numbers, so do not run it again",
-    )
+    for name, what in (("quick", "a few small reviews"), ("full", "all reviews")):
+        p = commands.add_parser(name, help=f"screen {what} in the order of the program")
+        _ = p.add_argument(
+            "--records",
+            choices=["open", "all"],
+            default="open",
+            help="all: also those without an abstract",
+        )
     p = commands.add_parser("compare", help="compare two files of results")
     _ = p.add_argument("old", type=Path)
     _ = p.add_argument("new", type=Path)
     p = commands.add_parser("sheet", help="papers of a review for Claude to grade")
     _ = p.add_argument("review", choices=list(frames.GRADES))
-    _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where it goes")
-    p = commands.add_parser("grades", help="hold the grades against the experts")
-    _ = p.add_argument("--dir", type=Path, default=_GRADES, help="where they are")
+    _ = commands.add_parser("grades", help="hold the grades against the experts")
     p = commands.add_parser("recall", help="what a finished survey has of a review")
     _ = p.add_argument("review", choices=list(frames.SURVEYS))
     _ = p.add_argument("dir", type=Path, help="the survey, which is only read")
@@ -81,48 +57,46 @@ def _read(path: Path) -> Results:
     return cast("Results", json.loads(path.read_text(encoding="utf-8")))
 
 
-def _screen(args: _Args) -> str:
+def _screen(which: str, records: synergy.Records, cache: Path) -> str:
     """Measure the order of the program on reviews, and keep the results."""
-    if args.command == "folder":
-        reviews = [program.read_survey(args.dir)]
-        data = f"survey {reviews[0].name}"
-    elif args.command == "quick":
-        reviews = synergy.Synergy().reviews("train", args.records, synergy.QUICK)
-        data = f"SYNERGY+ {synergy.VERSION} quick, {args.records} records"
-    else:
-        reviews = synergy.Synergy().reviews(args.split, args.records)
-        data = f"SYNERGY+ {synergy.VERSION} {args.split}, {args.records} records"
-    results = measure(data, reviews, args.starts, args.workers)
+    starts, only = _RUNS[which]
+    reviews = synergy.Synergy(cache).reviews(records, only)
+    # Files with another name for the same data would not compare.
+    some = "quick" if only else "train"
+    data = f"SYNERGY+ {synergy.VERSION} {some}, {records} records"
+    results = measure(data, reviews, starts)
     # The time keeps apart what the rest does not, such as two changes not committed.
     when = time.strftime("%Y%m%d-%H%M%S")
-    label = "-".join([data, results["program"], when])
+    label = f"{data}-{results['program']}-{when}"
     slug = "-".join(label.replace("+", " plus ").replace(",", "").split()).lower()
-    out = args.out or synergy.CACHE / "results" / f"{slug}.json"
+    out = cache / "results" / f"{slug}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     _ = out.write_text(json.dumps(results), encoding="utf-8")
     return f"{report(results)}\n\nResults: {out}"
 
 
-def _draw(args: _Args) -> str:
-    [review] = synergy.Synergy().reviews("train", "open", [args.review])
-    path = grades.draw(review, frames.GRADES[args.review], args.dir)
-    return f"Sheet: {path}\nGrades go to: {args.dir / path.stem}.GRADER.txt"
+def _draw(name: str, cache: Path) -> str:
+    [review] = synergy.Synergy(cache).reviews("open", [name])
+    folder = cache / "grades"
+    path = grades.draw(review, frames.GRADES[name], folder)
+    return f"Sheet: {path}\nGrades go to: {folder / path.stem}.GRADER.txt"
 
 
-def main(argv: Sequence[str]) -> int:
+def main(argv: Sequence[str], cache: Path = synergy.CACHE) -> int:
+    """Run a command. The data, the grades and the results are in the folder `cache`."""
     args = cast("_Args", cast("object", parser().parse_args(argv)))
     match args.command:
         case "compare":
             text = compare(_read(args.old), _read(args.new))
         case "sheet":
-            text = _draw(args)
+            text = _draw(args.review, cache)
         case "grades":
-            text = grades.report(grades.read(args.dir))
+            text = grades.report(grades.read(cache / "grades"))
         case "recall":
-            experts = synergy.Synergy().experts(args.review)
+            experts = synergy.Synergy(cache).experts(args.review)
             text = recall.report(experts, program.read_papers(args.dir))
         case _:
-            text = _screen(args)
+            text = _screen(args.command, args.records, cache)
     _ = sys.stdout.write(text + "\n")
     return 0
 

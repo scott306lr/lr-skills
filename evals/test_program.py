@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -16,15 +16,13 @@ from evals.program import (
     Held,
     ProgramOrder,
     read_papers,
-    read_survey,
     telling_title,
 )
 from evals.simulation import Corpus
-from evals.support import paper
+from evals.support import Site, paper
+from evals.synergy import Synergy
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from evals.report import Results
     from evals.simulation import Review
 
@@ -96,30 +94,16 @@ def survey(tmp_path: Path, review: Review) -> Path:
     return tmp_path / "survey"
 
 
-def test_a_survey_is_a_review_of_its_judged_papers(survey: Path) -> None:
+def test_a_survey_is_only_read(survey: Path) -> None:
     before = {p: p.stat().st_mtime_ns for p in survey.rglob("*")}
-    review = read_survey(survey)
+    assert len(read_papers(survey)) == 50
     assert {p: p.stat().st_mtime_ns for p in survey.rglob("*")} == before
-    titles = {p.id: p.title for p in review.corpus.papers}
-    assert sorted(titles[pid] for pid in review.included) == [
-        f"frogs and ponds in{n}" for n in range(5)
-    ]
-    assert len(titles) == 10
-    assert len(review.corpus.citations) == 4
 
 
-def test_papers_that_a_rule_set_aside_have_no_label(survey: Path) -> None:
-    unread = shutil.copytree(survey, survey.with_name("unread"))
-    for folder, how, judged in ((survey, "--reviewed", 50), (unread, "--early", 10)):
-        assert cli.main(["set-aside", str(folder), how], World()) == 0
-        assert len(read_survey(folder).corpus.papers) == judged
-
-
-def test_papers_from_outside_the_years_are_no_part_of_a_survey(survey: Path) -> None:
+def test_papers_from_outside_the_years_are_told_apart(survey: Path) -> None:
     assert not any(p.is_outside for p in read_papers(survey))
     assert cli.main(["init", str(survey), "--years", "2021-"], World()) == 0
     assert all(p.is_outside for p in read_papers(survey))
-    assert not read_survey(survey).corpus.papers
 
 
 @pytest.mark.parametrize(("length", "works"), [(23, 2), (24, 1)])
@@ -150,16 +134,18 @@ def test_the_papers_of_a_survey_come_with_what_became_of_them(survey: Path) -> N
         assert replace(papers[title], title="") == fate
 
 
-def test_the_commands_measure_a_survey_and_compare(
-    survey: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_the_commands_measure_all_reviews_and_compare(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    out = tmp_path / "results.json"
-    options = ["--starts", "2", "--workers", "1", "--out", str(out)]
-    assert command.main(["folder", str(survey), *options]) == 0
+    # What the first run downloads, the commands find in the folder.
+    _ = Synergy(tmp_path, Site("Clark_2022").get).reviews("open")
+    assert command.main(["full"], tmp_path) == 0
     said = capsys.readouterr().out
-    assert "1 review(s) of 10 papers, 5 of them included. starts 2" in said
-    # Two of the included papers are known, and as many others: 6 are left to read.
-    kept = cast("Results", json.loads(out.read_text("utf-8")))
-    assert [run["unread"] for run in kept["reviews"][0]["runs"]["program"]] == [6, 6]
-    assert command.main(["compare", str(out), str(out)]) == 0
-    assert "| 0.0 0:0 |" in capsys.readouterr().out
+    assert "2 review(s) of 8 papers, 6 of them included. starts 5" in said
+    out = said.rpartition("Results: ")[2].strip()
+    # Of the three included papers one is known, and so is the other one.
+    kept = cast("Results", json.loads(Path(out).read_text("utf-8")))
+    runs = kept["reviews"][0]["runs"]["program"]
+    assert [run["unread"] for run in runs] == [2] * 5
+    assert command.main(["compare", out, out], tmp_path) == 0
+    assert "| 0.0 [0.0, 0.0] 0:0 |" in capsys.readouterr().out

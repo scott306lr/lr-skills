@@ -42,12 +42,11 @@ _FORMAT = 2
 CACHE = Path.home() / ".cache" / "paper-survey-evals"
 _DOWNLOADS = 4  # at a time, to be polite
 
-Split = Literal["train", "test"]
 # Which records of a review: the open-access ones that have an abstract, which are the
 # official benchmark, or all that the experts saw. The rest have only a title here.
 Records = Literal["open", "all"]
 
-# synergy_dataset/splits.py
+# synergy_dataset/splits.py. These are spent: README.md says on what.
 _TEST = frozenset(
     {
         "Abgaz_2023",
@@ -256,23 +255,20 @@ class Synergy:
         self._folder: Path = folder / f"synergy-plus-{VERSION}-format-{_FORMAT}"
         self._get: Callable[[str], bytes] = get
 
-    def reviews(
-        self, split: Split, which: Records, only: Collection[str] = ()
-    ) -> list[Review]:
-        """The reviews of a split, or `only` these of it, without those that have too
-        few included records. Downloads those that are not there yet, and no others."""
+    def reviews(self, which: Records, only: Collection[str] = ()) -> list[Review]:
+        """The reviews of the train split, or `only` these of it, without those that
+        have too few included records. Downloads those that are not there yet, and
+        no others."""
         files = self._files()
         names = sorted(
-            name
-            for name in files
-            if (name in _TEST) == (split == "test") and (not only or name in only)
+            name for name in files if name not in _TEST and (not only or name in only)
         )
         self._fetch_missing(names, files)
         loaded = (self._load(name, which) for name in names)
         return [r for r in loaded if len(r.included) >= _MIN_INCLUDED]
 
     def experts(self, name: str) -> Experts:
-        """What a review of either split included, with or without an abstract."""
+        """What a review included, with or without an abstract."""
         self._fetch_missing([name], self._files())
         kept = self._kept(name)
         included = (r for r in kept["records"] if r["included"])

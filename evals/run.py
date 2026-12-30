@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
-MOST_WORKERS = 16  # the machine is shared
+_WORKERS = 16  # the machine is shared
 _NEWS = 100  # runs between two lines of progress
 
 
@@ -23,15 +23,10 @@ def _screen(review: Review, start: int) -> Run:
     return screen(review, program.ProgramOrder, start)
 
 
-def measure(
-    data: str,
-    reviews: Sequence[Review],
-    starts: int,
-    workers: int,
-) -> Results:
+def measure(data: str, reviews: Sequence[Review], starts: int) -> Results:
     """Screen every review from every start."""
     version = program.version()
-    with ProcessPoolExecutor(min(workers, MOST_WORKERS)) as pool:
+    with ProcessPoolExecutor(_WORKERS) as pool:
         jobs = {
             (review.name, start): pool.submit(_screen, review, start)
             # The largest first, so that none is left to run alone at the end.
