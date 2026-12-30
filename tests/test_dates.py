@@ -122,8 +122,9 @@ def test_a_title_marks_a_work_by_the_year_of_any_of_its_records(
     title = "A title that is long enough to tell a work"
     folder.enter({**PREPRINT, "title": title}, {**PRINTED, "title": title})
     _ = folder.run("merge", "jour", "pre")
-    again = [record("a", title, date="2025-06-01"), record("b", title, year=2024)]
-    outside.hits["q"] = [*again, record("c", title, year=2020)]
+    # Each names another author first, so that the year alone tells.
+    others = (("a", 2025), ("b", 2024), ("c", 2020))
+    outside.hits["q"] = [record(pid, title, year, by=pid) for pid, year in others]
     _ = folder.run("seed", "--query", "q")
     assert set(folder.papers()) == {"jour", "c"}
 
@@ -159,7 +160,8 @@ def test_a_near_title_from_the_year_beside_that_of_any_record_is_one_to_check(
     title = "A title that is long enough to tell a work"
     folder.enter({**PREPRINT, "title": title}, {**PRINTED, "title": title})
     folder.enter(
-        record("near", f"{title} by", year=2026), record("far", f"{title}s", 2022)
+        record("near", f"{title} by", year=2026, by="B B"),
+        record("far", f"{title}s", 2022, by="C C"),
     )
     _ = folder.run("merge", "pre", "jour")
     out = folder.run("dupes").out

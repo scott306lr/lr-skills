@@ -374,14 +374,16 @@ def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
 
 # -- records of one work -------------------------------------------------------------
 def dupes(survey: Survey, apart: Sequence[str]) -> int:
-    """Report the papers that are one work, and those that may be, once those that are
-    `apart` are noted."""
+    """Report the papers that are one work, and those that may be. Or note that those
+    that are `apart` are not, which leaves the other groups as they were reported."""
     if apart:
         papers = survey.find_all(apart)
         if len(papers) == 1:
             msg = "name the papers of a group that are works of their own, two or more"
             raise SurveyError(msg)
         survey.keep_apart(papers)
+        say(f"noted that these {len(papers)} are works of their own")
+        return 0
 
     def report(same: Duplicates) -> list[str]:
         say(f"{same.reason}:")
@@ -390,7 +392,9 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
         return [survey.short_id(p) for p in same.papers]
 
     certain = survey.duplicates()
-    say(f"# {len(certain)} group(s) with one arXiv id, DOI, or title and year")
+    say(
+        f"# {len(certain)} group(s) with one arXiv id, DOI, or title and year or author"
+    )
     for same in certain:
         _ = report(same)
     if certain:

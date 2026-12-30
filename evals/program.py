@@ -180,8 +180,8 @@ def _sent(pid: str, p: Paper) -> S2Paper:
 def telling_title(title: str) -> str:
     """The same for titles that name one work, and "" for one too short to tell."""
     plain = normal_title(title)
-    # The program also asks for one year. That is left out here, as a preprint and what
-    # came of it, or two sources, often differ in it.
+    # The program also asks for one year or one first author. That is left out here, as
+    # the data has no authors, and a preprint and what came of it often differ in years.
     return plain if len(plain) >= TELLING_TITLE else ""
 
 

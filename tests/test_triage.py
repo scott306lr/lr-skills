@@ -13,7 +13,7 @@ from tests.support import Folder, commands_in, record
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from tests.support import Record, Result, Runner
+    from tests.support import Outside, Record, Result, Runner
 
 KEEP = record("k1", "Keep paper number one with title")
 
@@ -1061,7 +1061,7 @@ def test_duplicates_are_reported(doubled: Folder) -> None:
     done = doubled.run("dupes")
     assert (
         done.out
-        == f"""# 1 group(s) with one arXiv id, DOI, or title and year
+        == f"""# 1 group(s) with one arXiv id, DOI, or title and year or author
 arxiv:2401.1:
   dup22|2025|10|5 p2 A|same paper under two ids for testing
   keep1|2025|10|1 p1|Same Paper Under Two Ids For Testing
@@ -1202,15 +1202,51 @@ def test_a_doi_or_a_long_title_and_its_year_mark_duplicates(folder: Folder) -> N
     folder.enter({**record("a2", "The same, renamed"), "externalIds": arxiv})
     folder.enter(record("t1", "Sorting: a Survey of Everything"))
     folder.enter(record("t2", "Sorting, A Survey Of Everything"))
-    folder.enter(record("t3", "Sorting, A Survey Of Everything", year=2020))
+    folder.enter(record("t3", "Sorting, A Survey Of Everything", 2020, by="B B"))
     folder.enter(record("s1", "Mixture-of-Experts"), record("s2", "Mixture of Experts"))
     done = folder.run("dupes")
     certain, similar = done.out.split("next: ", 1)
     assert "# 3 group(s)" in certain
     found = set(re.findall(r"^  (\w\d)\|", certain, re.MULTILINE))
     assert found == {"a1", "a2", "d1", "d2", "t1", "t2"}
-    # What is certain is not asked about again; a year far off is no near miss.
-    assert "# 0 group(s)" in similar
+    # What is certain is not asked about again. One title of two authors is.
+    assert "# 2 group(s)" in similar
+    assert "arxiv" not in similar
+
+
+def test_a_long_title_and_its_first_author_mark_a_work_whatever_the_year(
+    folder: Folder, outside: Outside
+) -> None:
+    title = "Sorting: a Survey of Everything"
+    folder.enter(record("talk", title, 2015), grade=4)
+    nobody: Record = {**record("none", title, 2010), "authors": []}
+    outside.hits["q"] = [
+        record("article", title.upper(), 2017, by="A. Lovelace"),
+        record("other", title, 2020, by="Grace Hopper"),
+        *(nobody, {**nobody, "paperId": "nil", "year": 2011}),
+    ]
+    _ = folder.run("seed", "--query", "q")
+    assert set(folder.papers()) == {"talk", "other", "none", "nil"}
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "The Journal of Sorting Sorting Out the Order of Everything",
+        "Sorting Out the Order of Everything: Lessons of Ten Years",
+    ],
+)
+@pytest.mark.parametrize(
+    ("author", "reported"), [("A Lovelace", 1), ("", 1), ("Grace Hopper", 0)]
+)
+def test_a_title_inside_another_is_reported_unless_the_authors_differ(
+    folder: Folder, other: str, author: str, reported: int
+) -> None:
+    folder.enter(record("p1", "Sorting out the order of everything", 2010))
+    folder.enter({**record("p2", other, 2020), "authors": [{"name": author}]})
+    out = folder.run("dupes").out
+    assert f"# {reported} group(s) that may be one work" in out
+    assert out.count("one title is in the other:\n") == reported
 
 
 def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> None:
@@ -1257,23 +1293,25 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     folder.enter(
         record("aa", title.format("for"), 2026, cites=20),
         record("bb", title.format("to Refine"), 2025),
-        record("cc", title.format("to Refine") + "!", 2021),
+        record("cc", title.format("to Refine") + "!", 2021, by="B B"),
         record("dd", "A completely different paper about expert offloading", 2025),
     )
     out = folder.run("dupes").out
-    assert "# 1 group(s) that may be one work" in out
+    assert "# 2 group(s) that may be one work" in out
     assert re.search(r"^titles 0\.\d{3} alike:\n  aa\|", out, re.MULTILINE)
+    # Of one title the year does not matter.
+    assert re.search(r"^titles 1\.000 alike:\n  bb\|.*\n  cc\|", out, re.MULTILINE)
     assert f"next: survey.py merge {folder.dir} aa bb  # if they are one work" in out
     _ = folder.judge("bb 4")
     assert f"merge {folder.dir} bb aa " in folder.run("dupes").out
     assert "nothing to fold" in folder.run("merge").out
     assert len(folder.papers()) == 4
-    undated = {**record("ee", title.format("for") + "?"), "year": None}
+    undated = {**record("ee", title.format("for") + "?", by="E E"), "year": None}
     folder.enter(undated)
     # Any year may be the year of ee. The most alike come first.
     commands = commands_in(folder.run("dupes").out)
     pairs = [set(ids) for command, _, *ids in commands if command == "merge"]
-    assert pairs[0] == {"aa", "ee"}
+    assert {"aa", "ee"} in pairs[:2]
     assert sum("ee" in pair for pair in pairs) == 3
 
 
@@ -1349,7 +1387,8 @@ def test_papers_that_were_found_to_be_two_works_are_not_reported_again(
     assert apart in commands_in(folder.run("dupes").out)
     # Two of the group are one work, and the other is not.
     _ = folder.run("merge", "a1", "a2")
-    assert "# 0 group(s) that may be" in folder.run("dupes", "--apart", "a2", "a3").out
+    noted = "noted that these 2 are works of their own\n"
+    assert folder.run("dupes", "--apart", "a2", "a3").out == noted
     assert "# 0 group(s) that may be" in folder.run("dupes").out
     # A record that nobody has compared with them is.
     folder.enter(named("a4", "AdaServe: Extended Version"))
@@ -1361,7 +1400,8 @@ def test_two_works_with_one_title_are_not_folded(folder: Folder) -> None:
     title = "Editorial of the Special Issue on Testing"
     folder.enter(record("a1", title), record("a2", title))
     assert "# 1 group(s) with one arXiv id" in folder.run("dupes").out
-    assert "# 0 group(s) with one" in folder.run("dupes", "--apart", "a1", "a2").out
+    _ = folder.run("dupes", "--apart", "a1", "a2")
+    assert "# 0 group(s) with one" in folder.run("dupes").out
     assert "nothing to fold" in folder.run("merge").out
     assert set(folder.papers()) == {"a1", "a2"}
 

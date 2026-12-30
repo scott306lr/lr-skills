@@ -44,6 +44,7 @@ def record(
     cites: int = 10,
     doi: str = "",
     date: str | None = None,
+    by: str = "Ada Lovelace",
 ) -> Record:
     """A paper as Semantic Scholar sends it. A `date` goes before the year."""
     ids = {"ArXiv": arxiv, "DOI": doi}
@@ -54,7 +55,7 @@ def record(
         "publicationDate": date,
         "citationCount": cites,
         "authors": [
-            {"authorId": "1", "name": "Ada Lovelace"},
+            {"authorId": "1", "name": by},
             {"authorId": "2", "name": "Alan Turing"},
         ],
         "abstract": f"Abstract of {title}.",

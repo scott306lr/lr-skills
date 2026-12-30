@@ -1002,7 +1002,9 @@ _SHORT = 8
 
 def _identity(p: Paper) -> list[str]:
     """Keys that mark two S2 records as the same work (S2 sometimes issues several
-    paperIds for one arXiv paper, or for a paper and its renamed revision)."""
+    paperIds for one arXiv paper, or for a paper and its renamed revision). One title is
+    one work when the year or the first author is the same too: an article may follow
+    the talk after years, and one record may lack its authors or its year."""
     keys: list[str] = []
     if p.arxiv:
         keys.append("arxiv:" + p.arxiv.lower())
@@ -1011,15 +1013,22 @@ def _identity(p: Paper) -> list[str]:
     title = normal_title(p.title)
     if len(title) >= TELLING_TITLE:
         keys += [f"title:{title}:{year}" for year in years_in(p.dates) or (None,)]
+        if author := _first_author(p):
+            keys.append(f"title:{title}:{author}")
     return keys
 
 
+def _first_author(p: Paper) -> str:
+    """The surname, as S2 may have the first names or their initials. "" when nobody
+    knows."""
+    return normal_title((p.authors[0].split() or [""])[-1]) if p.authors else ""
+
+
 def _own_name(p: Paper) -> tuple[str, str] | None:
-    """What a paper calls its work, before the colon of the title, and the surname of
-    its first author. Both outlive a new title. None when it lacks one."""
+    """What a paper calls its work, before the colon of the title, and its first
+    author. Both outlive a new title. None when it lacks one."""
     name, colon, _ = p.title.partition(":")
-    surname = (p.authors[0].split() or [""])[-1] if p.authors else ""
-    own = normal_title(name), normal_title(surname)
+    own = normal_title(name), _first_author(p)
     return own if colon and all(own) else None
 
 
@@ -2218,10 +2227,10 @@ class Survey:
     # Entering a paper folds the duplicates it can prove. These are for the rest:
     # nodes older than that check, and records whose titles or ids differ.
     def duplicates(self) -> list[Duplicates]:
-        """Papers that share an arXiv id, a DOI, or a title and year. The reason is
-        what they share. Two groups may have a paper in common; merging each folds
-        them all into one, since a merged paper still goes by its old id. Those that
-        are known to be apart are no group."""
+        """Papers that share an arXiv id, a DOI, or a title and its year or first
+        author. The reason is what they share. Two groups may have a paper in common;
+        merging each folds them all into one, since a merged paper still goes by its old
+        id. Those that are known to be apart are no group."""
         holders: dict[str, list[Paper]] = {}
         for p in self._papers.values():
             for key in _identity(p):
@@ -2241,8 +2250,11 @@ class Survey:
         """Papers that may be one work, to check by hand, without those that
         `duplicates` is certain of and those known to be apart: first the groups with
         one name before the colon of the title and one first author, as a retitled
-        preprint has. Then pairs whose titles are at least `threshold` similar (0-1)
-        and that have a year each that is equal or adjacent, the most similar first.
+        preprint has. Then pairs with one title, and those whose titles are at least
+        `threshold` similar (0-1) and that have a year each that is equal or adjacent,
+        the most similar first. Then pairs where all of one title is in the other, as
+        when S2 took the name of the journal into it or lost the subtitle, unless they
+        have first authors who differ: a title is often in that of another work.
 
         A group of which every paper is out of the survey is not worth a check, and late
         in a survey these are nearly all. But two that the survey cites may be one hub,
@@ -2290,24 +2302,38 @@ class Survey:
             for word in words[pid]:
                 having.setdefault(word, []).append(pid)
         years = {pid: years_in(self._papers[pid].dates) for pid in titles}
-        pairs: list[tuple[float, str, str]] = []
+        authors = {pid: _first_author(self._papers[pid]) for pid in titles}
+        alike: list[tuple[float, str, str]] = []
+        inside: list[tuple[str, str]] = []
         for a, title_a in titles.items():
             # Only pairs that share one of a title's three rarest words are compared,
             # so a 4,750-paper survey takes thousands of comparisons, not millions.
             rare = sorted(words[a], key=lambda w: (len(having[w]), w))[:3]
             matcher = difflib.SequenceMatcher(None, "", title_a)
-            for b in {b for word in rare for b in having[word] if b > a}:
-                if years[a] and years[b] and not _are_near(years[a], years[b]):
+            for b in {b for word in rare for b in having[word] if b != a}:
+                title_b = titles[b]
+                if title_a in title_b and (
+                    authors[a] == authors[b] or not (authors[a] and authors[b])
+                ):
+                    inside.append((a, b))
+                if b < a or (
+                    title_a != title_b
+                    and years[a]
+                    and years[b]
+                    and not _are_near(years[a], years[b])
+                ):
                     continue
-                matcher.set_seq1(titles[b])
+                matcher.set_seq1(title_b)
                 if (
                     matcher.real_quick_ratio() >= threshold
                     and matcher.quick_ratio() >= threshold
                     and matcher.ratio() >= threshold
                 ):
-                    pairs.append((matcher.ratio(), a, b))
-        for ratio, a, b in sorted(pairs, key=lambda pair: -pair[0]):
+                    alike.append((matcher.ratio(), a, b))
+        for ratio, a, b in sorted(alike, key=lambda pair: -pair[0]):
             add(f"titles {ratio:.3f} alike", (self._papers[a], self._papers[b]))
+        for a, b in inside:
+            add("one title is in the other", (self._papers[a], self._papers[b]))
         return out
 
     def _apart(self) -> list[frozenset[Paper]]:
