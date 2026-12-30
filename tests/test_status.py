@@ -332,6 +332,7 @@ def test_a_merge_changes_nothing_of_what_the_search_showed(
     again = search(folder, "three", record("k3", "The other record"))
     assert "found 9 of the 21" in again
     _ = folder.run("merge", *merged)
+    _ = folder.run("trace")  # of the record that is kept, if S2 was not asked about it
     out = folder.run("status").out
     # The other record is one of a paper worth tracing now, which a search found again.
     assert "SATURATED" in out

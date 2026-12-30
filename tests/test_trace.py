@@ -673,6 +673,57 @@ def test_a_paper_keeps_its_reference_list_when_none_comes_back(
     assert "have no reference list" not in folder.run("status").out
 
 
+def test_a_source_whose_better_record_turns_up_in_its_trace_is_traced_again(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP2, grade=4)
+    better = {**KEEP2, "paperId": "k9", "referenceCount": 9}
+    outside.references["k2"] = [better, REFERENCE2]
+    outside.references["k9"] = [REFERENCE1]
+    _ = folder.run("trace", "--direction", "backward")
+    ids = {REFERENCE1["paperId"], REFERENCE2["paperId"]}
+    assert folder.edges() == [("k9", REFERENCE2["paperId"])]
+    assert folder.papers()["k9"]["aliases"] == ["k2"]
+    _ = folder.run("trace", "--direction", "backward")
+    assert set(folder.edges()) == {("k9", pid) for pid in ids}
+
+
+def test_only_what_s2_was_asked_about_counts_as_traced(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP2, grade=4)
+    better = {**KEEP2, "paperId": "k9", "referenceCount": 9}
+    outside.references["k2"] = [better]
+    outside.citations["k9"] = [REFERENCE1]
+    _ = folder.run("trace")  # k9 is the node by the time S2 says who cites k2
+    assert folder.edges() == []
+    _ = folder.run("trace")
+    assert folder.edges() == [(REFERENCE1["paperId"], "k9")]
+
+
+def test_a_preprint_found_before_the_copy_is_answered_for_is_still_traced(
+    folder: Folder, outside: Outside
+) -> None:
+    copy = {**KEEP2, "referenceCount": 0}
+    folder.enter(record("a1", "First in the round"), copy, grade=4)
+    outside.references["a1"] = [{**KEEP2, "paperId": "k9", "referenceCount": 9}]
+    outside.references["k9"] = [REFERENCE1]
+    _ = folder.run("trace")  # nobody has a list for the copy, which is told last
+    _ = folder.run("trace")
+    assert ("k9", REFERENCE1["paperId"]) in folder.edges()
+
+
+def test_a_record_merged_into_is_traced_itself(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP2, grade=4, traced_back=True, traced_fwd=True)
+    folder.enter(record("k9", "The same under another title"))
+    outside.references["k9"] = [REFERENCE1]
+    _ = folder.run("merge", "k9", "k2")
+    _ = folder.run("trace")
+    assert folder.edges() == [("k9", REFERENCE1["paperId"])]
+
+
 def test_one_reference_list_is_enough_for_two_records_of_a_work(
     folder: Folder, outside: Outside
 ) -> None:
@@ -681,6 +732,19 @@ def test_one_reference_list_is_enough_for_two_records_of_a_work(
     _ = folder.run("trace")
     assert "1 have no" in folder.run("status").out
     _ = folder.run("merge", "k1", "k2")
+    assert "have no reference list" not in folder.run("status").out
+
+
+def test_a_reference_list_stays_known_through_two_merges(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(KEEP2, grade=4)
+    outside.references["k2"] = [REFERENCE2]
+    _ = folder.run("trace")
+    folder.enter(record("k8", "A second title"), record("k9", "A third title"))
+    _ = folder.run("merge", "k9", "k2")
+    _ = folder.run("merge", "k9", "k8")
+    _ = folder.run("trace")  # S2 has none for the record that is kept
     assert "have no reference list" not in folder.run("status").out
 
 

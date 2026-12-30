@@ -402,9 +402,8 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
         return [survey.short_id(p) for p in same.papers]
 
     certain = survey.duplicates()
-    say(
-        f"# {len(certain)} group(s) with one arXiv id, DOI, or title and year or author"
-    )
+    # `Survey.duplicates` has the rule in full.
+    say(f"# {len(certain)} group(s) with one arXiv id, DOI, or title and author")
     for same in certain:
         _ = report(same)
     if certain:
@@ -432,8 +431,7 @@ def merge(survey: Survey, tokens: Sequence[str]) -> int:
         groups = [(d.papers[0], list(d.papers[1:])) for d in survey.duplicates()]
     for into, others in groups:
         survey.merge(into.id, [p.id for p in others])
-        keep = survey.find(into.id)  # an earlier group may have folded it
-        say(f"folded {len(others)} into {survey.short_id(keep)} ({keep.title})")
+        say(f"folded {len(others)} into {survey.short_id(into)} ({into.title})")
     if not groups:
         say("nothing to fold: no papers are certain to be one work")
     if notes.shared(survey, notes.read_notes(survey)):

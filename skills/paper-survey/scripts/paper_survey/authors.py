@@ -27,7 +27,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
 from paper_survey.s2 import S2, S2Author, S2Error, S2Paper, S2Profile, cached_records
@@ -304,14 +304,20 @@ def _person_id(a: S2Author) -> str:
     return a.get("authorId") or _UNRESOLVED + "".join(_letters(a.get("name") or ""))
 
 
-def _add_bylines(
-    bylines: dict[str, list[S2Author]], survey: Survey, records: Iterable[S2Paper]
-) -> None:
-    """Note the authors, with their S2 ids, of the survey's papers among `records`."""
-    for record in records:
-        paper, authors = survey.get(record["paperId"]), record.get("authors")
+@dataclass
+class _Bylines:
+    """The authors, with their S2 ids, of the survey's papers, by the id of each.
+    Another record may name other people, who count until S2 tells its own."""
+
+    survey: Survey
+    own: dict[str, list[S2Author]] = field(default_factory=dict)
+    others: dict[str, list[S2Author]] = field(default_factory=dict)
+
+    def add(self, record: S2Paper) -> None:
+        paper, authors = self.survey.get(record["paperId"]), record.get("authors")
         if paper and authors:
-            _ = bylines.setdefault(paper.id, authors)
+            is_own = paper.id == record["paperId"]
+            _ = (self.own if is_own else self.others).setdefault(paper.id, authors)
 
 
 _Answer = TypeVar("_Answer")
@@ -341,20 +347,20 @@ def find_groups(
             trouble.append(str(e))
             return []
 
-    bylines: dict[str, list[S2Author]] = {}
+    bylines = _Bylines(survey)
     profiles: dict[str, S2Profile] = {}
     for record in cached_records(survey.files.cache):
         if "paperId" in record:
-            _add_bylines(bylines, survey, [record])
+            bylines.add(record)
         elif author := record["authorId"]:
             _ = profiles.setdefault(author, record)
-    unread = [pid for pid in key_of if pid not in bylines]
-    authors = ask(lambda ids: client.batch(ids, fields="paperId,authors"), unread)
-    _add_bylines(bylines, survey, authors)
+    unread = [pid for pid in key_of if pid not in bylines.own]
+    for record in ask(lambda ids: client.batch(ids, fields="paperId,authors"), unread):
+        bylines.add(record)
 
     names: dict[str, str] = {}
     evidence: dict[str, list[str]] = {}
-    for pid, byline in bylines.items():
+    for pid, byline in (bylines.others | bylines.own).items():
         for a in byline:
             _ = names.setdefault(_person_id(a), a.get("name") or _person_id(a))
         evidence[pid] = list(dict.fromkeys(map(_person_id, byline)))

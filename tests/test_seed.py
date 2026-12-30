@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 from paper_survey.s2 import ADDRESS
 
 from tests.support import Folder, Outside, commands_in, record, refusal
+
+if TYPE_CHECKING:
+    from tests.support import Record
 
 NEURON = record("m1", "When can one neuron fix repetition loops")
 SEEDED = record("a1", "First seeded paper with a long title")
@@ -127,6 +131,59 @@ def test_two_records_of_one_arxiv_paper_are_one_paper(
     papers = folder.papers()
     assert list(papers) == ["p1"]
     assert papers["p1"]["aliases"] == ["p2"]
+
+
+WORK = "One work that S2 holds two records of"
+PREPRINT = {**record("p1", WORK, arxiv="2401.00001"), "referenceCount": 40}
+COPY = {**record("c2", WORK, doi="10.1/c", cites=50), "referenceCount": 0}
+
+
+@pytest.mark.parametrize("found", [[PREPRINT, COPY], [COPY, PREPRINT]])
+def test_a_work_goes_by_the_better_record_whichever_came_first(
+    folder: Folder, outside: Outside, found: list[Record]
+) -> None:
+    outside.hits["q1"] = found
+    assert "2 hits, 1 new" in folder.run("seed", "--query", "q1").err
+    ((pid, paper),) = folder.papers().items()
+    assert (pid, paper["aliases"]) == ("p1", ["c2"])
+
+
+def test_a_better_record_takes_over_what_is_known_of_the_work(
+    folder: Folder, outside: Outside
+) -> None:
+    folder.enter(COPY, grade=4, thread="A", traced_back=True, traced_fwd=True)
+    folder.enter(record("k1", "Another paper"), grade=1)
+    folder.cite(("k1", "c2"))
+    outside.hits = {"q1": [PREPRINT], "q2": [COPY]}
+    done = folder.run("seed", "--query", "q1", "--query", "q2")
+    assert "+0 new papers" in done.out
+    paper = folder.papers()["p1"]
+    assert (paper["grade"], paper["thread"], paper["aliases"]) == (4, "A", ["c2"])
+    assert folder.edges() == [("k1", "p1")]
+    outside.references["p1"] = [record("r1", "What only this record cites")]
+    _ = folder.run("trace")
+    assert ("p1", "r1") in folder.edges()
+
+
+def test_a_work_came_in_by_what_found_it_first(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.hits["q1"] = [COPY]
+    outside.papers["p1"] = PREPRINT
+    _ = folder.run("seed", "--query", "q1")
+    _ = folder.run("seed", "--id", "p1")
+    ((pid, paper),) = folder.papers().items()
+    assert (pid, paper["discovered_via"]) == ("p1", "search:q1")
+
+
+def test_one_title_under_other_authors_becomes_no_alias(
+    folder: Folder, outside: Outside
+) -> None:
+    theirs = {**COPY, "authors": [{"authorId": "9", "name": "Bibha Bose"}]}
+    outside.hits["q1"] = [theirs, PREPRINT]
+    _ = folder.run("seed", "--query", "q1")
+    assert set(folder.papers()) == {"c2", "p1"}
+    assert "but no author in common:\n  p1|" in folder.run("dupes").out
 
 
 @pytest.mark.parametrize("doi", ["10.48550/arXiv.2401.00001", "10.48550/ARXIV.2401.1"])

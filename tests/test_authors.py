@@ -87,6 +87,38 @@ def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     assert set(data["people"]["x1"]) == {"name", "works", "group"}  # wrote one paper
 
 
+@pytest.mark.parametrize("files", [("a", "b"), ("b", "a")])
+def test_the_authors_are_those_of_the_record_that_a_work_goes_by(
+    field: Folder, files: tuple[str, str]
+) -> None:
+    copy = {**paper("p1", "y z"), "paperId": "p9"}
+    field.enter(copy)
+    _ = field.run("merge", "p1", "p9")
+    for name, found in zip(files, (copy, paper("p1", "a b")), strict=True):
+        field.cache(f"{name}.json", [found])
+    (work,) = [w for w in atlas(field)["papers"] if w["key"] == key(field, "p1")]
+    assert work["people"] == ["a", "b"]
+
+
+def test_another_record_tells_the_authors_only_when_s2_does_not(
+    field: Folder, outside: Outside
+) -> None:
+    field.enter({**paper("p1", "y z"), "paperId": "p9"})
+    _ = field.run("merge", "p1", "p9")
+    field.cache("a.json", [{**paper("p1", "y z"), "paperId": "p9"}])
+    outside.papers["p1"] = paper("p1", "a b")
+
+    def people() -> object:
+        papers = {w["key"]: w for w in atlas(field)["papers"]}
+        return papers[key(field, "p1")]["people"]
+
+    address = "api.semanticscholar.org/graph/v1/paper/batch"
+    outside.fails(address, lambda: URLError("down"))
+    assert people() == ["y", "z"]
+    outside.recovers()
+    assert people() == ["a", "b"]
+
+
 def test_the_other_papers_of_a_group_come_by_importance(field: Folder) -> None:
     # The world cites o6 most. o7 has a lower grade than o1, and no tie to the survey.
     famous, near = paper("o6", "c d"), paper("o7", "c d")

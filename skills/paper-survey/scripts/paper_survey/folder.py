@@ -116,7 +116,8 @@ class Paper:
     found_via: str
     round: int | None  # the trace round that found it (0 = seeded)
     traced: frozenset[Direction]
-    # None when it was not traced backward, or by a version that did not say.
+    # None when it was not traced backward, or by a version that did not say. It is of
+    # the work: another of its records may have been traced, and not this one.
     reference_list: ListState | None
     left_out: int  # entries of that list that led to no paper
     is_hub: bool  # a trace passed over it because too many papers cite it
@@ -1004,8 +1005,10 @@ _SHORT = 8
 def _identity(p: Paper) -> list[str]:
     """Keys that mark two S2 records as the same work (S2 sometimes issues several
     paperIds for one arXiv paper, or for a paper and its renamed revision). One title is
-    one work when the year or the first author is the same too: an article may follow
-    the talk after years, and one record may lack its authors or its year."""
+    one work when the first author is the same too, as an article may follow the talk
+    after years, or when the year is and any author. A record that names no author is
+    then one work only with another such, or it would tie together two works that share
+    a title."""
     keys: list[str] = []
     if p.arxiv:
         keys.append("arxiv:" + p.arxiv.lower())
@@ -1013,16 +1016,24 @@ def _identity(p: Paper) -> list[str]:
         keys.append("doi:" + p.doi.lower())
     title = normal_title(p.title)
     if len(title) >= TELLING_TITLE:
-        keys += [f"title:{title}:{year}" for year in years_in(p.dates) or (None,)]
+        keys += [
+            f"title:{title}:{year}:{name}"
+            for year in years_in(p.dates) or (None,)
+            for name in _surnames(p) or ("",)
+        ]
         if author := _first_author(p):
             keys.append(f"title:{title}:{author}")
     return keys
 
 
 def _first_author(p: Paper) -> str:
-    """The surname, as S2 may have the first names or their initials. "" when nobody
-    knows."""
-    return normal_title((p.authors[0].split() or [""])[-1]) if p.authors else ""
+    """Their surname, "" when nobody knows."""
+    return next(iter(_surnames(p)), "")
+
+
+def _surnames(p: Paper) -> list[str]:
+    """What to know its authors by, as S2 may have the first names or their initials."""
+    return [normal_title((name.split() or [""])[-1]) for name in p.authors]
 
 
 def _own_name(p: Paper) -> tuple[str, str] | None:
@@ -1038,12 +1049,21 @@ def _are_near(some: Iterable[int], others: Collection[int]) -> bool:
     return any(abs(year - other) <= 1 for year in some for other in others)
 
 
+def _worth(p: Paper) -> tuple[bool, bool, int]:
+    """Which record of a work to go by, the highest: `trace` asks S2 for the citations
+    of that one alone, and the page shows its authors and links to it. A copy in a
+    journal often lacks the reference list. The grade and the reading are not of the
+    record, but of the work, which keeps them."""
+    return p.references > 0, bool(p.arxiv), p.cites
+
+
+def _is_better(r: _Record, other: _Record) -> bool:
+    return _worth(_as_paper(r)) > _worth(_as_paper(other))
+
+
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
-    """The paper of the highest grade first, then the most deeply read and the most
-    cited."""
-    return tuple(
-        sorted(papers, key=lambda p: (-(p.grade or 0), -p.reading_pass, -p.cites))
-    )
+    """The records of one work, the one to go by first."""
+    return tuple(sorted(papers, key=_worth, reverse=True))
 
 
 # -- the order of papers that are not in the survey --------------------------
@@ -1252,46 +1272,56 @@ class _Contents:
             self._known = self.owner(), holder
         return self._known
 
+    def holder_of(self, pid: str) -> str | None:
+        """The node that goes by this id now, in the midst of a change."""
+        return self._index()[0].get(pid)
+
     def node_of(self, found: S2Paper) -> str | None:
         """The node of the work that this is a record of, or None if it is not here."""
         owner, holder = self._index()
-        keys = _identity(_as_paper(_s2_part(found)))
-        same = (holder[key] for key in keys if key in holder)
-        return owner.get(found["paperId"]) or next(same, None)
+        p = _as_paper(_s2_part(found))
+        same = (node for key in _identity(p) if (node := holder.get(key)))
+        return owner.get(p.id) or next(same, None)
 
     def enter(
         self, found: Iterable[S2Paper], origin: Mapping[str, object]
     ) -> tuple[list[str], int]:
-        """Add papers, or refresh the S2 part of those already here. A record of a work
-        held under another id becomes an alias of that node. `origin` is what a new node
-        says of how it got here. Returns the node of each record, and how many are
-        new."""
-        owner, holder = self._index()
+        """Add papers, or refresh the S2 part of those already here. Of two records of a
+        work the better becomes the node, whichever came first, and the other an alias
+        of it. `origin` is what a new node says of how it got here. Returns the node of
+        each record, and how many are new."""
         nodes: list[str] = []
         new = 0
         for p in found:
             fresh = _s2_part(p)
             pid = p["paperId"]
             node = self.node_of(p)
-            if node is None:
-                node = pid
-                new += 1
+            owner, holder = self._index()
+            is_known = pid in owner
+            if node and (is_known or not _is_better(fresh, self.papers[node])):
+                self._refresh(node, pid, fresh)
+            else:
                 row = {**fresh, **_UNTRIAGED, **origin}
                 self.papers[pid] = cast("_Record", cast("object", row))
-            else:
-                self._refresh(node, pid, fresh)
+                if node:
+                    self.fold(pid, [node])
+                    owner, holder = self._index()
+                else:
+                    new += 1
+                node = pid
             r = self.papers[node]
-            if pid not in owner and pid != node:
+            if not is_known and pid != node:
                 r["aliases"] = [*(r.get("aliases") or []), pid]
             if "publicationDate" in fresh:
                 _was_asked(r, pid)
-            elif pid not in owner:  # an answer from before S2 was asked for it
+            elif not is_known:  # an answer from before S2 was asked for it
                 r["undated"] = [*(r.get("undated") or []), pid]
             owner[pid] = node
             for key in _identity(_as_paper(fresh)):
                 _ = holder.setdefault(key, node)
             nodes.append(node)
-        return nodes, new
+        owner, _ = self._index()
+        return [owner[node] for node in nodes], new
 
     def _standing(self, r: _Record) -> tuple[bool, bool, int, int]:
         """What makes the grade of one record of a work count and not that of another:
@@ -1323,7 +1353,8 @@ class _Contents:
         """Make `drops` aliases of `keep`, which takes over the highest grade, the
         deepest reading and every citation. The grade that a rule gave to a paper nobody
         had read does not count once someone has read a record of the work, and one in
-        doubt not when another holds."""
+        doubt not when another holds. Only what `keep` was traced for itself counts as
+        traced, as S2 was asked for the citations of the others alone."""
         k = self.papers[keep]
         aliases = dict.fromkeys(k.get("aliases") or [])
         records = [k, *(self.papers[pid] for pid in drops)]
@@ -1335,21 +1366,27 @@ class _Contents:
             self._refresh(keep, pid, r)
             k["pass"] = max(k.get("pass") or 0, r.get("pass") or 0)
             k["thread"] = k.get("thread") or r.get("thread")
-            for flag in _TRACED_KEY.values():
-                if r.get(flag):
-                    k[flag] = True
             aliases |= dict.fromkeys([pid, *(r.get("aliases") or [])])
         if undated := [pid for r in records for pid in r.get("undated") or []]:
             k["undated"] = undated
-        lists = [_list_note(r) for r in records if r.get("traced_back")]
+        # A list may have come through a record that was folded into one of these.
+        lists = [
+            _list_note(r)
+            for r in records
+            if r.get("traced_back") or r.get("reference_list")
+        ]
         _put_list_note(k, _of_one_work(lists))
         # The work came in with its first record, and any may have been found since.
-        first = min(records, key=_came_in)
+        # Of two of one step that is the one which was dropped, as a better record may
+        # take over the moment it is found.
+        first = min([*records[1:], k], key=_came_in)
         _put_part(k, _Origin.__annotations__, first)
         # The last draw of it, so that the row since then is never too long. The place
-        # of the one before stays empty. If there is none, it keeps when it came.
-        last_read = max(records, key=lambda r: r.get("drawn") or 0)
-        _put_part(k, _Draw.__annotations__, last_read)
+        # of the one before stays empty. If there is none, it came with the last one.
+        draw = max(
+            records, key=lambda r: (r.get("drawn") or 0, r.get("after_drawn") or 0)
+        )
+        _put_part(k, _Draw.__annotations__, draw)
         if any(r.get("by_query") for r in records):
             k["by_query"] = True
         if last := max(r.get("last_search") or 0 for r in records):
@@ -2070,12 +2107,15 @@ class Survey:
         node = r["paperId"]
         direction = answer.direction
         again = bool(r.get(_TRACED_KEY[direction]))
-        r[_TRACED_KEY[direction]] = True
         via = "ref_of" if direction == "backward" else "cited_by"
         if answer.reference_list != "S2":
             via = f"{answer.reference_list.lower()}_{via}"
         origin = self._origin(direction, f"{via}:{node}", self.open_round.number)
         others, new = c.enter(answer.found, origin)
+        r = self._node(c, node)  # among them may be a better record of it
+        node = r["paperId"]
+        if node == answer.source:  # and S2 was asked about this record
+            r[_TRACED_KEY[direction]] = True
         held = (self._node(c, pid)["paperId"] for pid in answer.held)
         others += [pid for pid in dict.fromkeys(held) if pid not in others]
         before = len(c.citations)
@@ -2241,24 +2281,24 @@ class Survey:
     # Entering a paper folds the duplicates it can prove. These are for the rest:
     # nodes older than that check, and records whose titles or ids differ.
     def duplicates(self) -> list[Duplicates]:
-        """Papers that share an arXiv id, a DOI, or a title and its year or first
-        author. The reason is what they share. Two groups may have a paper in common;
-        merging each folds them all into one, since a merged paper still goes by its old
-        id. Those that are known to be apart are no group."""
-        holders: dict[str, list[Paper]] = {}
+        """The works that the survey holds as several papers, which share an arXiv id, a
+        DOI, or a title and its first author, or its year and any author: each two, or
+        each with a third. The reason is what the first of them share. Papers that are
+        known to be apart share nothing."""
+        holders: dict[str, dict[Paper, None]] = {}
         for p in self._papers.values():
             for key in _identity(p):
-                holders.setdefault(key, []).append(p)
-        groups: dict[tuple[Paper, ...], str] = {}
-        for key, same in sorted(holders.items()):
-            if len(same) > 1:
-                _ = groups.setdefault(tuple(same), key)
+                holders.setdefault(key, {})[p] = None
         apart = self._apart()
-        return [
-            Duplicates(key, _best_first(same))
-            for same, key in groups.items()
-            if not any(known.issuperset(same) for known in apart)
-        ]
+        works: list[tuple[str, dict[Paper, None]]] = []
+        for key, same in sorted(holders.items()):
+            if len(same) == 1 or any(known.issuperset(same) for known in apart):
+                continue
+            tied = [work for work in works if not same.keys().isdisjoint(work[1])]
+            works = [work for work in works if work not in tied]
+            reason = tied[0][0] if tied else key
+            works.append((reason, {p: None for _, ps in tied for p in ps} | same))
+        return [Duplicates(reason, _best_first(same)) for reason, same in works]
 
     def look_alikes(self, threshold: float) -> list[Duplicates]:
         """Papers that may be one work, to check by hand, without those that
@@ -2345,7 +2385,11 @@ class Survey:
                 ):
                     alike.append((matcher.ratio(), a, b))
         for ratio, a, b in sorted(alike, key=lambda pair: -pair[0]):
-            add(f"titles {ratio:.3f} alike", (self._papers[a], self._papers[b]))
+            pair = self._papers[a], self._papers[b]
+            ours, theirs = map(_surnames, pair)
+            is_other = ours and theirs and set(ours).isdisjoint(theirs)
+            others = ", but no author in common" if is_other else ""
+            add(f"titles {ratio:.3f} alike{others}", pair)
         for a, b in inside:
             add("one title is in the other", (self._papers[a], self._papers[b]))
         return out
@@ -2432,10 +2476,11 @@ class Survey:
 
     def _node(self, c: _Contents, pid: str) -> _Record:
         """The record to change for a paper that goes by this id."""
-        if pid not in self._owner:
+        node = c.holder_of(pid)
+        if node is None:
             msg = f"no paper of the survey has the id {pid!r}"
             raise SurveyError(msg)
-        return c.papers[self._owner[pid]]
+        return c.papers[node]
 
     @contextmanager
     def _change(self) -> Generator[_Contents]:
@@ -2445,13 +2490,14 @@ class Survey:
         with self._lock():
             self._move_staged()
             before = self._load()
-            rest = {p.id for p in self._rest()}
+            rest = {pid for p in self._rest() for pid in (p.id, *p.aliases)}
             try:
                 yield self._contents
                 self._show()
                 if last_drawn := self._contents.last_drawn:
                     for p in self._rest():
-                        if p.id not in rest:
+                        # A work may go by another of its records now.
+                        if rest.isdisjoint((p.id, *p.aliases)):
                             self._contents.papers[p.id]["after_drawn"] = last_drawn
                 after = self._contents.text()
                 self._save({n: t for n, t in after.items() if t != before.get(n)})

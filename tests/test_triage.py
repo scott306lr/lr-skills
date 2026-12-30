@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from itertools import combinations
@@ -897,6 +898,23 @@ def test_new_papers_start_the_row_again(long: Folder) -> None:
     assert read_in_a_row(long) == 20
 
 
+@pytest.mark.parametrize("came_after", [1, 10])
+def test_a_better_record_of_what_waits_is_no_new_paper(
+    long: Folder, came_after: int
+) -> None:
+    title = "Crop yields, crop yields, crop yields"
+    waits = {**record("w1", title, 1900), "abstract": None}
+    better = {**record("w2", title, 1900, arxiv="2401.00009"), "abstract": None}
+    long.outside.hits = {"late": [waits], "better": [better]}
+    _ = grade(long, *range(came_after))
+    _ = long.run("seed", "--query", "late")
+    _ = grade(long, *range(came_after, 20))
+    assert read_in_a_row(long) == 20 - came_after
+    _ = long.run("seed", "--query", "better")
+    assert long.papers()["w2"]["aliases"] == ["w1"]
+    assert read_in_a_row(long) == 20 - came_after
+
+
 @pytest.mark.parametrize("merged", [("c004", "x1"), ("x1", "c004")])
 def test_a_merge_leaves_the_row_as_it_is(long: Folder, merged: tuple[str, str]) -> None:
     long.enter(record("x1", "Another record"), grade=1)
@@ -1099,10 +1117,10 @@ def test_duplicates_are_reported(doubled: Folder) -> None:
     done = doubled.run("dupes")
     assert (
         done.out
-        == f"""# 1 group(s) with one arXiv id, DOI, or title and year or author
+        == f"""# 1 group(s) with one arXiv id, DOI, or title and author
 arxiv:2401.1:
-  dup22|2025|10|5 p2 A|same paper under two ids for testing
   keep1|2025|10|1 p1|Same Paper Under Two Ids For Testing
+  dup22|2025|10|5 p2 A|same paper under two ids for testing
 next: survey.py merge {doubled.dir}  # folds each of these groups into one
 # 0 group(s) that may be one work by their titles: check each
 """
@@ -1115,11 +1133,11 @@ def test_merging_duplicates_keeps_the_best_triage_and_the_edges(
 ) -> None:
     _ = doubled.run("merge")
     papers = doubled.papers()
-    assert set(papers) == {"dup22", "other"}
-    assert (papers["dup22"]["pass"], papers["dup22"]["grade"]) == (2, 5)
-    assert papers["dup22"]["aliases"] == ["keep1"]
+    assert set(papers) == {"keep1", "other"}
+    assert (papers["keep1"]["pass"], papers["keep1"]["grade"]) == (2, 5)
+    assert papers["keep1"]["aliases"] == ["dup22"]
     edges = (doubled.dir / "edges.jsonl").read_text(encoding="utf-8")
-    assert edges == '{"src": "other", "dst": "dup22", "rel": "cites"}\n'
+    assert edges == '{"src": "other", "dst": "keep1", "rel": "cites"}\n'
     stats = doubled.run("status", "--provenance").out
     assert "Duplicates folded:** 1 S2 record(s)" in stats
 
@@ -1187,7 +1205,11 @@ def test_a_merge_keeps_the_best_of_both_whichever_way_it_goes(
     ((pid, paper),) = folder.papers().items()
     assert (pid, folder.papers()[pid]["pass"]) == (into, 2)
     assert (paper["grade"], paper["thread"]) == (4, "B")
-    assert (paper["traced_back"], paper["traced_fwd"]) == (True, True)
+    # S2 was asked for the citations of each record alone.
+    mine = weak if into == "weak1" else best
+    assert {name for name in paper if name.startswith("traced")} == {
+        name for name in mine if name.startswith("traced")
+    }
     assert sorted(paper["aliases"]) == sorted(["old1", "old2", gone])
 
 
@@ -1199,37 +1221,38 @@ def test_a_merge_keeps_the_thread_a_paper_has(folder: Folder) -> None:
     assert (pid, paper["thread"]) == ("one", "A")
 
 
-@pytest.mark.parametrize(
-    "better",
-    [{"grade": 4}, {"grade": 3, "pass": 2}, {"citationCount": 11}],
-)
-def test_duplicates_fold_into_the_one_that_was_read_or_cited_most(
-    folder: Folder, better: Record
-) -> None:
-    title = "Same Paper Under Two Ids For Testing"
-    triage: dict[str, object] = {"grade": 3}
-    folder.enter(record("one", title), **triage)
-    folder.enter(record("two", title), **{**triage, **better})
-    folder.enter(record("six", title), **triage)
-    _ = folder.run("merge")
-    assert set(folder.papers()) == {"two"}
+SAME = "Same Paper Under Two Ids For Testing"
+# What makes a record the one to go by, each time against more of what counts less.
+RECORDS: list[tuple[Record, Record]] = [
+    (
+        {"referenceCount": 1, "citationCount": 1},
+        {"referenceCount": 0, "externalIds": {"ArXiv": "2401.1"}, "citationCount": 99},
+    ),
+    (
+        {"referenceCount": 1, "externalIds": {"ArXiv": "2401.1"}, "citationCount": 1},
+        {"referenceCount": 60, "citationCount": 99},
+    ),
+    ({"citationCount": 11}, {"citationCount": 10}),
+]
 
 
-@pytest.mark.parametrize(
-    ("better", "worse"),
-    [
-        ({"grade": 4, "pass": 1}, {"grade": 3, "pass": 2}),
-        ({"pass": 2, "citationCount": 1}, {"pass": 1, "citationCount": 99}),
-    ],
-)
-def test_of_duplicates_a_grade_counts_before_a_pass_and_that_before_citations(
-    folder: Folder, better: Record, worse: Record
+@pytest.mark.parametrize("ids", [("a1", "b2"), ("b2", "a1")])
+@pytest.mark.parametrize(("better", "worse"), RECORDS)
+def test_duplicates_fold_into_the_record_that_has_most(
+    folder: Folder, better: Record, worse: Record, ids: tuple[str, str]
 ) -> None:
-    title = "Same Paper Under Two Ids For Testing"
-    folder.enter(record("one", title), **worse)
-    folder.enter(record("two", title), **better)
+    good, poor = ids
+    grade: Record = {"grade": 4, "pass": 2, "thread": "A"}
+    for pid in sorted(ids):
+        is_good = pid == good
+        folder.enter(
+            {**record(pid, SAME), **(better if is_good else worse)},
+            **({} if is_good else grade),
+        )
     _ = folder.run("merge")
-    assert set(folder.papers()) == {"two"}
+    ((pid, paper),) = folder.papers().items()
+    assert (pid, paper["aliases"]) == (good, [poor])
+    assert {name: paper[name] for name in grade} == grade
 
 
 def test_a_doi_or_a_long_title_and_its_year_mark_duplicates(folder: Folder) -> None:
@@ -1287,16 +1310,81 @@ def test_a_title_inside_another_is_reported_unless_the_authors_differ(
     assert out.count("one title is in the other:\n") == reported
 
 
+def test_one_title_under_other_authors_is_to_be_checked(folder: Folder) -> None:
+    theirs = {**record("b2", SAME), "authors": [{"authorId": "9", "name": "B Bose"}]}
+    folder.enter(record("a1", SAME), theirs)
+    out = folder.run("dupes").out
+    assert "# 0 group(s) with one arXiv id" in out
+    assert "\ntitles 1.000 alike, but no author in common:\n" in out
+    assert folder.run("merge").out.startswith("nothing to fold")
+
+
+@pytest.mark.parametrize("order", [*itertools.permutations(range(3))])
+def test_a_record_without_authors_makes_no_one_work_of_two(
+    folder: Folder, order: tuple[int, ...]
+) -> None:
+    theirs = {**record("b2", SAME), "authors": [{"authorId": "9", "name": "B Bose"}]}
+    nobody: Record = {**record("c3", SAME), "authors": []}
+    known = [record("a1", SAME), theirs, nobody]
+    outside = folder.outside
+    outside.hits["q1"] = [known[i] for i in order]
+    _ = folder.run("seed", "--query", "q1")
+    assert set(folder.papers()) == {"a1", "b2", "c3"}
+    out = folder.run("dupes").out
+    assert "# 0 group(s) with one arXiv id" in out
+    assert out.count("\ntitles 1.000 alike:\n") == 2
+    assert folder.run("merge").out.startswith("nothing to fold")
+
+
+@pytest.mark.parametrize("order", [*itertools.permutations(range(3))])
+def test_two_records_that_share_authors_with_a_third_are_one_work(
+    folder: Folder, order: tuple[int, ...]
+) -> None:
+    ada, bo = {"authorId": "1", "name": "A Ada"}, {"authorId": "2", "name": "B Bo"}
+    teams = [[ada], [bo], [{"authorId": "3", "name": "C Coe"}, ada, bo]]
+    known = [{**record(f"p{i}", SAME), "authors": team} for i, team in enumerate(teams)]
+    folder.enter(*(known[i] for i in order))
+    _ = folder.run("merge")
+    assert len(folder.papers()) == 1
+
+
 def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> None:
     both = {"ArXiv": "2401.1", "DOI": "10.1/x"}
     folder.enter(record("one", "One", arxiv="2401.1"), grade=4)
     folder.enter({**record("two", "Two"), "externalIds": both})
     folder.enter({**record("six", "Six"), "externalIds": {"DOI": "10.1/x"}})
-    # Folding `one` and `two` first takes away the DOI that ties `six` to `two`.
+    # `two` has the DOI that ties `six` to `one`.
     done = folder.run("merge")
     assert set(folder.papers()) == {"one"}
-    assert done.out.count("into one (One)") == 2
+    assert "folded 2 into one (One)" in done.out
     assert commands_in(done.out) == []  # there is no note to look after
+
+
+@pytest.mark.parametrize("ids", [*itertools.permutations(("a1", "b2", "c3"))])
+def test_the_best_record_of_all_groups_that_overlap_is_kept(
+    folder: Folder, ids: tuple[str, str, str]
+) -> None:
+    arxiv, doi = {"ArXiv": "2401.1"}, {"DOI": "10.1/x"}
+    best, tie, second = ids
+    folder.enter(
+        {**record(best, "One"), "externalIds": arxiv, "referenceCount": 9},
+        {**record(tie, "Two"), "externalIds": arxiv | doi, "referenceCount": 0},
+        {**record(second, "Six"), "externalIds": doi, "referenceCount": 9},
+    )
+    _ = folder.run("merge")
+    assert set(folder.papers()) == {best}
+
+
+def test_a_record_finds_its_work_past_another_of_the_same_title(folder: Folder) -> None:
+    ada, bose, coe = ({"authorId": n, "name": n} for n in ("A Ada", "B Bose", "C Coe"))
+    folder.outside.hits["q1"] = [
+        {**record("b2", SAME), "authors": [bose]},
+        {**record("a1", SAME), "authors": [ada]},
+        {**record("c3", SAME), "authors": [coe, ada]},
+    ]
+    _ = folder.run("seed", "--query", "q1")
+    assert set(folder.papers()) == {"b2", "a1"}
+    assert folder.papers()["a1"]["aliases"] == ["c3"]
 
 
 def test_papers_can_be_merged_by_hand(doubled: Folder) -> None:
@@ -1356,8 +1444,6 @@ def test_near_titles_in_adjacent_years_are_reported_and_never_merged(
     # Of one title the year does not matter.
     assert re.search(r"^titles 1\.000 alike:\n  bb\|.*\n  cc\|", out, re.MULTILINE)
     assert f"next: survey.py merge {folder.dir} aa bb  # if they are one work" in out
-    _ = folder.judge("bb 4")
-    assert f"merge {folder.dir} bb aa " in folder.run("dupes").out
     assert "nothing to fold" in folder.run("merge").out
     assert len(folder.papers()) == 4
     undated = {**record("ee", title.format("for") + "?", by="E E"), "year": None}
