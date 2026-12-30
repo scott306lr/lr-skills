@@ -316,6 +316,13 @@ Medians of the 8 reviews, at that point:
 - The queries alone hold 27% of the included papers, and 11% in the worst review. Trace mends
   much of it. A second round of it brings the first line to 68.5%, for 1095 titles.
 - Taking all that has the terms, and not 2000 papers, finds 82% for 2425 titles.
+- Six of the reviews join two things, and so did their terms. With the first alone, which
+  matched 81,000 to 4.3 million papers, 25% are read before any trace, and 55% with both. Two
+  questions that a session joined the same way lose by it: 20 of 42 are read in place of 36,
+  and 13 of 48 in place of 20. What tells them apart is how many of the papers that the queries
+  found come in: with both things more in the six, and fewer in the two. So `seed` narrows the
+  terms only where that number rises. The two gave the idea, and their joined terms were looked
+  for in kept papers and not by S2.
 - The terms of one review, Greca_2023, were too wide. 97,505 papers had one, as "retest" is a
   word of psychology too, and of the 2000 that came in none was included. Without the most
   common ones it was 13%, and the table has it so. With the first ones it was not read to the
