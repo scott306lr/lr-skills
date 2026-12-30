@@ -131,7 +131,8 @@ def test_a_survey_that_was_narrowed_for_nothing_is_mended(
     )
 
 
-@pytest.mark.parametrize("narrowed", [0, 1])
+# With 2 it brings as many as the terms alone, which keep fewer papers out.
+@pytest.mark.parametrize("narrowed", [0, 1, 2])
 def test_to_narrow_does_nothing_where_it_does_not_help(
     folder: Folder, outside: Outside, narrowed: int
 ) -> None:

@@ -987,6 +987,40 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     assert changes() == "web: changed (None → 2)\n"
 
 
+def test_cards_and_tables_are_compared_with_a_page_that_has_them_or_not(
+    two: Map, tmp_path: Path
+) -> None:
+    summary = two.folder.dir / "SUMMARY.md"
+    leads = "## State of the art\n| Leads |\n|---|\n"
+    card = {"title": "t", "body": "b"}
+
+    def published(name: str, cards: int, table: str) -> Path:
+        _ = summary.write_text(table, encoding="utf-8")
+        _ = two.build(cards={"possibilities": [card] * cards} if cards else {})
+        return Path(shutil.copy(two.folder.dir / "atlas.html", tmp_path / name))
+
+    none = published("none.html", 0, "")
+    # As a page from before these has it.
+    text = none.read_text(encoding="utf-8")
+    for name in ("cards", "tables"):
+        text = text.replace(f'"{name}":{{}},', "")
+    assert '"cards"' not in text
+    assert '"tables"' not in text
+    _ = none.write_text(text, encoding="utf-8")
+    two_cards = published("two.html", 2, f"{leads}| One |\n")
+    three_cards = published("three.html", 3, f"{leads}| Two |\n")
+
+    def changes(before: Path, after: Path) -> str:
+        _ = shutil.copy(after, two.folder.dir / "atlas.html")
+        return two.folder.run("atlas-diff", before).out
+
+    table = "tables.sota: changed\n"
+    out = "cards.possibilities: {} → {} item(s)\n" + table
+    assert changes(two_cards, three_cards) == out.format(2, 3)
+    assert changes(none, two_cards) == out.format(0, 2)
+    assert changes(two_cards, none) == out.format(2, 0)
+
+
 def test_only_atlas_pages_can_be_compared(two: Map, tmp_path: Path) -> None:
     page = tmp_path / "page.html"
     done = two.folder.run("atlas-diff", page, code=1)
