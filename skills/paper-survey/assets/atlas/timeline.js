@@ -107,7 +107,7 @@ function nameOne(p){
   over.innerHTML = "";
   if (!pos || pos.named) return;
   const w = labelWidth(work), left = pos.x + labelStart(work) + w > +$("#tl").getAttribute("width");
-  const g = el("g", {class: "node named" + (work.key === state.sel ? " sel" : ""), transform: "translate(" + pos.x + "," + pos.y + ")"}, over);
+  const g = el("g", {class: "node" + (work.key === state.sel ? " sel" : ""), transform: "translate(" + pos.x + "," + pos.y + ")"}, over);
   el("rect", {x: left ? -labelStart(work) - w - 3 : labelStart(work) - 3, y: -9, width: w + 6, height: 18, rx: 3}, g);
   label(g, work, left ? -labelStart(work) : labelStart(work), left ? "end" : "start");
 }

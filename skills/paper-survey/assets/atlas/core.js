@@ -9,11 +9,11 @@ DATA.edges.forEach(function(e){ (OUT[e[0]] = OUT[e[0]] || []).push(e[1]); (IN[e[
 const ORDER = DATA.threads.map(function(t){ return t.id; });
 const THREADS = {}; DATA.threads.forEach(function(t, i){ THREADS[t.id] = Object.assign({color: t.id ? "var(--c" + (i % 10) + ")" : "var(--muted)"}, t); });
 // Each facet once, with those of the marks, which go by the same label.
-const FILTERS = (DATA.filters || []).map(function(f){ return Object.assign({}, f, {label: f.label || words(f.facet)}); });
+const FILTERS = DATA.filters.map(function(f){ return Object.assign({}, f, {label: f.label || words(f.facet)}); });
 const labelled = function(style){ return Object.assign({}, style, FILTERS.find(function(f){ return f.facet === style.facet; })); };
 const SHAPE = labelled(Object.assign({map: {}}, DATA.shape));
 const RING = labelled(Object.assign({solid: [], dashed: []}, DATA.ring));
-const CARDS = DATA.cards || {};
+const CARDS = DATA.cards;
 const BADGE = labelled(Object.assign({map: {}}, DATA.badge));
 const badgeOf = function(p){ return BADGE.facet ? (BADGE.map[p.facets[BADGE.facet]] || "") : ""; };
 
@@ -71,8 +71,8 @@ function renderTab(){
 
 // ---------- header ----------
 $("#h1").textContent = DATA.title;
-$("#eyebrow").textContent = DATA.eyebrow || "";
-$("#lede").textContent = DATA.lede || "";
+$("#eyebrow").textContent = DATA.eyebrow;
+$("#lede").textContent = DATA.lede;
 // What the filters leave, in numbers.
 ON_FILTER.push(function(){
   const works = DATA.papers.filter(function(p){ return shown(p, state); }), m = works.filter(function(p){ return !p.background; }), all = DATA.papers.length;

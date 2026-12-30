@@ -3,7 +3,7 @@
 // thread mix, ring = their papers that were found and are not on the map) and people (the
 // authors who recur). Edges are works co-authored across groups and citations between
 // their works. ties.js says what of each there is.
-const GROUPS = DATA.groups || [], PEOPLE = DATA.people || {};
+const GROUPS = DATA.groups, PEOPLE = DATA.people;
 // The panel beside the drawing tells of all the works on the map. The drawing and the table
 // count those in the cut.
 const ALL = groupTies(DATA.papers, DATA.edges, GROUPS, PEOPLE);
@@ -207,7 +207,7 @@ function ginfoHTML(){
     .map(function(t){ return [t.a === g.id ? t.b : t.a, t.by]; });
   const facet = SHAPE.facet ? (function(){ const c = {}; g.works.forEach(function(k){ const v = P[k] && P[k].facets[SHAPE.facet]; if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).map(function(v){ return esc(words(v)) + " " + c[v]; }).join(" · "); })() : "";
   const cites = g.works.reduce(function(s, k){ return s + (P[k] ? P[k].cites : 0); }, 0);
-  const other = g.other || {count: 0, grades: {}, top: []};
+  const other = g.other;
   const byTime = g.works.slice().sort(function(a, b){ return P[a].t - P[b].t; });
   return '<div class="eyebrow" style="--c:' + tcol(ALL.groups[g.id].thread) + '"><span class="dot"></span>' + esc((THREADS[ALL.groups[g.id].thread] || {}).name || "") + " · group " + (g.id + 1) + " of " + GROUPS.length + "</div>" +
     "<h3>" + esc(g.label) + "</h3>" +
@@ -222,7 +222,7 @@ function ginfoHTML(){
     "<dt>Co-authored with</dt><dd>" + (co.length ? co.map(function(c){ return gchip(c[0]) + " " + c[1].map(refChip).join(""); }).join("<br>") : '<span class="hint">no cross-group works on this map</span>') + "</dd>" +
     "<dt>Cites</dt><dd>" + tieList("there", "back") + "</dd><dt>Cited by</dt><dd>" + tieList("back", "there") + "</dd>" +
     "<dt>Found but not on the map (" + other.count + ")</dt><dd>" + Object.keys(other.grades).map(function(k){ return esc(k) + ": " + other.grades[k]; }).join(" · ") +
-    (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + t.date + " · " + (t.cites || 0) + "c · " + (t.grade ? "grade " + t.grade : "not graded") + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
+    (other.top.length ? '<ul class="people">' + other.top.map(function(t){ return "<li>" + esc(t.title) + ' <span class="meta">' + t.date + " · " + (t.cites || 0) + "c · " + gradeOf(t) + "</span></li>"; }).join("") + "</ul>" : "") + "</dd></dl>";
 }
 function renderGinfo(){
   const box = document.getElementById("ginfo"); if (!box) return;
