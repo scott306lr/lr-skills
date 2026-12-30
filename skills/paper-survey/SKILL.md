@@ -120,8 +120,8 @@ END
 ```
 
 A paper on the question that has no abstract gets a 3 too, unless its title alone shows a 4
-or 5. A list ends with an ID like `rest-9c0d`: once you have read every title, a last line
-`rest-9c0d 1` grades all on it without a line of their own.
+or 5. A list ends with an ID like `rest-9c0d41e7`: once you have read every title, a last
+line `rest-9c0d41e7 1` grades all on it without a line of their own.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list,
 without a 4 or 5, the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as

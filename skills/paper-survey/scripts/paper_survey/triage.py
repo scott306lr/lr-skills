@@ -162,6 +162,11 @@ def _rows(
 _FITS = 25_000
 
 
+def _fitting(texts: Iterable[str]) -> int:
+    """How many of these, from the first on, are one output. One is, however long."""
+    return max(1, sum(end <= _FITS for end in accumulate(map(len, texts))))
+
+
 def _block(survey: Survey, p: Paper) -> str:
     """A paper with what a grade goes by."""
     head = [
@@ -181,8 +186,7 @@ def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
         views = f"besides ids, show takes one view: {', '.join(VIEWS)}"
         raise SurveyError("\n".join([*errors, views]))
     blocks = [_block(survey, p) for p in papers]
-    ends = accumulate(map(len, blocks))
-    fit = max(1, sum(end <= _FITS for end in ends))
+    fit = _fitting(blocks)
     for block in blocks[:fit]:
         say(block)
     if others := [survey.short_id(p) for p in papers[fit:]]:
@@ -201,9 +205,18 @@ _FINE_PRINT = ("scope", "criterion")
 
 
 def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
-    """List the papers of a view, a line for each."""
+    """List the papers of a view, a line for each. Of the frontier no more than fits in
+    one output, as one line can grade all on it, and so what was cut out of it."""
     papers = [p for p in _ranked(survey, view, order) if only.takes(p)]
     shown = papers[: only.top]
+    columns = _columns(
+        cites_here=view == "hubs" or order == "foundations", state=view != "frontier"
+    )
+    rows = list(_rows(survey, shown, columns))
+    why = ""
+    if view == "frontier" and (fit := _fitting(rows)) < len(rows):
+        del shown[fit:], rows[fit:]
+        why = ", as more do not fit in one output"
     if view != "survey":  # these have their grades
         for name, text in survey.config.aims:
             if name in _FINE_PRINT:
@@ -211,23 +224,20 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     goes_by = OWN_ORDER.get(view) or ORDERS[order]
     if goes_by is _PROMISE and survey.to_regrade:
         goes_by = _PROMISE_IN_DOUBT
-    say(f"# {view} ({len(papers)}, {len(shown)} shown): {VIEWS[view]}, by {goes_by}")
-    columns = _columns(
-        cites_here=view == "hubs" or order == "foundations", state=view != "frontier"
-    )
-    if shown:
-        say(f"# {'|'.join(columns)}")
-    for row in _rows(survey, shown, columns):
-        say(row)
+    count = f"{len(papers)}, {len(shown)} shown{why}"
+    say(f"# {view} ({count}): {VIEWS[view]}, by {goes_by}")
     if not shown:
         return 0
+    say(f"# {'|'.join(columns)}")
+    for row in rows:
+        say(row)
+    if view == "frontier" and (rest := survey.remember_list(shown)):
+        # A row like the others, so that what picks out or shortens rows keeps it.
+        say(f"{rest}|all of the above without a line of their own")
     if view == "survey":
         say_next(survey, "names the ones to read", "note", survey.dir, "ID")
     elif view != "hubs":
-        takes = f"takes '{LINE}' lines"
-        if view == "frontier" and (rest := survey.remember_list(shown)):
-            takes += f"; the ID {rest} is all papers above without a line of their own"
-        say(next_step(takes, "triage", survey.dir))
+        say(next_step(f"takes '{LINE}' lines", "triage", survey.dir))
     if view == "regrade":
         hold = "says that the others hold, once two lists in a row moved none"
         say(next_step(hold, "init", survey.dir, "--grades-hold"))

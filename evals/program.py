@@ -91,8 +91,8 @@ def _world(typed: str = "") -> World:
     )
 
 
-def _run(*argv: str, typed: str = "") -> list[str]:
-    """The lines a command prints."""
+def _run(*argv: str, typed: str = "") -> None:
+    """Run a command, and raise what it says when it fails."""
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         try:
@@ -104,7 +104,6 @@ def _run(*argv: str, typed: str = "") -> list[str]:
         msg = f"survey.py {' '.join(argv)} failed: {said}"
         raise RuntimeError(msg)
     _ = sys.stderr.write(err.getvalue())
-    return out.getvalue().splitlines()
 
 
 class ProgramOrder:
@@ -124,7 +123,7 @@ class ProgramOrder:
             self._cited[citing].append(self._sent[cited])
             self._citing[cited].append(self._sent[citing])
         # No question, as the data has none and the program would go by it.
-        _ = _run("init", self._dir)
+        _run("init", self._dir)
         survey = Survey.open(Path(self._dir), _world())
         found = list(self._sent.values())
         _ = survey.add_search("", found, limit=len(found), years=Years())
@@ -144,7 +143,7 @@ class ProgramOrder:
             node = self._node[pid]
             works[node] = yes or works.get(node, self._judged.get(node, False))
         lines = [f"{node} {_GRADES[yes]}" for node, yes in works.items()]
-        _ = _run("triage", self._dir, typed="\n".join(lines))
+        _run("triage", self._dir, typed="\n".join(lines))
         self._judged |= works
         survey = Survey.open(Path(self._dir), _world())
         # What `trace` enters, but for papers that the review does not have.
@@ -160,8 +159,9 @@ class ProgramOrder:
     def next(self, count: int) -> list[str]:
         # Another record of a paper that was judged is known at sight.
         known = [pid for node in self._judged for pid in self._unread[node]]
-        rows = _run("show", self._dir, "frontier", "--top", str(count))
-        listed = (row.partition("|")[0] for row in rows)
+        # What `show` lists, but that stops at what fits in one output.
+        survey = Survey.open(Path(self._dir), _world())
+        listed = [p.id for p in survey.by_promise(survey.frontier)[:count]]
         return known + [pid for node in listed for pid in self._unread.get(node, ())]
 
 

@@ -5,7 +5,7 @@
   meta.json      question, scope, years, target, criteria, seed queries, trace history,
                  config
   .cache/        raw answers of S2, Crossref and arXiv (never refetched), the lock, and
-                 the last list that was shown
+                 the lists that were shown
   notes/         per-paper @citekey.md notes
   web-sources.md   what the web says, when the question has a practical side
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -39,7 +39,7 @@ from paper_survey.stopping import enough, enough_again
 from paper_survey.terms import Terms
 from paper_survey.titles import TELLING_TITLE, normal_title
 from paper_survey.words import likeness
-from paper_survey.world import next_step, save_text
+from paper_survey.world import next_step, save_text, saved_json
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -454,8 +454,8 @@ class Duplicates:
 class Files:
     """The parts of the folder that other modules read and write."""
 
-    # Answers of S2, Crossref and arXiv, and the last list that was shown. Deleting it
-    # only costs refetching them and listing again.
+    # Answers of S2, Crossref and arXiv, and the lists that were shown. Deleting it only
+    # costs refetching them and listing again.
     cache: Path
     notes: Path
     web_sources: Path
@@ -1653,35 +1653,29 @@ class Survey:
 
     # -- triage
     def remember_list(self, papers: Sequence[Paper]) -> str:
-        """Keep a list that was shown, in place of the one before. Returns the name that
-        `listed` takes, or "" in a folder that nobody may write to. The name comes from
-        what is on the list, so that only who saw its end can know it."""
-        ids = [p.id for p in papers]
-        name = REST + hashlib.sha256(" ".join(ids).encode()).hexdigest()[:4]
+        """Keep a list that was shown. Returns the name that `listed` takes, or "" in a
+        folder that nobody may write to. The name comes from what is on the list, so
+        that only who saw its end can know it, and it means that list for good."""
+        ids = json.dumps([p.id for p in papers])
+        name = REST + hashlib.sha256(ids.encode()).hexdigest()[:_SHORT]
         try:
-            save_text(self._last_list, json.dumps({name: ids}))
+            save_text(self.files.cache / name, ids)
         except OSError:
             return ""
         return name
 
     def listed(self, name: str) -> list[Paper]:
         """The papers of the list with this name that have no grade yet. Raises
-        SurveyError when it is not the last one."""
-        try:
-            kept = cast("object", json.loads(self._last_list.read_text("utf-8")))
-        except (OSError, ValueError):
-            kept = {}
-        lists = cast("dict[str, list[str]]", kept)
-        if name not in lists:
-            msg = f"{name!r} is not the last list that was shown: list again"
+        SurveyError when no list had it."""
+        kept = None
+        if re.fullmatch(rf"{REST}\w+", name):  # and no path
+            kept = saved_json(self.files.cache / name)
+        if kept is None:
+            msg = f"no list ended with {name!r}: list again"
             raise SurveyError(msg)
         waiting = {p.id for p in self.frontier}
-        papers = {p.id: p for pid in lists[name] if (p := self.get(pid))}
+        papers = {p.id: p for pid in cast("list[str]", kept) if (p := self.get(pid))}
         return [p for pid, p in papers.items() if pid in waiting]
-
-    @property
-    def _last_list(self) -> Path:
-        return self.files.cache / "last-list"  # no .json, as no answer of S2
 
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
         """Record judgements of papers, by id, one after the other. Returns how many

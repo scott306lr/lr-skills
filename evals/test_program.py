@@ -50,11 +50,18 @@ def test_a_citation_is_known_once_one_of_its_papers_is_included(tmp_path: Path) 
 
 def test_a_command_that_fails_says_why(tmp_path: Path) -> None:
     order = ProgramOrder(Corpus((paper("a", "frogs"),), ()), lots, str(tmp_path))
-    with pytest.raises(RuntimeError, match=r"show .* failed: (.|\n)*--top"):
-        _ = order.next(-1)
+    with pytest.raises(RuntimeError, match=r"triage .* failed: (.|\n)*ID GRADE"):
+        order.judge({})
     (tmp_path / "survey" / "papers.jsonl").unlink()
-    with pytest.raises(RuntimeError, match=r"show .* failed: (.|\n)*init"):
-        _ = order.next(1)
+    with pytest.raises(RuntimeError, match=r"triage .* failed: (.|\n)*init"):
+        order.judge({"a": True})
+
+
+def test_a_batch_may_be_longer_than_what_a_list_shows(tmp_path: Path) -> None:
+    title = " ".join(["frogs"] * 20)
+    papers = tuple(paper(f"p{n}", f"{title} {n}") for n in range(300))
+    order = ProgramOrder(Corpus(papers, ()), lots, str(tmp_path))
+    assert len(order.next(290)) == 290
 
 
 def test_records_of_one_work_are_all_listed(tmp_path: Path) -> None:

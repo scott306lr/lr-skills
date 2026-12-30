@@ -88,8 +88,8 @@ def test_a_view_says_what_it_lists_and_what_comes_next(linked: Folder) -> None:
 their links to the survey
 # id|date|cites|title
 c1|2025|10|Niche
-next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
-{name_of_rest(out)} is all papers above without a line of their own
+{name_of_rest(out)}|all of the above without a line of their own
+next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
 """
     )
     out = linked.run("show", "survey", "--top", 1).out
@@ -109,7 +109,7 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines; the ID \
 
 def name_of_rest(listing: str) -> str:
     """What stands for the rest of a list, as the list itself says."""
-    found = re.search(r"the ID (rest-\w+) is all papers above", listing)
+    found = re.search(r"^(rest-\w+)\|all of the above", listing, re.MULTILINE)
     assert found
     return found[1]
 
@@ -123,6 +123,21 @@ def test_a_list_is_cut_to_what_can_be_read_at_once(folder: Folder, view: str) ->
     folder.cite(*(("in", f"p{n}") for n in range(60)))
     assert f"# {view} (60, 50 shown)" in folder.run("show", view).out
     assert len(folder.listed(view, "--top", 55)) == 55
+
+
+def test_the_frontier_lists_no_more_than_fits_in_one_output(folder: Folder) -> None:
+    folder.enter(*(record(f"p{n}", f"{n} {'x' * 200}") for n in range(400)))
+    out = folder.run("show", "frontier", "--top", 300).out
+    assert 20_000 < len(out) < 30_000
+    shown = re.findall(r"^(p\d+)\|", out, re.MULTILINE)
+    assert f"(400, {len(shown)} shown, as more do not fit in one output)" in out
+    # The rest is of these, and not of all that were asked for.
+    _ = folder.judge(f"{name_of_rest(out)} 1")
+    assert {pid for pid, grade in grades(folder).items() if grade} == set(shown)
+    # A list that no line grades as a whole may go to a file.
+    assert len(folder.listed("left-out", "--top", 300)) == len(shown)
+    _ = folder.run("set-aside", "--early")
+    assert len(folder.listed("left-out", "--top", 300)) == 300
 
 
 def test_papers_are_shown_with_their_abstracts_by_their_ids(linked: Folder) -> None:
@@ -567,16 +582,22 @@ def test_the_rest_of_a_list_takes_one_line(folder: Folder) -> None:
     assert {given[pid] for pid in others} == {None}
 
 
-def test_the_rest_is_of_the_last_list_only(folder: Folder) -> None:
+def test_the_rest_of_a_list_stays_that_when_others_are_shown(folder: Folder) -> None:
     folder.enter(*(record(f"p{n}", f"Paper {n}") for n in range(9)))
+    shown = folder.listed("frontier", "--top", 6)
     rest = name_of_rest(folder.run("show", "frontier", "--top", 6).out)
-    _ = folder.run("show", "frontier", "--top", 3)
-    before = folder.files()
-    for name in (rest, "rest-", "rest-0000"):
-        done = folder.judge(f"{name} 1", code=1)
-        assert f"{name!r} is not the last list that was shown: list again" in done.err
-        assert "nothing recorded" in done.err
-    assert folder.files() == before
+    _ = folder.run("show", "frontier")
+    _ = folder.judge(f"{rest} 2")
+    assert {pid for pid, grade in grades(folder).items() if grade} == set(shown)
+
+
+@pytest.mark.parametrize("name", ["rest-", "rest-0000", "rest-/../../meta.json"])
+def test_a_name_that_no_list_had_is_refused(folder: Folder, name: str) -> None:
+    folder.enter(record("a1", "Paper"))
+    _ = folder.run("show", "frontier")
+    done = folder.judge(f"{name} 1", code=1)
+    assert f"no list ended with {name!r}: list again" in done.err
+    assert grades(folder) == {"a1": None}
 
 
 def test_a_full_id_is_no_prefix(folder: Folder) -> None:
