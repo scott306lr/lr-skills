@@ -812,7 +812,9 @@ def test_a_reader_is_asked_for_references_that_nobody_has_seen(
     assigned: Folder,
 ) -> None:
     asked = "has not seen the reference list of"
-    assert asked not in assigned.run("brief", "A").out
+    before = assigned.run("brief", "A").out
+    assert asked not in before
+    assert not before.endswith("\n\n")
     assigned.enter(EXPERTS, traced_back=True, reference_list="none")
     key = assigned.note("k1").stem
     assert f"{asked} {key}. End with" in assigned.run("brief", "A").out

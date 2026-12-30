@@ -567,10 +567,11 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
         **slots,
     }
     prompts = (SKILL / "reader-prompt.md").read_text(encoding="utf-8")
-    text = prompts.split("\n---\n")[number * 2 - 1].strip("\n")
+    text = prompts.split("\n---\n")[number * 2 - 1]
     for name, value in filled.items():
         if not value:
             text = text.replace(f"\n{{{{{name}}}}}\n", "")
+    text = text.strip("\n")
     return re.sub(r"\{\{(\w+)\}\}", lambda slot: filled[slot.group(1)], text)
 
 
