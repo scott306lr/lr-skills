@@ -276,10 +276,10 @@ class Stretch:
     @property
     def so_far(self) -> str:
         """How far that is, in words."""
-        row = f"none of the last {self.read} from the top has grade {self.lowest} or up"
+        row = f"{self.read} titles in a row from the top are below grade {self.lowest}"
         if self.takes_all:
             return f"{row}, and none of the rest may go unread yet"
-        return f"{row}, and {self.enough} in a row are enough to leave the rest unread"
+        return f"{row}, and it takes {self.enough} to leave the rest unread"
 
 
 @dataclass(frozen=True)

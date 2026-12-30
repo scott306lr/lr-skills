@@ -136,7 +136,7 @@ def test_a_mistake_that_is_put_right_leaves_no_trace(folder: Folder) -> None:
     folder.enter(*(record(f"c{n:03}", f"Candidate {n}") for n in range(100)))
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 60)))
     before = folder.run("status", "--provenance").out
-    assert "the last 60 from the top" in before
+    assert "60 titles in a row from the top" in before
     _ = folder.run("init", *NEW)  # which forgets the other one
     assert to_regrade(folder) == 60
     assert "from the top" not in folder.run("status").out
@@ -295,7 +295,7 @@ def test_papers_read_in_a_row_count_as_long_as_their_grades_hold(
     # A new question counts them anew, which the tests of triage look at.
     folder.enter(*(record(f"c{n:03}", f"Candidate {n}") for n in range(100)))
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 60)))
-    row = "the last 60 from the top"
+    row = "60 titles in a row from the top"
     _ = folder.run("init", *NEW, "--grades-hold")
     assert row in folder.run("status").out
     _ = folder.run("init", "--target", "Qwen")
@@ -312,7 +312,7 @@ def test_papers_read_for_another_question_never_count_for_a_third(
     _ = folder.run("init", "--question", "B")
     _ = folder.judge("c000 1")
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 60)))
-    assert "the last 60 from the top" in folder.run("status").out
+    assert "60 titles in a row from the top" in folder.run("status").out
     for flags in (["--question", "Q?"], ["--grades-hold"], ["--question", "C"]):
         _ = folder.run("init", *flags)
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("regrade")))

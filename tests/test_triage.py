@@ -751,8 +751,8 @@ def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
 
 def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) -> None:
     out = grade(long, *range(95)).out
-    row = "none of the last 95 from the top has grade 4 or up, and 96 in a row are"
-    assert f"5 paper(s) wait to be judged; {row} enough to leave the rest" in out
+    row = "95 titles in a row from the top are below grade 4, and it takes 96 to leave"
+    assert f"5 paper(s) wait to be judged; {row} the rest unread\n" in out
     assert commands_in(out) == [["show", str(long.dir), "frontier"]]
     before = long.files()
     done = long.run("set-aside", code=1)
@@ -780,7 +780,7 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
 def read_in_a_row(folder: Folder) -> int:
     """As the refusal to set the rest aside has it."""
     found = re.search(
-        r"none of the last (\d+) from", folder.run("set-aside", code=1).err
+        r"as (\d+) titles in a row from", folder.run("set-aside", code=1).err
     )
     return int(found[1]) if found else -1
 
@@ -812,7 +812,7 @@ def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
     long.enter(*(record(f"k{n}", f"Kept {n}") for n in range(20)), grade=3)
     _ = grade(long, 0, to=3)
     out = grade(long, *range(1, 20)).out
-    row = "none of the last 19 from the top has grade 3 or up, and 50 in a row are"
+    row = "19 titles in a row from the top are below grade 3, and it takes 50 to"
     assert row in out
     assert commands_in(grade(long, *range(20, 51)).out) == [
         ["set-aside", str(long.dir)]
@@ -826,7 +826,7 @@ def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
     _ = grade(long, *range(65))
     # Judged out of turn.
     out = long.judge("c090 1", "c091 4", "c092 2").out
-    assert "none of the last 65 from the top has grade 4 or up, and 93 in a row" in out
+    assert "65 titles in a row from the top are below grade 4, and it takes 93" in out
 
 
 @pytest.mark.parametrize(
@@ -988,7 +988,7 @@ def test_a_short_list_is_read_to_its_end(frontier: Folder) -> None:
     out = frontier.judge("aaaa1 2", "aaaa2 1").out
     assert "not known yet: 1 paper(s) wait to be judged\n" in out
     done = frontier.run("set-aside", code=1)
-    assert "has grade 4 or up, and none of the rest may go unread" in done.err
+    assert "are below grade 4, and none of the rest may go unread" in done.err
 
 
 def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
