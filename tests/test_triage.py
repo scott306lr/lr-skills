@@ -629,6 +629,44 @@ def test_triage_records_nothing_when_a_line_is_wrong(
     assert frontier.files() == before
 
 
+def kept_lines(refusal: str) -> str:
+    """What stands for the lines without a mistake, as the refusal says."""
+    found = re.search(r"takes the line '(lines-\w+)' for the", refusal)
+    assert found
+    return found[1]
+
+
+def test_a_mistake_costs_no_more_than_its_own_line(long: Folder) -> None:
+    rest = name_of_rest(long.run("show", "frontier").out)
+    done = long.judge("c010 4", "c0200 4", "c030 - ", f"{rest} 1", code=1)
+    kept = kept_lines(done.err)
+    why = f"takes the line '{kept}' for the 3 without a mistake, and the 1 above once"
+    assert done.err.endswith(f" triage {long.dir}  # {why} mended\n")
+    assert set(grades(long).values()) == {4, None}  # of the one that was there before
+    # It is as if the whole had come at once, in another mistake too.
+    again = long.judge(kept, "c020 9", code=1)
+    out = long.judge("c020 4", kept_lines(again.err)).out
+    assert "recorded 50 paper(s): 2 of grade 4, 47 of grade 1, 1 " in out
+    assert grades(long)["c030"] is None
+    assert read_in_a_row(long) == 9  # from c021 to c029, as c030 was passed over
+
+
+def test_kept_lines_do_not_go_without_the_ones_that_were_to_mend(long: Folder) -> None:
+    rest = name_of_rest(long.run("show", "frontier").out)
+    kept = kept_lines(long.judge("c0200 3", "c021 8", f"{rest} 1", code=1).err)
+    before = grades(long)
+    for lines in ((kept,), (kept, "c020 3")):
+        done = long.judge(*lines, code=1)
+        assert f"{kept} came with 2 wrong line(s): send these too, mended\n" in done.err
+    # A mended line stands for one that was wrong, not for one of each batch.
+    other = kept_lines(long.judge("c022 2", "c0233 4", code=1).err)
+    done = long.judge(kept, other, "c020 3", "c021 3", code=1)
+    assert " came with 3 wrong line(s): send these too, mended\n" in done.err
+    done = long.judge("lines-0000", code=1)
+    assert "no lines were kept as 'lines-0000': send them all" in done.err
+    assert grades(long) == before
+
+
 def test_a_thread_that_is_missing_can_be_defined(frontier: Folder) -> None:
     lines = ("aaaa1 5 Z", "aaaa2 9 Z", "bbbb 3 Y")
     done = frontier.judge(*lines, code=1)

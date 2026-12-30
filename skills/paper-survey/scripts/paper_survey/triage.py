@@ -11,6 +11,7 @@ from paper_survey.folder import (
     DEEP_READ,
     GRADES,
     IN_SURVEY,
+    KEPT,
     LISTED,
     ORDERS,
     REST,
@@ -274,27 +275,59 @@ def _judgement(survey: Survey, line: str) -> tuple[list[str], Triage, list[str]]
     return [p.id for p in papers], said, problems
 
 
+def _with_kept(survey: Survey, text: str) -> Iterator[tuple[str, str]]:
+    """Each line of `text` without its comment, and where it stands. A name of lines
+    that were kept gives these, but only when others came with it to stand for what was
+    wrong. Else the rest of a list would take in their papers."""
+    lines = {
+        n: written
+        for n, line in enumerate(text.splitlines(), 1)
+        if (written := line.partition("#")[0].strip())
+    }
+    names = {line for line in lines.values() if line.startswith(KEPT)}
+    kept = {name: survey.kept_lines(name) for name in sorted(names)}
+    to_mend = sum(wrong for _, wrong in kept.values())
+    if sum(line not in kept for line in lines.values()) < to_mend:
+        those = " and ".join(kept)
+        msg = f"{those} came with {to_mend} wrong line(s): send these too, mended"
+        raise SurveyError(msg)
+    for n, line in lines.items():
+        if line in kept:
+            yield from ((f"line {n}, {each!r}", each) for each in kept[line][0])
+        else:
+            yield f"line {n}", line
+
+
 def triage(survey: Survey, text: str) -> int:
     """Record the judgements in `text`, a line each ('#' starts a comment). A line for
-    the rest of a list leaves out the papers with a line of their own. When one is wrong
-    none is recorded, so that the same text can be corrected and sent again."""
+    the rest of a list leaves out the papers with a line of their own.
+
+    When one is wrong none is recorded: it may be for a paper that the rest would take
+    in, and what was read in one go counts as one. The others are kept under a name, so
+    that the wrong ones are all there is to send again."""
     judgements: list[tuple[str, Triage]] = []
     for_rest: list[tuple[str, Triage]] = []
     errors: list[str] = []
+    fine: list[str] = []
     missing: dict[str, None] = {}  # threads, each once however many lines name it
-    for n, line in enumerate(text.splitlines(), 1):
-        if written := line.partition("#")[0].strip():
-            pids, said, problems = _judgement(survey, written)
-            if said.thread and (unknown := survey.config.no_thread(said.thread)):
-                problems.append(unknown)
-                missing[said.thread] = None
-            if problems:
-                errors.append(f"line {n}: {'; '.join(problems)}")
-            else:
-                those = for_rest if written.startswith(REST) else judgements
-                those += [(pid, said) for pid in pids]
+    for where, written in _with_kept(survey, text):
+        pids, said, problems = _judgement(survey, written)
+        if said.thread and (unknown := survey.config.no_thread(said.thread)):
+            problems.append(unknown)
+            missing[said.thread] = None
+        if problems:
+            errors.append(f"{where}: {'; '.join(problems)}")
+        else:
+            fine.append(written)
+            those = for_rest if written.startswith(REST) else judgements
+            those += [(pid, said) for pid in pids]
     if errors:
-        steps = map(survey.step_to_define, missing)
+        steps = [survey.step_to_define(tid) for tid in missing]
+        if fine:
+            name = survey.keep_lines(fine, to_mend=len(errors))
+            what = f"takes the line {name!r} for the {len(fine)} without a mistake"
+            again = f"{what}, and the {len(errors)} above once mended"
+            steps.append(next_step(again, "triage", survey.dir))
         raise SurveyError("\n".join([*errors, "nothing recorded", *steps]))
     alone = {pid for pid, _ in judgements}
     judgements += [(pid, said) for pid, said in for_rest if pid not in alone]

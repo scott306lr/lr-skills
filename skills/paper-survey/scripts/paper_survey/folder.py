@@ -5,7 +5,7 @@
   meta.json      question, scope, years, target, criteria, seed queries, trace history,
                  config
   .cache/        raw answers of S2, Crossref and arXiv (never refetched), the lock, and
-                 the lists that were shown
+                 the lists that were shown and lines of `triage` to send again
   notes/         per-paper @citekey.md notes
   web-sources.md   what the web says, when the question has a practical side
   SUMMARY.md, atlas.json, atlas.html   written later
@@ -454,8 +454,9 @@ class Duplicates:
 class Files:
     """The parts of the folder that other modules read and write."""
 
-    # Answers of S2, Crossref and arXiv, and the lists that were shown. Deleting it only
-    # costs refetching them and listing again.
+    # Answers of S2, Crossref and arXiv, the lists that were shown, and the lines of
+    # `triage` that wait for others to be mended. Deleting it only costs asking for
+    # them, listing or sending them again.
     cache: Path
     notes: Path
     web_sources: Path
@@ -989,8 +990,9 @@ def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
     return {**(old or {}), "name": t.name, "sub": t.sub}
 
 
-# How the name of a list begins, which no id does.
+# How the names of a list and of kept lines of `triage` begin. No id does so.
 REST = "rest-"
+KEPT = "lines-"
 
 
 # -- which papers are one work -----------------------------------------------
@@ -1656,26 +1658,47 @@ class Survey:
         """Keep a list that was shown. Returns the name that `listed` takes, or "" in a
         folder that nobody may write to. The name comes from what is on the list, so
         that only who saw its end can know it, and it means that list for good."""
-        ids = json.dumps([p.id for p in papers])
-        name = REST + hashlib.sha256(ids.encode()).hexdigest()[:_SHORT]
         try:
-            save_text(self.files.cache / name, ids)
+            return self._keep(REST, [p.id for p in papers])
         except OSError:
             return ""
-        return name
 
     def listed(self, name: str) -> list[Paper]:
         """The papers of the list with this name that have no grade yet. Raises
         SurveyError when no list had it."""
-        kept = None
-        if re.fullmatch(rf"{REST}\w+", name):  # and no path
-            kept = saved_json(self.files.cache / name)
+        kept = self._kept(name)
         if kept is None:
             msg = f"no list ended with {name!r}: list again"
             raise SurveyError(msg)
         waiting = {p.id for p in self.frontier}
-        papers = {p.id: p for pid in cast("list[str]", kept) if (p := self.get(pid))}
+        papers = {p.id: p for pid in kept if (p := self.get(pid))}
         return [p for pid, p in papers.items() if pid in waiting]
+
+    def keep_lines(self, lines: Sequence[str], to_mend: int) -> str:
+        """Keep lines that came with some that are still `to_mend`. Returns the name
+        that `kept_lines` takes, which means these for good."""
+        return self._keep(KEPT, [str(to_mend), *lines])
+
+    def kept_lines(self, name: str) -> tuple[list[str], int]:
+        """The lines with this name, and how many others were to mend. Raises
+        SurveyError when there are none."""
+        kept = self._kept(name)
+        if kept is None:
+            msg = f"no lines were kept as {name!r}: send them all"
+            raise SurveyError(msg)
+        to_mend, *lines = kept
+        return lines, int(to_mend)
+
+    def _keep(self, kind: str, texts: Sequence[str]) -> str:
+        written = json.dumps(texts)
+        name = kind + hashlib.sha256(written.encode()).hexdigest()[:_SHORT]
+        save_text(self.files.cache / name, written)
+        return name
+
+    def _kept(self, name: str) -> list[str] | None:
+        if not re.fullmatch(rf"({REST}|{KEPT})\w+", name):  # so it is no path
+            return None
+        return cast("list[str] | None", saved_json(self.files.cache / name))
 
     def triage(self, judgements: Iterable[tuple[str, Triage]]) -> int:
         """Record judgements of papers, by id, one after the other. Returns how many

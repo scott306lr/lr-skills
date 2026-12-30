@@ -545,7 +545,8 @@ def parser() -> argparse.ArgumentParser:
             f"(answers it). From {IN_SURVEY} up it is in the survey, and from "
             f"{TO_TRACE} up trace follows its citations. '-' leaves a part as it is. "
             "A list of the frontier ends with the ID that stands for all of its papers "
-            "that have no line of their own."
+            "that have no line of their own. When a line is wrong nothing is recorded, "
+            "and the others get an ID, so that you need not send them again."
         ),
     )
 
