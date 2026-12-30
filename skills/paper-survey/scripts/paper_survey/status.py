@@ -142,7 +142,7 @@ class _Standing(NamedTuple):
     """Where the search for papers stands."""
 
     verdict: str  # in words that also fit a summary
-    next_line: str
+    next_lines: str
     has_ended: bool = False  # by the program's own rule; a human may end it sooner
 
 
@@ -186,9 +186,12 @@ def _standing(survey: Survey) -> _Standing:
         if stretch.read and stretch.left and not stretch.takes_all:
             verdict += f"; {stretch.so_far}"
         if stretch.is_enough:
-            return _Standing(
-                verdict, next_step("leaves the rest unread", "set-aside", folder)
-            )
+            # The order puts papers without an abstract late, and those in another
+            # language than the question.
+            late = "finds by words of the topic what the order puts late"
+            look = next_step(late, "show", folder, "frontier", "--title", "WORDS")
+            leave = next_step("then leaves the rest unread", "set-aside", folder)
+            return _Standing(verdict, f"{look}\n{leave}")
         return _Standing(verdict, next_step("lists them", "show", folder, "frontier"))
     if survey.lacks_wide_search:
         # Before the first trace, so that one round follows what both ways found.
@@ -268,7 +271,7 @@ def say_search(survey: Survey) -> None:
     """End a step of the search with how it stands and what comes next."""
     stands = _standing(survey)
     say(f"search: {stands.verdict}")
-    say(stands.next_line)
+    say(stands.next_lines)
 
 
 def say_next(survey: Survey, why: str, *command: object) -> None:
@@ -277,7 +280,7 @@ def say_next(survey: Survey, why: str, *command: object) -> None:
     Whoever ends the search sooner, as SKILL.md lets them, goes on from the second."""
     stands = _standing(survey)
     if not stands.has_ended:
-        say(stands.next_line)
+        say(stands.next_lines)
         why = f"once you end the search: {why}"
     say(next_step(why, *command))
 
@@ -468,7 +471,7 @@ def status(survey: Survey, *, provenance: bool) -> int:
     if provenance:
         say(f"\n{_provenance(survey)}")
         return 0
-    say(stands.next_line)
+    say(stands.next_lines)
     # Also when the rule has not ended the search, as a human may have done so before.
     if wide := survey.to_bring_up_to_date:
         since = f"brings what is new since {wide.date}"

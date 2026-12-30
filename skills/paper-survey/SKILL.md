@@ -123,11 +123,12 @@ or 5. A list ends with an ID like `rest-9c0d41e7`: once you have read every titl
 line `rest-9c0d41e7 1`, or `2`, grades all without their own line. Only the 2s get the
 second look of step 5, which finds core papers and new directions.
 
-A long tail may stay unread. After enough papers in a row, from the top of the list,
-without a 4 or 5, the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as
-never read. The row ends at the first paper you pass over, so leave no gaps. Two flags do
-not wait for it: `--reviewed` when you read every title left and none matters, and
-`--early` when the human wants a small survey.
+A long tail may stay unread. After enough titles in a row from the top without a 4 or 5,
+the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as unread. First
+grade what `show DIR frontier --title WORDS` finds by words of the topic, in other
+languages too. The row ends at the first paper you pass over, but not at these. Two flags
+need no row: `--reviewed` when you read every title left and none matters, and `--early`
+when the human wants a small survey.
 
 When the question, scope, target or criteria change, the grades from before are in doubt,
 and `show DIR regrade` lists them, the likeliest to change first. Grade every paper
@@ -175,8 +176,8 @@ says SATURATED and not what is missing.
   abstract what `show DIR hubs --top 150`, the papers the survey cites most, has on the
   question below grade 3.
 - **Watch for drift**: a round whose new papers all belong to one sub-field that cites the
-  topic but does not answer the question. Give none more than a 3, so that `trace` leaves
-  them alone; `show DIR frontier --title WORDS` lists them.
+  topic but does not answer the question. Give none more than a 3, so `trace` leaves them
+  alone; `--title WORDS` lists them.
 - **Stop after 6 rounds that each bring many new 4s.** The question is too broad: narrow
   it with the human. Small rounds do not count.
 - **You may stop sooner** when the human wants a small survey, when the steps in `status`

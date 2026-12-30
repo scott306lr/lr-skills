@@ -749,6 +749,12 @@ def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
     return folder.judge(*(f"c{n:03} {to}" for n in numbers))
 
 
+def to_leave_the_rest(folder: Folder) -> list[list[str]]:
+    """The commands named once enough was read: a look at the rest by words first."""
+    look = ["show", str(folder.dir), "frontier", "--title", "WORDS"]
+    return [look, ["set-aside", str(folder.dir)]]
+
+
 def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) -> None:
     out = grade(long, *range(95)).out
     row = "95 titles in a row from the top are below grade 4, and it takes 96 to leave"
@@ -759,7 +765,7 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
     assert f"nothing set aside: read on, as {row}" in done.err
     assert long.files() == before
 
-    assert commands_in(grade(long, 95).out) == [["set-aside", str(long.dir)]]
+    assert commands_in(grade(long, 95).out) == to_leave_the_rest(long)
     why = "after 96 in a row without one of grade 4 and up, from the top of the list; "
     why += "so very likely the survey has at least 4 in 5 of all such papers that the "
     done = long.run("set-aside")
@@ -801,9 +807,7 @@ def test_a_paper_that_is_only_cited_ends_no_row(long: Folder) -> None:
     long.enter(*(record(f"k{n}", f"Kept {n}") for n in range(20)), grade=4)
     _ = grade(long, *range(30))
     _ = grade(long, 30, to=3)
-    assert commands_in(grade(long, *range(31, 50)).out) == [
-        ["set-aside", str(long.dir)]
-    ]
+    assert commands_in(grade(long, *range(31, 50)).out) == to_leave_the_rest(long)
 
 
 def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
@@ -814,9 +818,7 @@ def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
     out = grade(long, *range(1, 20)).out
     row = "19 titles in a row from the top are below grade 3, and it takes 50 to"
     assert row in out
-    assert commands_in(grade(long, *range(20, 51)).out) == [
-        ["set-aside", str(long.dir)]
-    ]
+    assert commands_in(grade(long, *range(20, 51)).out) == to_leave_the_rest(long)
     assert (
         "after 50 in a row without one of grade 3 and up" in long.run("set-aside").out
     )
