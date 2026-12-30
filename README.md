@@ -12,8 +12,8 @@ depth.
 - **The state of the art** as a table: what leads in each setting, its result and baseline,
   who measured it, and what speaks against it.
 - **New directions**, also those that do not win yet, and open questions.
-- **A map**, if you want one: a web page with the table, the directions, and every paper of
-  the survey by date and sub-topic.
+- **A map**: a web page with the table, the directions, and every paper of the survey by
+  date and sub-topic. You get it as a private artifact on claude.ai and as a file.
 
 ![The state of the art tab of a map: a table with the columns setting, what leads, result against baseline, setup, who and when, and what speaks against it. Its first five rows compare diffusion and autoregressive language models on matched data, knowledge and mathematics, and agents.](docs/state-of-the-art.png)
 
@@ -67,9 +67,8 @@ paper matter. Later it stops twice to show what it found and what it left out, a
 change any of that. If you want no stops, say so when you start.
 
 The survey in the pictures ran without stops, read 20 papers in depth and took about 70
-minutes. Checking and correcting its summary, now the last step, came on top. It takes
-longer when Semantic Scholar is busy. The papers are read by subagents, which count towards
-your Claude usage.
+minutes. Checking and correcting its summary came on top. It takes longer when Semantic
+Scholar is busy. The papers are read by subagents, which count towards your Claude usage.
 
 Weeks later, bring it up to date with the same command:
 
@@ -102,8 +101,11 @@ Claude Code.
 - **Claude** reads papers on arXiv and ar5iv, and other web pages when your question is
   about tools or practice.
 - **Google** serves the fonts of the map each time you open it.
+- **claude.ai** stores the map as an artifact, with Claude's notes and grades in it, where
+  your Claude Code can make one. Only you can open it until you share it. To keep the map on
+  your computer alone, say so when you start.
 
-Nothing is published unless you ask. If you share a survey, credit Semantic Scholar, as
+If you share a survey, credit Semantic Scholar, as
 [its license](https://www.semanticscholar.org/product/api/license) requires. The map does
 so by itself. It also holds the abstracts of its papers, which keep licenses of their own.
 

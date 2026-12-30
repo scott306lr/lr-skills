@@ -65,6 +65,9 @@ the survey serves. Word these in the terms of the topic, as the lists go by thei
 too. The program leaves out papers from outside the years, but for those that `seed --id`
 names. Every note answers the fields in words, and a facet with one of its values.
 
+When the human says, now or later, that the map is to stay on their computer, write that
+at once under `## Coverage` in `SUMMARY.md`: step 7 goes by it, maybe in another session.
+
 Done when the human has confirmed all of it as you stated it back, and `init` holds all
 but the must-includes.
 
@@ -234,6 +237,7 @@ One coherent account of the field, which tells each paper once:
   first, each with what would settle it.
 - **Coverage**: the block that `status DIR --provenance` prints, and by name what has
   grade 4 and up but was not read in depth, what S2 lacks, and what the human changed.
+  Keep what it says of where the map is.
 
 Beneath that table, and in New directions and Open questions, write numbered lists
 (`1. **Title.** body`), which the atlas shows as cards. Cite a note as `[@key]`, which the
@@ -244,18 +248,24 @@ with date and reliability, or from an abstract.
 others measured, where anybody did. Before you write "only", "every" or "none", search the
 survey for the exception.
 
-**Have it checked before you hand it over**: give a fresh subagent the output of
-`brief DIR --check`, and correct what it finds, in every section that repeats it. Then
-say how you graded, and how many papers were never read even by title.
+**Have it checked before you go on**: give a fresh subagent the output of
+`brief DIR --check`, and correct what it finds, in every section that repeats it.
 
-## 7. Atlas, if the human wants a map
+## 7. Build the atlas and hand over
 
 `atlas DIR` builds `atlas.html` and tells how to fill missing views. What only you can
 write goes into `atlas.json`, from the summary, citing note keys (`note-find` finds one).
-`atlas --help` shows its format. Done when it says `standard views: all present`. Give the
-human the path.
+`atlas --help` shows its format. Go on when it says `standard views: all present`.
 
-**Publish only when asked**, and the page as it is. Before you update a published one,
-save the live page and see with `atlas-diff DIR PAGE` that only what you meant changes.
-Whatever you publish must credit Semantic Scholar, as the page does; abstracts keep their
-own licences.
+**Make the page an artifact without asking**, as it is and private to the human, and write
+its link in the coverage of the summary. Do not when the coverage says that the map stays
+on their computer, or when the session has no tool for artifacts: give the path of the
+page instead. When the coverage has a link already, save the live page, see with
+`atlas-diff DIR PAGE` that only what you meant changes, and update it at that link.
+
+Share it with others, or put it anywhere else, only when asked. The page credits Semantic
+Scholar, as anything made public from a survey must; abstracts keep their own licences.
+
+Then give the human the answer in short and the link or path, and say how you graded, and how many
+papers were never read even by title. Ask what they would correct. A correction goes into
+the summary, the page and the artifact.

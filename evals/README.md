@@ -237,9 +237,10 @@ and 1 now, but let 33%, 7% and 26% of the rejected in.
 
 `frames.json` has a question, a scope and a criterion for two reviews on computer science,
 under `surveys`, from their titles and abstracts alone. Run the skill on one in a fresh
-session, to the end, and at its check-ins only say to go on. `recall REVIEW DIR` then says how
-many of the papers that the experts included are at each grade, set aside unread, outside the
-years or never seen, and names the missed ones.
+session, to the end. Say at the start that the map stays on your computer, and at the
+check-ins only to go on. `recall REVIEW DIR` then says how many of the papers that the experts
+included are at each grade, set aside unread, outside the years or never seen, and names the
+missed ones.
 
 Each was made four times as the skill changed, by a fresh session each time. The first and the
 last, where *core* is the 10 included papers that the most others cite:
