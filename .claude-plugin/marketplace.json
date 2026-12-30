@@ -1,0 +1,9 @@
+{
+  "name": "lr-skills",
+  "owner": { "name": "scott306lr" },
+  "description": "Claude Code skills by scott306lr. Each plugin installs on its own.",
+  "plugins": [
+    { "name": "next", "source": "./plugins/next" },
+    { "name": "paper-survey", "source": "./plugins/paper-survey" }
+  ]
+}

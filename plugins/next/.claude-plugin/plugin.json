@@ -1,0 +1,6 @@
+{
+  "name": "next",
+  "description": "Move a repo's plan forward: Claude orchestrates builders that merge through a local quality gate with strict checks and a fresh reviewer.",
+  "author": { "name": "scott306lr" },
+  "license": "MIT"
+}
