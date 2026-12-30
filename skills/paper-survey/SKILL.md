@@ -27,12 +27,12 @@ line in the output has the command to go on with, without that path. DIR is the 
 the survey, which the human names (say `./survey-spec-decoding`). The program looks after
 the files in it; you write only `SUMMARY.md`, `atlas.json` and the text of `notes/`.
 
-**First run `check`.** It says whether the Semantic Scholar (S2) key works. If it does
-not, stop and tell the human what it said: the README it names has the commands to run in
-their own terminal. Never ask for the key in the chat, which is kept. If it says that S2
-is busy, the key is fine: run it again in some minutes.
+**First run `check`**, without a DIR. It says whether the Semantic Scholar (S2) key works.
+If not, stop and tell the human what it said: the README it names has the commands for
+their own terminal. Never ask for the key in the chat, which is kept. If S2 is busy,
+the key is fine: try again later.
 
-When S2 is busy the program waits and asks again, so searches and traces may take minutes:
+When S2 is busy the program asks again, so searches and traces may take minutes:
 run a long one in the background. When it says `stopped`, S2 did not answer or refused the
 key: tell the human which, and once `check` passes run the `next:` command.
 
@@ -121,7 +121,8 @@ END
 
 A paper on the question that has no abstract gets a 3 too, unless its title alone shows a 4
 or 5. A list ends with an ID like `rest-9c0d41e7`: once you have read every title, a last
-line `rest-9c0d41e7 1` grades all on it without a line of their own.
+line `rest-9c0d41e7 1`, or `2`, grades all without their own line. Only the 2s get the
+second look of step 5, which finds core papers and new directions.
 
 A long tail may stay unread. After enough papers in a row, from the top of the list,
 without a 4 or 5, the `next:` line names `set-aside DIR`: the rest gets a 1 and counts as
@@ -136,9 +137,8 @@ survey. Then `init DIR --grades-hold` keeps the rest; give the flag at once when
 wording changes. The order of `regrade` misses what a wider scope lets in: find it with
 `--title WORDS`.
 
-Once the frontier is empty, `dupes DIR` lists records that are, or may be, one work.
-`merge DIR` folds the certain ones. Check each other group, and run the one of its two
-commands that fits.
+Once the frontier is empty, `dupes DIR` lists what is, or may be, one work. `merge DIR`
+folds the certain ones. For each other group run whichever of its two commands fits.
 
 Done when no grade is in doubt either, and a check-in that is due is over.
 
