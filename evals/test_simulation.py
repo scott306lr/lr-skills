@@ -137,6 +137,18 @@ def test_linked_is_the_share_of_included_papers_with_a_link_to_one(
     assert replace(review, corpus=Corpus(papers, citations[1:])).linked == 0
 
 
+def test_reviews_that_differ_in_anything_have_another_digest(review: Review) -> None:
+    corpus = review.corpus
+    assert replace(review, corpus=shuffled(corpus, 1)).digest == review.digest
+    changed = replace(corpus.papers[0], abstract="Another one.")
+    others = (
+        replace(review, included=review.included - {"in0"}),
+        replace(review, corpus=replace(corpus, citations=corpus.citations[1:])),
+        replace(review, corpus=replace(corpus, papers=(changed, *corpus.papers[1:]))),
+    )
+    assert len({review.digest, *(other.digest for other in others)}) == 4
+
+
 def test_equal_papers_are_read_by_chance(review: Review) -> None:
     alike = replace(review.corpus.papers[0], cites=5)
     same = tuple(replace(alike, id=p.id) for p in review.corpus.papers)

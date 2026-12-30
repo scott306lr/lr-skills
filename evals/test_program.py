@@ -149,3 +149,15 @@ def test_the_commands_measure_all_reviews_and_compare(
     assert [run["unread"] for run in runs] == [2] * 5
     assert command.main(["compare", out, out], tmp_path) == 0
     assert "| 0.0 [0.0, 0.0] 0:0 |" in capsys.readouterr().out
+
+
+def test_the_command_holds_a_survey_against_the_experts(
+    survey: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = "Zakeri-Nasrabadi_2023a"
+    _ = Synergy(tmp_path, Site(name).get).experts(name)
+    assert command.main(["recall", name, str(survey)], tmp_path) == 0
+    said = capsys.readouterr().out
+    assert f"What {name} found (2021):" in said
+    assert "| never seen | 5 of 5 (100%) | 0 |" in said
+    assert "| grade 4 and up | 0 of 5 (0%) | 5 |" in said

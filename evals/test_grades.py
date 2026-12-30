@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -13,10 +13,8 @@ from evals.frames import GRADES, SURVEYS, Frame
 from evals.grades import Key, auc, draw, parse, sheet
 from evals.program import grade_rules, rules_in
 from evals.simulation import Corpus, Review
-from evals.support import paper
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from evals.support import Site, paper
+from evals.synergy import Synergy
 
 FRAME: Frame = {
     "question": "What do frogs do?",
@@ -138,3 +136,21 @@ def test_the_command_scores_every_grader(
         [b, "1 1 0 0 0", "0 0 0 0 2", "1.000", "100%", "0%", "100%", "0%"],
         [new, "0 2 0 0 0", "0 0 2 0 0", "1.000", "100%", "0%", "100%", "100%"],
     ]
+
+
+def test_the_command_scores_a_sheet_that_it_drew(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = "Greca_2023"
+    _ = Synergy(tmp_path, Site(name).get).reviews("open", [name])
+    assert command.main(["sheet", name], tmp_path) == 0
+    sheet_line, grades_line = capsys.readouterr().out.splitlines()
+    text = Path(sheet_line.removeprefix("Sheet: ")).read_text("utf-8")
+    heads = re.finditer(r"^### (p\d{3})\. Work (\d)", text, re.MULTILINE)
+    # Of the four papers with an abstract the experts rejected the fourth.
+    lines = [f"{head[1]} {1 if head[2] == '4' else 5}" for head in heads]
+    answer = grades_line.removeprefix("Grades go to: ").replace("GRADER", "a")
+    _ = Path(answer).write_text("\n".join(lines), "utf-8")
+    assert command.main(["grades"], tmp_path) == 0
+    said = capsys.readouterr().out
+    assert "a | 3 0 0 0 0 | 0 0 0 0 1 | 1.000 | 100% | 0% | 100% | 0% |" in said
