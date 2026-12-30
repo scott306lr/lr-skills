@@ -84,6 +84,11 @@ def link(url: str, text: str = "") -> str:
                 f"{link('https://x.org/2', 'b')})"
             ),
         ),
+        (
+            "*Do* **it**, *a <b> of [@k2024a]*.",
+            "<em>Do</em> <strong>it</strong>, <em>a &lt;b&gt; of <k2024a></em>.",
+        ),
+        ("2 * 3 * 4, a*b*c and *", "2 * 3 * 4, a*b*c and *"),
         ("[x](javascript:alert(1))", "[x](javascript:alert(1))"),
         ("**<img src=x>**", "<strong>&lt;img src=x&gt;</strong>"),
         (12, "12"),
@@ -492,7 +497,7 @@ class Timeline(TypedDict):
     rows: dict[str, int]
     ticks: list[Tick]
     fold: float | None
-    today: float
+    today: float | None
 
 
 TODAY = 2026.96
@@ -532,7 +537,7 @@ def test_few_works_are_all_in_view(script: Script, room: int) -> None:
     assert hidden(script, plot, 0, room) == {"earlier": 0, "later": 0}
     xs = [plot["place"][key]["x"] for key in years]
     assert xs == sorted(xs)
-    assert xs[-1] < plot["today"] <= room
+    assert xs[-1] < (plot["today"] or 0) <= room
     assert plot["fold"] is None
 
 
@@ -598,10 +603,19 @@ def test_a_long_past_is_folded(script: Script) -> None:
 
 
 def test_the_name_of_a_year_is_not_under_that_of_today(script: Script) -> None:
-    plot = cast("Timeline", script("timeline", [work("a", 2023.5)], 2026.03, 776))
+    plot = cast("Timeline", script("timeline", [work("a", 2025.4)], 2026.03, 776))
     last = plot["ticks"][-1]
-    assert last["x"] < plot["today"]
+    assert last["x"] < (plot["today"] or 0)
     assert last["text"] == ""
+
+
+def test_a_survey_of_past_years_ends_at_its_newest_work(script: Script) -> None:
+    works = [work(f"w{year}", year + 0.5) for year in range(2015, 2024)]
+    plot = drawn(script, works, 776)
+    assert plot["today"] is None
+    assert [tick["text"] for tick in plot["ticks"][-2:]] == ["2023", "H2"]
+    assert plot["place"]["w2023"]["end"] > 700
+    assert drawn(script, [*works, work("new", NEW)], 776)["today"]
 
 
 # -- the network of groups -------------------------------------------------------------

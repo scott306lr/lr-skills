@@ -11,6 +11,12 @@ function authorsRow(p){
   const chips = gids.map(gchip);
   return "<dt>Authors</dt><dd>" + names.join(", ") + "</dd>" + (chips.length ? "<dt>Research group" + (chips.length > 1 ? "s" : "") + "</dt><dd>" + chips.join(" ") + "</dd>" : "");
 }
+// A long list of works stands closed, or on a phone it is most of the page.
+const SHORT = 12;
+function workList(title, keys, none){
+  return "<details" + (keys.length > SHORT ? "" : " open") + "><summary>" + title + " (" + keys.length + ')</summary><div class="reflist">' +
+    (keys.map(refChip).join("") || '<span class="hint">' + none + "</span>") + "</div></details>";
+}
 function row(label, v){ return v ? "<dt>" + esc(label) + "</dt><dd>" + md(v) + "</dd>" : ""; }
 function select(k, scroll){
   if (!P[k]) return;
@@ -37,10 +43,8 @@ function select(k, scroll){
     "<h2>" + esc(p.title) + "</h2>" +
     '<div class="meta">' + byline(p) + " · " + esc(p.venue || "preprint") + " · " + p.cites + " cites (S2)" + (source ? " · " + source : "") + "</div>" +
     '<div class="pills">' + pills.join("") + "</div>" +
-    (rows ? "<dl>" + rows + "</dl>" : "") + about + "<dl>" +
-    "<dt>Builds on (" + outs.length + ')</dt><dd class="reflist">' + (outs.map(refChip).join("") || '<span class="hint">no cited works on this map</span>') + "</dd>" +
-    "<dt>Built upon by (" + ins.length + ')</dt><dd class="reflist">' + (ins.map(refChip).join("") || '<span class="hint">no citing works on this map yet</span>') + "</dd>" +
-    "</dl>" +
+    (rows ? "<dl>" + rows + "</dl>" : "") + about +
+    workList("Builds on", outs, "no cited works on this map") + workList("Built upon by", ins, "no citing works on this map yet") +
     '<p class="hint">' + (p.noted ? "From notes/@" + esc(k) + ".md. Numbers are the authors' own, not reproduced." : "It has no note. What is here comes from Semantic Scholar.") + "</p>";
   $("#detail").scrollTop = 0;
   applyFilters();

@@ -20,8 +20,8 @@ const link = function(url, text){
   return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + label + "</a>";
 };
 
-// `code` | **bold** | [@key; @key] | @key | [text](address) | address
-const MARK = /`([^`]+)`|\*\*(.+?)\*\*|\[(@[\p{L}\p{N}_-]+(?:[;,\s]+@[\p{L}\p{N}_-]+)*)\]|(^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)|\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(https?:\/\/[^\s)<>",;]+[^\s)<>",;.])/gu;
+// `code` | **bold** | [@key; @key] | @key | [text](address) | address | *italic*
+const MARK = /`([^`]+)`|\*\*(.+?)\*\*|\[(@[\p{L}\p{N}_-]+(?:[;,\s]+@[\p{L}\p{N}_-]+)*)\]|(^|[^\p{L}\p{N}_.])@([\p{L}\p{N}_-]+)|\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(https?:\/\/[^\s)<>",;]+[^\s)<>",;.])|(?<![\p{L}\p{N}*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\p{L}\p{N}*])/gu;
 // `chip(key)` is the HTML of a link to a work, "" when the key is of none. The mention
 // of such a key stays as it was written.
 function rich(text, chip){
@@ -35,7 +35,8 @@ function rich(text, chip){
       ? m[3].split(/[;,\s]+/).map(function(k){ return chip(k.slice(1)) || esc(k); }).join(" ") : esc(m[0]);
     else if (m[5]) out += esc(m[4]) + (chip(m[5]) || "@" + esc(m[5]));
     else if (m[7]) out += link(m[7], m[6]);
-    else out += link(m[8], m[8]);
+    else if (m[8]) out += link(m[8], m[8]);
+    else out += "<em>" + rich(m[9], chip) + "</em>";
   }
   return out + esc(s.slice(at));
 }

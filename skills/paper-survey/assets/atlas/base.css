@@ -76,7 +76,7 @@ svg{display:block}
 .node.sel text{font-weight:700;fill:var(--accent)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);align-items:center}
 .legend svg{display:inline-block;vertical-align:middle}
-aside.detail{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:grid;gap:10px;min-width:0}
+aside.detail{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 @media (min-width:1180px){aside.detail{position:sticky;top:calc(env(safe-area-inset-top,0px) + 12px);max-height:min(calc(100vh - 24px),max(var(--board,0px),480px));overflow:auto}}
 .eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .eyebrow .dot{width:9px;height:9px;border-radius:50%;background:var(--c)}
@@ -87,7 +87,7 @@ aside.detail{background:var(--surface);border:1px solid var(--line);border-radiu
 .pill{font-size:12px;border-radius:4px;padding:1px 7px;border:1px solid var(--line);background:var(--soft)}
 .pill.warn{border-color:var(--warn);color:var(--warn)}
 .pill.ring{border-color:var(--accent);color:var(--accent)}
-dl{margin:0;display:grid;gap:8px}
+dl{margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 dt{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 dd{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 dd code,.card code{font-family:var(--mono);font-size:12px;background:var(--soft);padding:0 3px;border-radius:3px}
@@ -98,6 +98,7 @@ dd a,.card a,footer a{color:var(--accent)}
 .ref .sw.unread{background:none;border:1px solid var(--c)}
 .detail summary{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);cursor:pointer}
 .detail summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.detail details .reflist{margin-top:6px}
 .detail details p{margin:4px 0 0;font-size:13.5px;overflow-wrap:anywhere}
 .hint{font-size:12.5px;color:var(--muted)}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line)}
@@ -118,7 +119,7 @@ table.grid th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color
 #ranked{max-height:max(440px,78vh);overflow-y:auto;position:relative}
 #ranked table{min-width:0}
 #ranked .title,#ranked .title+.meta{overflow-wrap:anywhere}
-#ranked td:last-child{white-space:nowrap}
+#ranked td.wide.meta,#ranked td:last-child{white-space:nowrap}
 #ranked thead th{position:sticky;top:0;z-index:1;background:var(--surface);border-top:none;box-shadow:inset 0 -1px var(--line)}
 #ranked abbr{text-decoration:none}
 #ranked tbody tr{cursor:pointer}

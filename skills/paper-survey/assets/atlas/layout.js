@@ -9,6 +9,7 @@ const AXIS = {
   spare: 2,         // rows for labels in a lane whose bare marks are more than that
   detailed: 3,      // years before the last one that are drawn to scale
   folded: 0.17,     // the part of the axis for all the years before those
+  quiet: 1,         // years without a new work after which today is off the axis
   left: 14, right: 12, gap: 8,
 };
 // An axis on a plot this wide on which every label ends inside the plot.
@@ -59,11 +60,13 @@ function pack(works, axis, named){
 //          rank   1 for the work that matters most,
 //          reach  how far its mark goes to either side of its place, in px,
 //          after  where its label ends, in px from its place}]
-// today: a date in years. room: px that can be seen at once.
+// now: a date in years. room: px that can be seen at once.
 // Everything fits into the room unless that is too narrow, or a lane would get too tall.
 // A lane that is too tall at any width names the works that matter most, and of the others
 // those whose labels still fit.
-function timeline(works, today, room){
+function timeline(works, now, room){
+  // A survey of years long past would open on an empty stretch.
+  const today = works.length && works.every(function(w){ return w.t < now - AXIS.quiet; }) ? null : now;
   const lanes = {}, most = Math.max(room, AXIS.widest);
   works.slice().sort(function(a, b){ return a.t - b.t; }).forEach(function(w){ (lanes[w.lane] = lanes[w.lane] || []).push(w); });
   const all = new Set(works.map(function(w){ return w.key; }));
