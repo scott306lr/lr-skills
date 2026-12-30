@@ -210,7 +210,8 @@ _FINE_PRINT = ("scope", "criterion")
 def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     """List the papers of a view, a line for each. Of the frontier no more than fits in
     one output, as one line can grade all on it, and so what was cut out of it."""
-    papers = [p for p in _ranked(survey, view, order) if only.takes(p)]
+    ranked = _ranked(survey, view, order)
+    papers = [p for p in ranked if only.takes(p)]
     shown = papers[: only.top]
     columns = _columns(
         cites_here=view == "hubs" or order == "foundations", state=view != "frontier"
@@ -234,9 +235,11 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     say(f"# {'|'.join(columns)}")
     for row in rows:
         say(row)
-    if view == "frontier" and (rest := survey.remember_list(shown)):
-        # A row like the others, so that what picks out or shortens rows keeps it.
-        say(f"{rest}|all of the above without a line of their own")
+    if view == "frontier":
+        is_whole = len(papers) == len(ranked)
+        if rest := survey.remember_list(shown, from_the_top=is_whole):
+            # A row like the others, so that what picks out or shortens rows keeps it.
+            say(f"{rest}|all of the above without a line of their own")
     if view == "survey":
         say_next(survey, "names the ones to read", "note", survey.dir, "ID")
     elif view != "hubs":

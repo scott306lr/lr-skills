@@ -110,7 +110,7 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
 
 def name_of_rest(listing: str) -> str:
     """What stands for the rest of a list, as the list itself says."""
-    found = re.search(r"^(rest-\w+)\|all of the above", listing, re.MULTILINE)
+    found = re.search(r"^(rest-[\w-]+)\|all of the above", listing, re.MULTILINE)
     assert found
     return found[1]
 
@@ -489,7 +489,7 @@ KEPT = {
     "hub_skipped": 9000,
     "extra": ["kept"],
 }
-# What a grade changes of one that was at the top of the list.
+# What a grade changes of one that a list had at its top.
 GRADED = {"grade": 5, "graded_for": 0, "pass": 1, "drawn": 1, "drawn_for": 0}
 
 
@@ -521,6 +521,7 @@ def test_a_save_changes_nothing_else(
     folder.enter(record("cccc4444", "The candidate 2 again"), **KEPT)
     folder.set_meta(target="Qwen", traces=[{"round": 1, "sources": 1}], extra="kept")
     papers, meta = folder.papers(), folder.meta()
+    _ = folder.run("show", "frontier")
     _ = folder.run(*command, stdin=stdin)
     _ = folder.judge("aaaa1111 -")  # reads what the first one wrote
     assert "Zoë Ångström" in folder.files()["papers.jsonl"]  # not as an escape
@@ -732,6 +733,8 @@ def long(folder: Folder) -> Folder:
 
 
 def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
+    """Judge these candidates, once a list had them."""
+    _ = folder.run("show", "frontier", "--top", 100)
     return folder.judge(*(f"c{n:03} {to}" for n in numbers))
 
 
@@ -810,12 +813,30 @@ def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
 
 def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
     _ = grade(long, *range(65))
-    # Judged out of turn, as from a list of titles with some word.
+    # Judged out of turn.
     out = long.judge("c090 1", "c091 4", "c092 2").out
     assert "none of the last 65 from the top has grade 4 or up, and 93 in a row" in out
-    # It was found in the list itself when it is the next one.
-    out = grade(long, 65, to=4).out
-    assert "from the top" not in out
+
+
+@pytest.mark.parametrize(
+    ("flags", "row"),
+    [(["--title", "wheat"], 65), (["--not-title", "rice"], 65), ([], 0)],
+)
+def test_what_a_part_of_the_list_showed_was_not_read_from_the_top(
+    folder: Folder, flags: list[str], row: int
+) -> None:
+    """Even when it is the next one there."""
+    folder.enter(KEEP, grade=4)
+    folder.enter(*(record(f"r{n:03}", "Rice", year=2020 - n) for n in range(65)))
+    folder.enter(*(record(f"w{n:03}", "Wheat", year=1950 - n) for n in range(35)))
+    folder.enter(record("rye", "Rye and rice", year=1900))
+    _ = folder.judge(*(f"{pid} 2" for pid in folder.listed("frontier", "--top", 65)))
+    assert read_in_a_row(folder) == 65
+    found = folder.run("show", "frontier", "--top", 1, *flags).out
+    assert "\nw000|" in found
+    _ = folder.judge(f"{name_of_rest(found)} 4")
+    assert grades(folder)["w000"] == 4
+    assert read_in_a_row(folder) == row
 
 
 def test_only_papers_from_the_top_count_as_read_in_a_row(long: Folder) -> None:

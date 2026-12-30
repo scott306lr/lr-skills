@@ -992,6 +992,7 @@ def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
 
 # How the names of a list and of kept lines of `triage` begin. No id does so.
 REST = "rest-"
+_OF_A_PART = f"{REST}of-"  # as of the titles with some word, and not from the top
 KEPT = "lines-"
 
 
@@ -1663,12 +1664,14 @@ class Survey:
         return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- triage
-    def remember_list(self, papers: Sequence[Paper]) -> str:
-        """Keep a list that was shown. Returns the name that `listed` takes, or "" in a
-        folder that nobody may write to. The name comes from what is on the list, so
-        that only who saw its end can know it, and it means that list for good."""
+    def remember_list(self, papers: Sequence[Paper], *, from_the_top: bool) -> str:
+        """Keep a list of the frontier that was shown. Returns the name that `listed`
+        takes, or "" in a folder that nobody may write to. The name comes from what is
+        on the list, so that only who saw its end can know it, and it means that list
+        for good. A list is not `from_the_top` when it passes papers over."""
         try:
-            return self._keep(REST, [p.id for p in papers])
+            kind = REST if from_the_top else _OF_A_PART
+            return self._keep(kind, [p.id for p in papers])
         except OSError:
             return ""
 
@@ -1705,7 +1708,8 @@ class Survey:
         return name
 
     def _kept(self, name: str) -> list[str] | None:
-        if not re.fullmatch(rf"({REST}|{KEPT})\w+", name):  # so it is no path
+        kinds = f"{REST}|{_OF_A_PART}|{KEPT}"
+        if not re.fullmatch(rf"({kinds})\w+", name):  # so it is no path
             return None
         return cast("list[str] | None", saved_json(self.files.cache / name))
 
@@ -1732,17 +1736,27 @@ class Survey:
         """Note which of these papers were read from the top of the frontier: those up
         to the first that was passed over. What lies below it says nothing of the rest,
         when the rest holds one that looked better. Those that are never set aside may
-        be passed over, and are no part of the list that this is about."""
+        be passed over, and are no part of the list that this is about.
+
+        One that no list showed from the top was found in another way, as by a word of
+        its title. So it was not drawn blindly, even if it is the next one."""
         rest = {p.id for p in self._rest()}
         if rest.isdisjoint(graded):
             return
+        listed = self._listed_from_the_top()
         place = c.last_drawn
-        for pid in (p.id for p in self.by_promise(self.frontier)):
-            if pid in rest:
-                if pid not in graded:
-                    break
+        for pid in (p.id for p in self.by_promise(self.frontier) if p.id in rest):
+            if pid not in graded:
+                break
+            if pid in listed:
                 place += 1
                 c.papers[pid]["drawn"], c.papers[pid]["drawn_for"] = place, c.frame
+
+    def _listed_from_the_top(self) -> set[str]:
+        """The papers on any list that `remember_list` was given as from the top."""
+        names = (path.name for path in self.files.cache.glob(f"{REST}*"))
+        lists = (self._kept(n) or [] for n in names if not n.startswith(_OF_A_PART))
+        return {p.id for pids in lists for pid in pids if (p := self.get(pid))}
 
     @property
     def stretch(self) -> Stretch:
