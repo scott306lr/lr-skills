@@ -80,12 +80,6 @@ def test_compare_says_what_the_new_one_changed() -> None:
             "40.0 [8.0, 70.0]",
             "-20.0 [-22.0, 20.0] 2:1",
         ],
-        "WSS@95": [
-            "3",
-            "45.0 [35.0, 65.0]",
-            "55.0 [25.0, 87.0]",
-            "20.0 [-20.0, 22.0] 2:1",
-        ],
         "recall@10": [
             "3",
             "0.0 [0.0, 50.0]",
@@ -125,7 +119,6 @@ def test_compare_calls_the_way_back_worse() -> None:
     first, _, atd = tables(compare(results("new", NEW), results("old", OLD)))
     assert {name: row[-1] for name, row in first.items()} == {
         "read to 95%": "20.0 [-20.0, 22.0] 1:2",
-        "WSS@95": "-20.0 [-22.0, 20.0] 1:2",
         "recall@10": "-50.0 [-100.0, 50.0] 1:2",
         "recall@20": "-25.0 [-50.0, 0.0] 0:2",
         "ATD": "16.0 [-17.5, 17.5] 1:2",
@@ -153,12 +146,11 @@ def test_report_gives_the_medians_and_what_is_found_by_who_stops_early() -> None
     assert medians["all reviews"] == [
         "3",
         "40.0 [8.0, 70.0]",
-        "55.0 [25.0, 87.0]",
         "50.0 [0.0, 100.0]",
         "75.0 [50.0, 100.0]",
         "22.5 [6.5, 45.0]",
     ]
-    half = ["1", "8.0", "87.0", "100.0", "100.0", "6.5"]
+    half = ["1", "8.0", "100.0", "100.0", "6.5"]
     assert medians["half or more linked"] == half
     # The second run on "none" stops after 55, with one of two found.
     fifty = ["62.5 [58.0, 100.0]", "100.0 [75.0, 100.0]", "80.0", "75.0"]

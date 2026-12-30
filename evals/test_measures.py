@@ -8,7 +8,6 @@ from evals.measures import (
     read_to_find,
     stopped,
     time_to_discovery,
-    work_saved,
 )
 from evals.simulation import Run
 
@@ -33,12 +32,11 @@ def test_time_to_discovery_is_the_mean_rank_that_asreview_computes() -> None:
     assert time_to_discovery(run(labels)) == pytest.approx(100 * (1 + 2 + 4) / 3 / 4)
 
 
-def test_work_saved_is_the_share_left_unread_less_the_recall_given_up() -> None:
+def test_what_is_read_is_what_the_work_saved_leaves() -> None:
     # The 19th of 20 is found at 40 of 100. Cohen et al. 2006 define WSS@95 as
-    # (TN + FN) / N - 0.05: here 60 / 100 - 0.05.
+    # (TN + FN) / N - 0.05: here 60 / 100 - 0.05, which is 95 less the 40 in percent.
     labels = [1] * 18 + [0] * 21 + [1] + [0] * 59 + [1]
     assert read_to_find(run(labels), 95) == 40
-    assert work_saved(run(labels), 95) == 55
 
 
 def test_ninety_five_percent_of_a_few_papers_is_all_of_them() -> None:

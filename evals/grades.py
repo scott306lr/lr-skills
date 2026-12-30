@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from itertools import combinations
 from typing import TYPE_CHECKING, NamedTuple, TypedDict, cast
 
 from evals.program import FOLLOWED, KEPT, grade_rules
@@ -18,7 +17,7 @@ from evals.report import table
 from evals.simulation import lots_for
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from evals.frames import Frame
@@ -174,17 +173,6 @@ def auc(included: Sequence[int], others: Sequence[int]) -> float:
     return wins / (len(included) * len(others))
 
 
-def kappa(one: Sequence[bool], other: Sequence[bool]) -> float | None:
-    """How far two graders agree beyond chance: 1 is always, 0 is as often as by chance,
-    and below 0 is less often (Cohen 1960, doi 10.1177/001316446002000104). None when
-    both say the same of every paper, since chance does that too."""
-    n = len(one)
-    agree = sum(a == b for a, b in zip(one, other, strict=True)) / n
-    yes, also = sum(one) / n, sum(other) / n
-    by_chance = yes * also + (1 - yes) * (1 - also)
-    return None if by_chance == 1 else (agree - by_chance) / (1 - by_chance)
-
-
 def _from(grades: Sequence[int], cut: int) -> str:
     return f"{sum(g >= cut for g in grades) / len(grades):.0%}"
 
@@ -194,8 +182,7 @@ def _counts(grades: Sequence[int]) -> str:
 
 
 def report(graded: Sequence[Graded]) -> str:
-    """How well each grader separates the two, and how far those of one sheet agree, in
-    Markdown."""
+    """How well each grader separates the two, in Markdown."""
     cuts = (FOLLOWED, KEPT)
     groups = {"included": True, "rejected": False}
     rows = [
@@ -217,23 +204,4 @@ def report(graded: Sequence[Graded]) -> str:
         "AUC",
         *(f"{name} at {cut}+" for cut in cuts for name in groups),
     ]
-    parts = [table("Grades by the decision of the experts:", head, rows)]
-    pairs = [
-        [
-            f"{a.about}, {a.grader} and {b.grader}",
-            *_agreement(a.grades, b.grades),
-        ]
-        for a, b in combinations(graded, 2)
-        if a.sheet == b.sheet
-    ]
-    if pairs:
-        head = ["review and sheet, graders", f"kappa on {KEPT}+", "within one grade"]
-        parts.append(table("Two graders of one sheet:", head, pairs))
-    return "\n\n".join(parts)
-
-
-def _agreement(one: Mapping[str, int], other: Mapping[str, int]) -> tuple[str, str]:
-    pairs = [(grade, other[number]) for number, grade in one.items()]
-    beyond = kappa([a >= KEPT for a, _ in pairs], [b >= KEPT for _, b in pairs])
-    near = sum(abs(a - b) <= 1 for a, b in pairs) / len(pairs)
-    return "-" if beyond is None else f"{beyond:.2f}", f"{near:.0%}"
+    return table("Grades by the decision of the experts:", head, rows)

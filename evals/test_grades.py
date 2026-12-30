@@ -10,7 +10,7 @@ import pytest
 
 from evals import __main__ as command
 from evals.frames import GRADES, SURVEYS, Frame
-from evals.grades import Key, auc, draw, kappa, parse, sheet
+from evals.grades import Key, auc, draw, parse, sheet
 from evals.program import grade_rules, rules_in
 from evals.simulation import Corpus, Review
 from evals.support import paper
@@ -84,16 +84,6 @@ def test_auc_counts_the_pairs_in_the_right_order() -> None:
     assert auc([2, 2], [2]) == 0.5
 
 
-def test_kappa_is_the_agreement_beyond_chance() -> None:
-    # 20 times both say yes, 15 times both say no, and 15 times they differ: they
-    # agree on 0.7, and by chance on 0.5 * 0.6 + 0.5 * 0.4 = 0.5.
-    one = [True] * 25 + [False] * 25
-    other = [True] * 20 + [False] * 5 + [True] * 10 + [False] * 15
-    assert kappa(one, other) == pytest.approx(0.4)
-    assert kappa([True, False], [False, True]) == -1
-    assert kappa([True, True], [True, True]) is None
-
-
 KEY: Key = {
     "review": "Tiny_2020",
     "included": {"p001": True, "p002": False, "p003": True, "p004": False},
@@ -147,7 +137,4 @@ def test_the_command_scores_every_grader(
         [a, "1 0 1 0 0", "0 0 1 0 1", "0.875", "50%", "0%", "100%", "50%"],
         [b, "1 1 0 0 0", "0 0 0 0 2", "1.000", "100%", "0%", "100%", "0%"],
         [new, "0 2 0 0 0", "0 0 2 0 0", "1.000", "100%", "0%", "100%", "100%"],
-        # On which side of 3: yes yes yes no, and yes no yes no. They agree on 0.75,
-        # by chance on 0.75 * 0.5 + 0.25 * 0.5 = 0.5. The 3 and the 1 are two apart.
-        ["Tiny_2020 ab12, a and v5.6", "0.50", "75%"],
     ]

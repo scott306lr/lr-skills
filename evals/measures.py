@@ -21,15 +21,11 @@ _RESAMPLES = 2_000
 
 
 def read_to_find(run: Run, recall: int) -> float:
-    """How much was read when `recall` percent of the included papers were found."""
+    """How much was read when `recall` percent of the included papers were found. Work
+    saved over sampling, WSS@recall, is `recall` less this (Cohen et al. 2006, doi
+    10.1197/jamia.M1929)."""
     needed = -(-len(run["found_at"]) * recall // 100)
     return 100 * sorted(run["found_at"])[needed - 1] / run["unread"]
-
-
-def work_saved(run: Run, recall: int) -> float:
-    """Work saved over sampling, WSS@recall: how much less was read than a random order
-    needs on average for that recall (Cohen et al. 2006, doi 10.1197/jamia.M1929)."""
-    return recall - read_to_find(run, recall)
 
 
 def found_after(run: Run, read: int) -> float:
@@ -73,7 +69,6 @@ READ = Measure("read to 95%", partial(read_to_find, recall=95), less_is_better=T
 ATD = Measure("ATD", time_to_discovery, less_is_better=True)
 MEASURES = (
     READ,
-    Measure("WSS@95", partial(work_saved, recall=95), less_is_better=False),
     Measure("recall@10", partial(found_after, read=10), less_is_better=False),
     Measure("recall@20", partial(found_after, read=20), less_is_better=False),
     ATD,
