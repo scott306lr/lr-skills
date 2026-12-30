@@ -77,6 +77,15 @@ def test_every_included_paper_is_somewhere() -> None:
     ]
 
 
+def test_the_core_is_the_ten_most_cited() -> None:
+    names = [f"kind {n} of frog" for n in range(12)]  # the most cited first
+    grades = [5, 3, 2, None, *[4] * 8]
+    papers = [held(name, grade) for name, grade in zip(names, grades, strict=True)]
+    text = report(Experts(REVIEW, tuple(map(listed, names))), papers[1:])
+    said = "Of the 10 most cited that the experts included, 9 were found and 7 are at"
+    assert f"{said} grade 3 and up." in text
+
+
 def fate(one: Listed, *papers: Held) -> list[str]:
     """What the report says of one paper that is missed; nothing when it is not."""
     return missed(report(Experts(REVIEW, (one,)), papers))

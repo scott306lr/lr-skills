@@ -111,11 +111,12 @@ def test_the_list_of_the_experts_has_every_paper_they_included(tmp_path: Path) -
     review = Listed("What Clark_2021 found", "10.1000/Clark_2021", 2021)
     assert experts.review == review
     assert experts.included == (
-        Listed("Work 1", "10.1000/W1", 2020),
-        Listed("Work 2", "10.1000/W2", 2020),
-        Listed("Work 3", "", 2020),
-        Listed("Work 5", "10.1000/W5", 2020),  # not open access
+        # The most cited first.
         Listed("Work 6", "10.1000/W6", 2020),  # hardly an abstract
+        Listed("Work 5", "10.1000/W5", 2020),  # not open access
+        Listed("Work 3", "", 2020),
+        Listed("Work 2", "10.1000/W2", 2020),
+        Listed("Work 1", "10.1000/W1", 2020),
     )
 
 

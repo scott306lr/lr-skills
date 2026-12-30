@@ -20,6 +20,9 @@ def _is_in(paper: Held | None, lowest: int) -> bool:
     return (paper.grade or 0) >= lowest
 
 
+# How many of the most cited papers that the experts included stand for the core.
+_CORE = 10
+
 # What can become of a paper that is not in the survey.
 _LOWER = f"read, and graded below {KEPT}"
 _UNREAD = "set aside unread"
@@ -111,6 +114,7 @@ def report(experts: Experts, papers: Sequence[Held]) -> str:
     head = ["", "of what the experts included", "papers of the survey"]
     parts = [
         table(f"{review.title} ({review.year}):", head, rows),
+        _on_core(found[:_CORE]),
         f"{later}: {len(others) - len(size)}. {_about(itself)}",
     ]
     missed = [
@@ -123,6 +127,16 @@ def report(experts: Experts, papers: Sequence[Held]) -> str:
         parts.append("Included by the experts, and not in the survey:")
         parts.append("\n".join(missed))
     return "\n\n".join(parts)
+
+
+def _on_core(places: Sequence[Held | None]) -> str:
+    """What the survey has of the core, given what became of each paper of it."""
+    seen = sum(paper is not None for paper in places)
+    kept = sum(_is_in(paper, KEPT) for paper in places)
+    return (
+        f"Of the {len(places)} most cited that the experts included, {seen} were found"
+        f" and {kept} are at grade {KEPT} and up."
+    )
 
 
 def _detail(paper: Held | None) -> str:

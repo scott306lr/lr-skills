@@ -179,7 +179,7 @@ class Experts:
     """A review, and what it included of all that the experts saw."""
 
     review: Listed
-    included: tuple[Listed, ...]
+    included: tuple[Listed, ...]  # the most cited first, by the counts in the data
 
 
 def _get(path: str) -> bytes:
@@ -275,8 +275,9 @@ class Synergy:
         """What a review of either split included, with or without an abstract."""
         self._fetch_missing([name], self._files())
         kept = self._kept(name)
-        included = (_listed(r) for r in kept["records"] if r["included"])
-        return Experts(_listed(kept["review"]), tuple(included))
+        included = (r for r in kept["records"] if r["included"])
+        by_cites = sorted(included, key=lambda r: r["cites"], reverse=True)
+        return Experts(_listed(kept["review"]), tuple(map(_listed, by_cites)))
 
     def _path(self, name: str) -> Path:
         return self._folder / f"{name}.json"
