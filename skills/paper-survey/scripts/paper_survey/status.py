@@ -251,11 +251,15 @@ def _standing(survey: Survey) -> _Standing:
     else:
         done = f"SATURATED: {done}"
     if not any(p.reading_pass >= DEEP_READ for p in survey.graded(IN_SURVEY)):
-        rank = next_step("ranks what to read", "show", folder, "survey", "--to-read")
-        return _Standing(done, rank, has_ended=True)
+        return _Standing(done, ranks_what_to_read(survey), has_ended=True)
     coverage = "gives the coverage for the summary"
     told = next_step(coverage, "status", folder, "--provenance")
     return _Standing(done, told, has_ended=True)
+
+
+def ranks_what_to_read(survey: Survey) -> str:
+    """The `next_step` that the reading begins with."""
+    return next_step("ranks what to read", "show", survey.dir, "survey", "--to-read")
 
 
 def _queries_again(survey: Survey) -> list[str]:

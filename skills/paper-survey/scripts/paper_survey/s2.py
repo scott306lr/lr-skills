@@ -64,8 +64,7 @@ PAPER_FIELDS = (
     "paperId,title,year,publicationDate,abstract,venue,publicationVenue,citationCount,"
     "referenceCount,influentialCitationCount,authors,externalIds,url,tldr"
 )
-# The /references and /citations endpoints reject `tldr` (400). Use a
-# tldr-free set there; the abstract still comes through for Pass-1 triage.
+# The /references and /citations endpoints reject `tldr` (400).
 LINKED_FIELDS = PAPER_FIELDS.replace(",tldr", "")
 AUTHOR_FIELDS = "name,affiliations,hIndex,paperCount,url"
 
@@ -570,7 +569,7 @@ class S2:
                 answer = [None] * len(some)
             yield from cast("list[object]", answer)
 
-    def batch(self, ids: Sequence[str], fields: str = PAPER_FIELDS) -> list[S2Paper]:
+    def batch(self, ids: Sequence[str], fields: str) -> list[S2Paper]:
         """Records for many papers at once; ids S2 does not know are dropped."""
         records = self._batch("/paper/batch", ids, fields, _MOST_IDS, self._answer)
         return cast("list[S2Paper]", list(filter(None, records)))

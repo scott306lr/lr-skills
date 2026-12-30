@@ -180,7 +180,7 @@ def test_what_s2_does_not_know_is_nothing_and_no_failure(
     outside.fails("p1", lambda: refusal(404))
     assert _links(client, {"p1": 5, "p2": 5}) == {"p1": [], "p2": []}
     outside.fails(f"{ADDRESS}/paper/batch", lambda: refusal(400))
-    assert client.batch(["ARXIV:2601.00001"]) == []
+    assert client.batch(["ARXIV:2601.00001"], fields="paperId") == []
     err = capsys.readouterr().err
     assert "S2 has no such paper: HTTP 404" in err
     assert "S2 took none of 1 id(s): HTTP 400" in err

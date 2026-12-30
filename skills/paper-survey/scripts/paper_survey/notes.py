@@ -24,7 +24,7 @@ from paper_survey import reading
 from paper_survey.folder import Survey, SurveyError
 from paper_survey.papers import DEEP_READ, GRADES, PASSES, Paper
 from paper_survey.reading import Triage
-from paper_survey.status import say_next
+from paper_survey.status import ranks_what_to_read, say_next
 from paper_survey.world import SKILL, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
@@ -389,9 +389,8 @@ def check(survey: Survey, keys: Collection[str]) -> int:
     named = {_path(survey, key) for key in keys}
     notes = [n for n in read_notes(survey) if not named or n.path in named]
     if not notes:
-        why = "ranks what to read"
-        rank = next_step(why, "show", survey.dir, "survey", "--to-read")
-        msg = f"there is no note yet, so nothing was read in depth\n{rank}"
+        ranks = ranks_what_to_read(survey)
+        msg = f"there is no note yet, so nothing was read in depth\n{ranks}"
         raise SurveyError(msg)
     wrong = problems(survey, notes)
     if wrong:
@@ -549,7 +548,7 @@ def set_fields(survey: Survey, text: str) -> int:
 
 
 # -- briefs: filled prompts for readers ---------------------------------------
-def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
+def _brief(survey: Survey, number: int, focus: str, slots: Mapping[str, str]) -> str:
     """The prompt in reader-prompt.md with this number, every {{SLOT}} filled. An empty
     slot that has a line to itself goes with that line. Prompts and the remarks on them
     take turns there, between '---' rules."""
@@ -560,6 +559,9 @@ def _brief(survey: Survey, number: int, slots: Mapping[str, str]) -> str:
         "AIMS": "\n".join(aims or ["(no question set)"]),
         "SURVEY_PY": shlex.join(program),
         "SURVEY_DIR": shlex.quote(str(survey.dir.resolve())),
+        "NOTES_DIR": str(survey.files.notes.resolve()),
+        "WEB_SOURCES": str(survey.files.web_sources.resolve()),
+        "FOCUS": focus,
         **slots,
     }
     prompts = (SKILL / "reader-prompt.md").read_text(encoding="utf-8")
@@ -623,9 +625,8 @@ def reader_brief(survey: Survey, threads: Sequence[str], focus: str) -> int:
     unread = [note for note in _unread(survey) if thread_of(survey, note) in threads]
     keys = [note.key for note in unread]
     if not keys:
-        why = "ranks what to read"
-        rank = next_step(why, "show", survey.dir, "survey", "--to-read")
-        msg = f"no note on thread {', '.join(threads)} is left to fill in\n{rank}"
+        ranks = ranks_what_to_read(survey)
+        msg = f"no note on thread {', '.join(threads)} is left to fill in\n{ranks}"
         raise SurveyError(msg)
     files = {
         thread: [f"@{n.key}.md" for n in unread if thread_of(survey, n) == thread]
@@ -633,8 +634,6 @@ def reader_brief(survey: Survey, threads: Sequence[str], focus: str) -> int:
     }
     facets = [f"   - `{name}`: {_facet_hint(f)}" for name, f in config.facets.items()]
     slots = {
-        "FOCUS": focus,
-        "NOTES_DIR": str(survey.files.notes.resolve()),
         "NOTE_FILES": "\n".join(
             f"- thread {thread}: {', '.join(names)}"
             for thread, names in files.items()
@@ -645,35 +644,25 @@ def reader_brief(survey: Survey, threads: Sequence[str], focus: str) -> int:
         "FACETS": "\n".join(facets) or "   (none)",
         "UNLISTED": _unlisted(survey, unread),
     }
-    say(_brief(survey, 1, slots))
+    say(_brief(survey, 1, focus, slots))
     return 0
 
 
 def web_brief(survey: Survey, focus: str) -> int:
     """Print the prompt for reading what is no paper."""
     threads = _named(survey.config.threads)
-    slots = {
-        "THREADS": threads and f"Threads, the sub-topics to cover: {threads}",
-        "FOCUS": focus,
-        "WEB_SOURCES": str(survey.files.web_sources.resolve()),
-        "NOTES_DIR": str(survey.files.notes.resolve()),
-    }
-    say(_brief(survey, 2, slots))
+    covers = threads and f"Threads, the sub-topics to cover: {threads}"
+    say(_brief(survey, 2, focus, {"THREADS": covers}))
     return 0
 
 
 def check_brief(survey: Survey, focus: str) -> int:
     """Print the prompt for the one who checks the summary."""
-    if not survey.files.summary.is_file():
-        msg = f"there is no {survey.files.summary} to check yet"
+    summary = survey.files.summary
+    if not summary.is_file():
+        msg = f"there is no {summary} to check yet"
         raise SurveyError(msg)
-    slots = {
-        "FOCUS": focus,
-        "SUMMARY": str(survey.files.summary.resolve()),
-        "WEB_SOURCES": str(survey.files.web_sources.resolve()),
-        "NOTES_DIR": str(survey.files.notes.resolve()),
-    }
-    say(_brief(survey, 3, slots))
+    say(_brief(survey, 3, focus, {"SUMMARY": str(summary.resolve())}))
     return 0
 
 

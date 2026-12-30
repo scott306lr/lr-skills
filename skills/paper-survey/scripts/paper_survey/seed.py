@@ -79,8 +79,7 @@ def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int
 def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
     """One relevance search into the survey. Returns the number of new papers."""
     years = survey.config.years
-    told = f", years {years.text}" if years.text else ""
-    warn(f"searching: {query!r} (limit {limit}{told})")
+    warn(f"searching: {query!r}, limit {limit}{_in_years(years)}")
     hits = client.search(query, limit=limit, year=years.text or None)
     new = searches.add_search(survey, query, hits, limit, years)
     warn(f"  {len(hits)} hits, {new} new")
