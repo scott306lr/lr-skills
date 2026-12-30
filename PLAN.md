@@ -3,13 +3,10 @@ A literature-survey skill that anyone with Claude Code can install and use, with
 small interface over deep modules, so that both people and agents find it easy.
 
 # Goal
-The code is as simple inside as it is outside, and nothing in the repo is there for a past
-version of it. `Survey` in `folder.py` has 60 public members, 38 of them for one caller
-each. We know it works when each kind of knowledge has a module of its own with a small
-interface, the tests that run commands pass as they are, and a newcomer finds a short
-README with pictures of today's map. Then 0.2.1 goes to
-https://github.com/scott306lr/paper-survey. Give up on a part of the split that only moves
-code and hides nothing.
+A whole survey on a question of the user's own, made with the check of the summary in it,
+and corrected by the user. So far only Claude has judged what a summary is worth. We know
+it works when the user finds the core papers, the state of the art and the new directions
+right, or tells what is wrong with them.
 
 What results rely on:
 - One grade, 1 to 5, says how much a paper matters to the question. It replaces keep,
@@ -43,14 +40,9 @@ What results rely on:
   judged on reviews that did not suggest it.
 
 # Questions for you
-- Use the skill on a question of your own and correct what it hands over, as so far only
-  Claude has judged what a summary is worth. Recommended as the next goal.
+- Which question? Recommended: one whose papers you know well. It blocks the goal.
 
 # Next
-- Split `Survey` by what it knows: the store, the history of the search, the reading list,
-  and which records are one work. First tests for two bugs that no test caught: a tie of
-  the narrowed terms with the terms alone, and cards that only one of two pages has.
-- A README that a newcomer reads in two minutes, with pictures of today's map.
-- `evals/` without what no result in its README needs, and that README by half.
-- Then a look at the whole for dead code, doubles and stale words (waiting for the first).
-- A whole survey with the check of the summary in it.
+- Read what the user corrects, and mend the cause in `SKILL.md` or the program.
+- On a broad question the last survey found all of the 10 most cited expert papers and
+  kept 6. Look at why the others were graded low.
