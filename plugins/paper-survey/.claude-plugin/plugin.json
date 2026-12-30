@@ -1,6 +1,5 @@
 {
   "name": "paper-survey",
-  "version": "0.2.2",
   "description": "Survey a research field: build a citation graph from Semantic Scholar, grade its papers, read the core in depth, and get the core papers, the state of the art, the new directions and an interactive map.",
   "author": { "name": "scott306lr" },
   "license": "MIT",

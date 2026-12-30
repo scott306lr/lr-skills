@@ -9,21 +9,34 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  next:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: bash plugins/next/skills/next/scripts/test.sh
+
+  paper-survey:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.10", "3.15"]  # the oldest that the README promises, and the newest
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: plugins/paper-survey
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # Without what `evals` needs, so that the skill cannot come to need it.
       - run: uv run --locked --no-group evals --python ${{ matrix.python }} pytest -q tests
 
-  evals:
+  paper-survey-evals:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/paper-survey
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
