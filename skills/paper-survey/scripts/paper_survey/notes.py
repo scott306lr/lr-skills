@@ -20,7 +20,7 @@ from itertools import chain, count, takewhile
 from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import Config, Facet, Survey, SurveyError, Thread, Triage
+from paper_survey.folder import Survey, SurveyError, Triage
 from paper_survey.papers import DEEP_READ, GRADES, PASSES, Paper
 from paper_survey.status import say_next
 from paper_survey.world import SKILL, next_step, save_text, say, warn
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
+    from paper_survey.frame import Config, Facet, Thread
     from paper_survey.papers import ListState
 
 DEFAULT_FIELDS = {

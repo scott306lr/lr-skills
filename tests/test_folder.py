@@ -11,7 +11,8 @@ from multiprocessing import get_context
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from paper_survey.folder import Answer, Survey, SurveyError, Triage, Years
+from paper_survey.folder import Answer, Survey, SurveyError, Triage
+from paper_survey.frame import Years
 from paper_survey.world import World
 
 from tests.support import SURVEY_PY, Folder, record

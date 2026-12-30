@@ -54,7 +54,7 @@ class Paper:
     tldr: str
     # Triage: set by whoever judges the paper, never by a refetch.
     grade: int | None  # one of GRADES, or None until someone judges it
-    graded_for: int  # a place in the folder's own record: ask `Survey.to_regrade`
+    graded_for: int  # a place in `Frames`: ask `Survey.to_regrade`
     reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
     thread: str  # id of a sub-thread in Config.threads
     # How it got here: "search:QUERY", "terms:TERMS", "id:ID", "title:TITLE",
@@ -128,7 +128,7 @@ _Node = TypedDict(
         "abstract": "str | None",
         "tldr": "dict[str, str] | None",
         "grade": "int | None",
-        "graded_for": int,  # the place in `frames`, or the first when it is not there
+        "graded_for": int,  # the place in `Frames`, or the first when it is not there
         "pass": "int | None",
         "thread": "str | None",
         "last_search": "int | None",  # the last search on record that returned it
@@ -167,7 +167,7 @@ class _Draw(TypedDict, total=False):
     """
 
     drawn: int  # its place, from 1, among the papers read so
-    drawn_for: int  # the place in `frames`, as in `graded_for`, of what for
+    drawn_for: int  # the place in `Frames`, as in `graded_for`, of what for
     after_drawn: int  # the last `drawn` when it came on the frontier, if there was one
 
 

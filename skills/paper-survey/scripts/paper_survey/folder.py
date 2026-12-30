@@ -1,5 +1,6 @@
 """A survey folder: what is in it, and all that is known of it but this: the line of a
-paper is in papers.py, and what older folders say in older.py.
+paper is in papers.py, what a survey asks in frame.py, and what older folders say in
+older.py.
 
   papers.jsonl   one node per line: what S2 says of the paper, then its triage
   edges.jsonl    one edge per line: {"src","dst","rel"}, where src CITES dst
@@ -31,11 +32,11 @@ import shutil
 import unicodedata
 from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass, field
-from itertools import pairwise
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, cast
 
 from paper_survey.dates import in_years, years_in
+from paper_survey.frame import Config, FrameChange, Frames, Years, config_in, put_config
 from paper_survey.older import bring_up_to_date
 from paper_survey.papers import (
     GRADES,
@@ -96,90 +97,6 @@ class SurveyError(Exception):
 
 
 # -- what a survey holds, as callers see it ----------------------------------
-
-
-@dataclass(frozen=True)
-class Thread:
-    name: str
-    sub: str = ""
-
-
-@dataclass(frozen=True)
-class Facet:
-    values: tuple[str, ...]
-    rule: str = ""  # how a reader picks the value
-
-
-@dataclass(frozen=True)
-class Years:
-    """From when to when papers belong in the survey. None is no limit on that side."""
-
-    first: int | None = None
-    last: int | None = None
-
-    @classmethod
-    def read(cls, text: str) -> Years:
-        """Years as S2 has them: 2019-, -2022, 2018-2022 or 2020, and "" for no limit.
-        Raises ValueError for anything else."""
-        first, dash, last = (part.strip() for part in text.partition("-"))
-        if odd := [year for year in (first, last) if not re.fullmatch(r"\d{4}|", year)]:
-            msg = f"{odd[0]!r} is no year"
-            raise ValueError(msg)
-        limits = [int(year) if year else None for year in (first, last)]
-        years = cls(*limits) if dash else cls(limits[0], limits[0])
-        if years.first and years.last and years.first > years.last:
-            msg = f"{years.first} is after {years.last}"
-            raise ValueError(msg)
-        return years
-
-    @property
-    def text(self) -> str:
-        """What `read` takes for these."""
-        if self.first and self.first == self.last:
-            return str(self.first)
-        if self == Years():
-            return ""
-        return f"{self.first or ''}-{self.last or ''}"
-
-    def __contains__(self, year: int | None) -> bool:
-        """Whether a paper of this year may belong. One without a year may."""
-        return year is None or (self.first or year) <= year <= (self.last or year)
-
-    def take(self, dates: Iterable[str]) -> bool:
-        """Whether a work with these dates may belong. One of them is enough, as a
-        preprint and what came of it are often a year apart."""
-        return any(year in self for year in years_in(dates) or (None,))
-
-
-@dataclass(frozen=True)
-class Config:
-    """What the survey is about and what its deep reads record."""
-
-    question: str = ""
-    scope: str = ""  # what belongs in the survey and what does not
-    years: Years = Years()
-    target: str = ""  # the system or experiment the survey serves
-    criteria: tuple[str, ...] = ()  # what makes a paper matter to the user
-    # name -> what to answer
-    fields: Mapping[str, str] = field(default_factory=dict[str, str])
-    facets: Mapping[str, Facet] = field(default_factory=dict[str, Facet])
-    threads: Mapping[str, Thread] = field(default_factory=dict[str, Thread])
-
-    @property
-    def aims(self) -> list[tuple[str, str]]:
-        """What to judge a paper against, each line with its name. The years are none of
-        it: the program goes by them, and no grade is in doubt when they change."""
-        lines = [("question", self.question)]
-        lines += [("scope", self.scope), ("target", self.target)]
-        lines += [("criterion", criterion) for criterion in self.criteria]
-        return [(name, " ".join(text.split())) for name, text in lines if text]
-
-    def no_thread(self, tid: str) -> str:
-        """The problem with a thread the survey does not have; "" with one it has."""
-        if tid in self.threads:
-            return ""
-        has = ", ".join(self.threads) or "none"
-        return f"no thread {tid!r}: the survey has {has}, so define it first"
 
 
 @dataclass(frozen=True)
@@ -248,16 +165,6 @@ class SetAside:
         """Whether the papers were left unread without leave of the stop rule, as they
         were by any rule from before it."""
         return not self.reviewed and not (self.stretch and self.stretch.is_enough)
-
-
-@dataclass(frozen=True)
-class FrameChange:
-    """A change of what papers are judged against, made after some had a grade."""
-
-    date: str
-    parts: tuple[str, ...]  # of question, scope, target and criteria
-    older_grades: int  # that are from before it, now
-    in_doubt: int  # how many of these are to be given again
 
 
 @dataclass(frozen=True)
@@ -495,32 +402,8 @@ class _Rule(TypedDict, total=False):
     unless_title: str | None
 
 
-class _Frame(TypedDict):
-    """What papers were judged against for a time."""
-
-    date: str  # since when, but for the first
-    aims: list[list[str]]  # as in `Config.aims`, sorted
-    # A number that it shares with those that mean the same: a grade given for one of
-    # them holds for all.
-    means: int
-    is_used: bool  # someone or a rule gave a grade for it
-
-
-class _Thread(TypedDict, total=False):
-    name: str
-    sub: str
-
-
 class _Meta(TypedDict, total=False):
     created: str
-    question: str
-    scope: str
-    years: str  # as `Years.read` takes them
-    target: str
-    criteria: list[str]
-    # The last one is what counts now. There are none until the first change after a
-    # grade.
-    frames: list[_Frame]
     seed_queries: list[str]
     searches: list[_Search]
     unrecorded_searches: list[str]  # see `_Contents.unrecorded`
@@ -529,10 +412,6 @@ class _Meta(TypedDict, total=False):
     traces: list[_Trace]
     trace_partial: _Partial  # the round in progress
     auto_rules: list[_Rule]
-    fields: list[dict[str, str]]
-    facets: dict[str, list[str]]
-    facet_rules: dict[str, str]
-    threads: dict[str, _Thread]
     # How many traced papers do not say that S2 had no reference list for them, as a
     # version traced them that only counted them, and did not ask Crossref. Missing when
     # there were none.
@@ -597,85 +476,10 @@ def _as_set_aside(r: _Rule) -> SetAside:
     )
 
 
-def _as_config(meta: _Meta) -> Config:
-    rules = meta.get("facet_rules") or {}
-    return Config(
-        question=meta.get("question") or "",
-        scope=meta.get("scope") or "",
-        years=Years.read(meta.get("years") or ""),
-        target=meta.get("target") or "",
-        criteria=tuple(meta.get("criteria") or ()),
-        fields={f["name"]: f.get("help") or "" for f in meta.get("fields") or []},
-        facets={
-            name: Facet(tuple(values), rules.get(name) or "")
-            for name, values in (meta.get("facets") or {}).items()
-        },
-        threads={
-            tid: Thread(t.get("name") or tid, t.get("sub") or "")
-            for tid, t in (meta.get("threads") or {}).items()
-        },
-    )
-
-
 def _as_wide_search(wide: _Wide, years: str) -> WideSearch:
     terms = Terms(*map(tuple, wide["terms"]))
     date, total, is_all = wide["date"], wide["total"], wide["is_all"]
     return WideSearch(terms, years, date, total, is_all, wide["back_to"])
-
-
-def _as_said(config: Config) -> list[list[str]]:
-    """What papers are judged against, the same in whatever order the criteria are."""
-    return sorted([name, text] for name, text in config.aims)
-
-
-def _parts(was: _Frame, now: _Frame) -> tuple[str, ...]:
-    """What of question, scope, target and criteria is not the same in both."""
-    old, new = was["aims"], now["aims"]
-    lines = [line for line in old if line not in new]
-    lines += [line for line in new if line not in old]
-    changed = {"criteria" if name == "criterion" else name for name, _ in lines}
-    parts = ("question", "scope", "target", "criteria")
-    return tuple(part for part in parts if part in changed)
-
-
-def _put_config(meta: _Meta, config: Config) -> None:
-    """Record what `config` changes, and leave the rest as it is written: a key that
-    is not there, and one that nobody here knows."""
-    was = _as_config(meta)
-    if "question" not in meta or config.question != was.question:
-        meta["question"] = config.question
-    if config.scope != was.scope:
-        meta["scope"] = config.scope
-    if config.years != was.years:
-        meta["years"] = config.years.text
-    if config.target != was.target:
-        meta["target"] = config.target
-    if config.criteria != was.criteria:
-        meta["criteria"] = list(config.criteria)
-    if [*config.fields.items()] != [*was.fields.items()]:
-        rows = {f["name"]: f for f in meta.get("fields") or []}
-        meta["fields"] = [
-            {**rows.get(name, {}), "name": name, "help": help_text}
-            for name, help_text in config.fields.items()
-        ]
-    if config.facets != was.facets:
-        meta["facets"] = {n: list(f.values) for n, f in config.facets.items()}
-        rules = dict(meta.get("facet_rules") or {})
-        for name, facet in config.facets.items():
-            if facet.rule or name in rules:
-                rules[name] = facet.rule
-        if rules:
-            meta["facet_rules"] = rules
-    if config.threads != was.threads:
-        old = meta.get("threads") or {}
-        meta["threads"] = {
-            tid: old[tid] if t == was.threads.get(tid) else _thread_row(t, old.get(tid))
-            for tid, t in config.threads.items()
-        }
-
-
-def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
-    return {**(old or {}), "name": t.name, "sub": t.sub}
 
 
 # How the names of a list and of kept lines of `triage` begin. No id does so.
@@ -815,25 +619,18 @@ class _Contents:
     def grade(self, pid: str, grade: int) -> None:
         """Give a paper this grade. Every grade that someone or a rule gives comes
         through here."""
-        r = self.papers[pid]
-        r["grade"], r["graded_for"] = grade, self.frame
-        if frames := self.meta.get("frames"):
-            frames[-1]["is_used"] = True
+        r, frames = self.papers[pid], self.frames
+        r["grade"], r["graded_for"] = grade, frames.now
+        frames.note_grade()
+
+    @property
+    def frames(self) -> Frames:
+        return Frames(cast("dict[str, object]", cast("object", self.meta)))
 
     @property
     def last_drawn(self) -> int:
         """The last place of a paper that was read from the top of the frontier."""
         return max((r.get("drawn") or 0 for r in self.papers.values()), default=0)
-
-    @property
-    def frame(self) -> int:
-        """The place in `frames` of what papers are judged against now."""
-        return max(0, len(self.meta.get("frames") or []) - 1)
-
-    def holds(self, place: int) -> bool:
-        """Whether what was judged by the frame in this place still counts."""
-        frames = self.meta.get("frames")
-        return not frames or frames[place]["means"] == frames[-1]["means"]
 
     def queries_made(self) -> dict[int, _Search]:
         """The searches on record that were for a query, by their numbers."""
@@ -857,8 +654,9 @@ class _Contents:
 
     def still_proves(self, search: _Search) -> bool:
         """Whether this search looked for what the survey is about now."""
-        years = self.meta.get("years") or ""
-        return (search.get("years") or "") == years and self.holds(search["made_for"])
+        meta = cast("dict[str, object]", cast("object", self.meta))
+        is_for_these = (search.get("years") or "") == config_in(meta).years.text
+        return is_for_these and self.frames.holds(search["made_for"])
 
     def found_by_queries(self) -> set[str]:
         """The papers that a query returned. In a survey from before that was on record
@@ -899,32 +697,6 @@ class _Contents:
             del self.papers[pid]
         self._known = None
         return len(gone)
-
-    def change_frame(
-        self, was: Config, now: Config, date: str, *, reworded: bool
-    ) -> None:
-        """Put on record that papers are judged against something else from now on, if
-        any has a grade already. What comes back means what it did before. `reworded`
-        says that it means the same as what it takes the place of."""
-        aims = _as_said(now)
-        is_graded = any(r.get("grade") for r in self.papers.values())
-        if not is_graded or aims == _as_said(was):
-            return
-        first: _Frame = {
-            "date": "",
-            "aims": _as_said(was),
-            "means": 0,
-            "is_used": True,
-        }
-        frames = self.meta.setdefault("frames", [first])
-        before = next((f["means"] for f in frames if f["aims"] == aims), None)
-        means = 1 + max(f["means"] for f in frames) if before is None else before
-        if reworded:
-            means = frames[-1]["means"]
-            for frame in frames:
-                if frame["means"] == before:
-                    frame["means"] = means
-        frames.append({"date": date, "aims": aims, "means": means, "is_used": False})
 
     def progress(self) -> _Partial:
         """The ledger of the round in progress."""
@@ -1021,7 +793,7 @@ class _Contents:
     def fold(self, keep: str, drops: Collection[str]) -> None:
         """Make the nodes `drops` a part of the node `keep`, as `papers.join` has it."""
         dropped = [self.papers.pop(pid) for pid in drops]
-        join(self.papers[keep], dropped, self.holds)
+        join(self.papers[keep], dropped, self.frames.holds)
         self._known = None
         self.move_citations(dict.fromkeys(drops, keep))
 
@@ -1096,17 +868,20 @@ class Survey:
             part.mkdir(parents=True, exist_ok=True)
         with survey._change() as c:
             _ = c.meta.setdefault("created", world.today())
-            was = _as_config(c.meta)
+            meta = cast("dict[str, object]", cast("object", c.meta))
+            was = config_in(meta)
             config = revise(was)
-            _put_config(c.meta, config)
-            c.change_frame(was, config, world.today(), reworded=reworded)
+            put_config(meta, config)
+            if any(r.get("grade") for r in c.papers.values()):
+                c.frames.note_change(was, config, world.today(), reworded=reworded)
             _ = c.meta.setdefault("traces", [])
         return survey
 
     # -- reading
     @property
     def config(self) -> Config:
-        return _as_config(self._contents.meta)
+        meta = self._contents.meta
+        return config_in(cast("dict[str, object]", cast("object", meta)))
 
     @property
     def papers(self) -> Mapping[str, Paper]:
@@ -1160,44 +935,22 @@ class Survey:
 
     @property
     def frame_changes(self) -> list[FrameChange]:
-        """The changes of the frame since the first grade, the first one first. What
-        nobody gave a grade for before it changed again counts as never said."""
-        frames = self._contents.meta.get("frames") or []
-        given_for = Counter(p.graded_for for p in self.graded(1))
-        doubted = Counter(p.graded_for for p in self.to_regrade)
-        last = len(frames) - 1
-        used = [n for n, frame in enumerate(frames) if frame["is_used"] or n == last]
-        return [
-            FrameChange(
-                # Since when it was said, though something else came in between.
-                date=next(
-                    f["date"]
-                    for f in frames[was + 1 : now + 1]
-                    if f["aims"] == frames[now]["aims"]
-                ),
-                parts=_parts(frames[was], frames[now]),
-                older_grades=sum(given_for[n] for n in range(now)),
-                in_doubt=sum(doubted[n] for n in range(now)),
-            )
-            for was, now in pairwise(used)
-            if frames[was]["aims"] != frames[now]["aims"]
-        ]
+        """What papers are judged against changed so since the first grade."""
+        graded_for = [p.graded_for for p in self.graded(1)]
+        return self._contents.frames.changes(graded_for)
 
     @property
     def to_regrade(self) -> list[Paper]:
         """The papers whose grade was given for a frame that means something else than
         the present one. Folders from before this was on record have none until their
         frame changes."""
-        return [p for p in self.graded(1) if not self._contents.holds(p.graded_for)]
+        holds = self._contents.frames.holds
+        return [p for p in self.graded(1) if not holds(p.graded_for)]
 
     def hold_grades(self) -> None:
         """Say that every grade given so far holds for the present frame."""
         with self._change() as c:
-            frames = c.meta.get("frames") or []
-            doubted = {frames[p.graded_for]["means"] for p in self.to_regrade}
-            for frame in frames:
-                if frame["means"] in doubted:
-                    frame["means"] = frames[-1]["means"]
+            c.frames.let_hold({p.graded_for for p in self.to_regrade})
 
     def get(self, paper_id: str) -> Paper | None:
         """The paper that goes by this id, or None."""
@@ -1417,7 +1170,7 @@ class Survey:
                 break
             if pid in listed:
                 place += 1
-                c.papers[pid]["drawn"], c.papers[pid]["drawn_for"] = place, c.frame
+                c.papers[pid]["drawn"], c.papers[pid]["drawn_for"] = place, c.frames.now
 
     def _listed_from_the_top(self) -> set[str]:
         """The papers on any list that `remember_list` was given as from the top."""
@@ -1443,7 +1196,7 @@ class Survey:
             r = c.papers[p.id]
             place = r.get("drawn") or 0
             was_there = (r.get("after_drawn") or 0) <= since < place
-            if was_there and c.holds(r.get("drawn_for") or 0):
+            if was_there and c.frames.holds(r.get("drawn_for") or 0):
                 drawn.append((place, p))
         drawn.sort(key=lambda draw: -draw[0])
         left = len(rest)
@@ -1526,7 +1279,7 @@ class Survey:
                     for s in c.queries_made().values()
                     if _words_of(s["query"]) == words
                     and (s.get("years") or "") == asked_for
-                    and c.holds(s["made_for"])
+                    and c.frames.holds(s["made_for"])
                 ),
                 default=0,
             )
@@ -1539,7 +1292,7 @@ class Survey:
                 "query": query,
                 "limit": limit,
                 "years": asked_for,
-                "made_for": c.frame,
+                "made_for": c.frames.now,
                 "after_round": len(c.meta.get("traces") or []),
                 "is_again": is_again,
             }
@@ -1584,7 +1337,7 @@ class Survey:
                 "query": terms.text,
                 "limit": len(papers),
                 "years": years.text,
-                "made_for": c.frame,
+                "made_for": c.frames.now,
                 "after_round": len(c.meta.get("traces") or []),
                 "is_again": is_again,
                 "wide": wide,
@@ -1875,7 +1628,7 @@ class Survey:
         missing = [
             (query, limit)
             for query, limit, _, made_for in made
-            if c.holds(made_for) and _words_of(query) not in done
+            if c.frames.holds(made_for) and _words_of(query) not in done
         ]
         queries = {frozenset(_words_of(query)): query for query, _ in missing}
         limit = max((limit for _, limit in missing), default=0)

@@ -30,7 +30,8 @@ from paper_survey.notes import is_label_of, read_notes, survey_fields
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Mapping
 
-    from paper_survey.folder import Facet, Survey
+    from paper_survey.folder import Survey
+    from paper_survey.frame import Facet
     from paper_survey.works import Work
 
 

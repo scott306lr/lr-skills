@@ -16,8 +16,8 @@ from paper_survey.folder import (
     Survey,
     SurveyError,
     Triage,
-    Years,
 )
+from paper_survey.frame import Years
 from paper_survey.papers import DEEP_READ, GRADES, IN_SURVEY, LISTED, Paper
 from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
