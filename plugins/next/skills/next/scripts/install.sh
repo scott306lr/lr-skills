@@ -66,6 +66,6 @@ if ! grep -qsF "$read_rule" "$settings"; then
   mkdir -p .claude
   [[ -e $settings ]] || echo '{}' > "$settings"
   updated=$(jq --arg read "$read_rule" \
-    '.permissions.allow = ((.permissions.allow // []) + [$read, "Bash(git push gate *)"] | unique)' "$settings")
+    '.permissions.allow = ((.permissions.allow // []) + [$read, "Bash(git push gate HEAD:main)"] | unique)' "$settings")
   printf '%s\n' "$updated" > "$settings"
 fi

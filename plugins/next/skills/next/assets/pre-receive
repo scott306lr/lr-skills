@@ -27,7 +27,7 @@ trap finish EXIT
 # The change needs work.
 refuse() { told=yes; echo "GATE: refused. $1" >&2; exit 1; }
 # Nothing is wrong with the change.
-closed() { told=yes; echo "GATE: closed. $1 Leave the branch pushed under its own name, stop, and tell the user." >&2; exit 1; }
+closed() { told=yes; echo "GATE: closed. $1 Leave the work committed on a branch, stop, and tell the user." >&2; exit 1; }
 
 # Anything can happen while checks run, so ask again before each costly step.
 still_open() {

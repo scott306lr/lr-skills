@@ -25,8 +25,8 @@ gate that agents can adjust stops nothing.
    to the gate's `main`. It must be refused for the banned `sleep`.
 7. Tell the user what passed, and this:
    - **Pause:** `touch <gate>/PAUSED`. Delete the file to resume.
-   - **Overrule the gate:** `git -C <gate>/repo.git fetch . <branch>:main` merges a
-     branch that was pushed there, without checks. Only the user does this.
+   - **Overrule the gate:** `git -C <gate>/repo.git fetch <repo> <branch>:main` merges
+     a branch of the repo without checks. Only the user does this.
    - **Old files:** lint covers whole files that a change touches. If one is too
      risky to clean, they can add an exception in `<gate>/rules/ruff.toml`.
    - **Backup:** the gate is on this computer only. `git push origin gate/main:main`

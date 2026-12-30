@@ -115,7 +115,10 @@ done
 wait; fresh
 [[ -e m1.md && -e m2.md && -e m3.md ]] && report "three builders all merge" ok || report "three builders all merge" "$(ls)"
 
+git checkout -q -b stuck; echo o > o.md; commit; git -C "$gate/repo.git" fetch -q "$PWD" stuck:main; [[ $(main) == "$(git rev-parse stuck)" ]] && report "the user can overrule" ok || report "the user can overrule" "it did not merge"; fresh
+
 echo "- installer"
+pushes=$(jq -r '.permissions.allow[] | select(contains("push"))' .claude/settings.json); [[ $pushes == "Bash(git push gate HEAD:main)" ]] && report "agents may only merge" ok || report "agents may only merge" "$pushes"
 git checkout -q -b old "$(git rev-list --max-parents=0 HEAD)"; bash "$skill/scripts/install.sh" > /dev/null
 [[ -z $(git status --short) ]] && report "running again changes no files" ok || report "running again changes no files" "$(git status --short)"
 compgen -G "$gate/run.*" > /dev/null && report "nothing is left behind" "$(ls "$gate")" || report "nothing is left behind" ok
