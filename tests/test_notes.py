@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from paper_survey.folder import Survey
+from paper_survey.notes import check
+from paper_survey.world import World
 
 from tests.support import SURVEY_PY, Folder, commands_in, record
 
@@ -482,6 +485,18 @@ def test_a_reader_checks_their_own_notes_only(read: Folder) -> None:
     assert commands_in(done.out) == []
     done = read.run("check-notes", mine, "nosuchkey", code=1)
     assert "no note @nosuchkey.md" in done.err
+
+
+def test_check_passes_over_a_paper_that_another_command_just_took_out(
+    read: Folder,
+) -> None:
+    complete(read)
+    survey = Survey.open(read.dir, World())
+    papers = read.dir / "papers.jsonl"
+    first, _ = papers.read_text(encoding="utf-8").splitlines(keepends=True)
+    _ = papers.write_text(first, encoding="utf-8")
+    _ = check(survey, [])
+    assert {pid: p["pass"] for pid, p in read.papers().items()} == {"k1": 2}
 
 
 def test_a_note_that_takes_its_pass_back_does_so_in_the_survey(read: Folder) -> None:
