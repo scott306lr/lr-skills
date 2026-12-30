@@ -303,7 +303,7 @@ def _phrases(terms: Terms) -> str:
     """These terms in the query language of S2, each as a phrase."""
     return " + ".join(
         '("' + '" | "'.join(thing) + '")'
-        for thing in (terms.thing, terms.second)
+        for thing in (terms.thing, terms.narrow)
         if thing
     )
 

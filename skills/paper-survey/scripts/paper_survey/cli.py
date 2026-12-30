@@ -70,7 +70,7 @@ class _Args(Protocol):
     ids: list[str]
     titles: list[str]
     terms: list[tuple[str, ...]]
-    second: list[tuple[str, ...]]
+    narrow: list[tuple[str, ...]]
     limit: int
     direction: Literal["backward", "forward", "both"]
     max_cite: int
@@ -216,12 +216,12 @@ def _init(args: _Args, world: World) -> int:
 
 # -- the other commands --------------------------------------------------------------
 def _seed(args: _Args, world: World) -> int:
-    if not (args.queries or args.ids or args.titles or args.terms or args.second):
+    if not (args.queries or args.ids or args.titles or args.terms or args.narrow):
         args.usage.error("give at least one --query, --terms, --id or --title")
-    if len(args.terms) > 1 or len(args.second) > len(args.terms):
+    if len(args.terms) > 1 or len(args.narrow) > len(args.terms):
         wanted = "one --terms, with all the names of one thing and commas between them"
-        args.usage.error(f"give {wanted}, and at most one --and, for a second thing")
-    terms = Terms(*args.terms, *args.second) if args.terms else None
+        args.usage.error(f"give {wanted}, and at most one --narrow with it")
+    terms = Terms(*args.terms, *args.narrow) if args.terms else None
     survey = _open(args, world)
     client = s2.S2(world, survey.files.cache)
     done = seed.seed(
@@ -433,13 +433,15 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     _ = p.add_argument(
-        "--and",
-        dest="second",
+        "--narrow",
         action="append",
         type=_names,
         default=[],
         metavar="NAME, NAME",
-        help="with --terms: only those that also have one of these, of a second thing",
+        help=(
+            "with --terms that are too wide: bring only papers that also have one of "
+            "these names; left out unless that brings more of what the queries found"
+        ),
     )
     _ = p.add_argument(
         "--id",

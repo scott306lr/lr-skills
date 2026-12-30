@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs
 
 import pytest
@@ -77,16 +77,110 @@ def test_whether_all_came_in_does_not_go_by_the_total(
     assert told in folder.run("status").out
 
 
-def test_a_paper_may_have_to_be_about_two_things(
+NARROW = ("--narrow", "data set, corpus")
+NARROWED = f'{SMELLS} + ("data set" | "corpus")'
+
+
+def test_terms_that_are_too_wide_can_be_narrowed(
     folder: Folder, outside: Outside
 ) -> None:
-    _ = folder.run("init", "--years", "2019-")
-    both = f'{SMELLS} + ("data set" | "corpus")'
-    outside.holding[both] = field(1)
-    done = folder.run("seed", *TERMS, "--and", "data set, corpus")
-    assert '("code smell" or "bad smell") and ("data set" or "corpus")' in done.err
-    assert "seeded: +1" in done.out
-    assert "&year=2019-" in outside.asked[-1]
+    ours = [record(f"q{n}", f"Ours {n}", date="1995-01-01") for n in range(3)]
+    outside.hits["smells"] = ours
+    outside.holding[SMELLS] = [*field(2500), ours[0]]
+    outside.holding[NARROWED] = [*ours[:2], *field(1)]
+    _ = folder.run("init", "--years", "1990-")
+    out = folder.run("seed", "--query", "smells", *TERMS).out
+    assert "every paper on the question has to have a second thing" in out
+    assert "add its names with --narrow, which is used only if it helps" in out
+    out = folder.run("seed", *TERMS, *NARROW).out
+    told = "it brings 2 of the 3 papers that the queries found, and the terms alone 0"
+    assert f"--narrow is used: {told}\n" in out
+    assert set(folder.papers()) == {"q0", "q1", "q2", "p0"}
+    held = '3 papers with ("code smell" or "bad smell") and ("data set" or "corpus")'
+    assert held in folder.run("status").out
+    assert "&year=1990-" in outside.asked[-1]
+
+    # Later it is made again.
+    _ = folder.judge("p0 1", "q0 1", "q1 1", "q2 1")
+    outside.clock += DAY
+    again = commands_in(folder.run("status").out)[-1][2:]
+    assert again == [*TERMS, *NARROW]
+    assert "--narrow is used" in folder.run("seed", *again).out
+
+
+def test_a_survey_that_was_narrowed_for_nothing_is_mended(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = field(1500)
+    outside.hits["smells"] = papers[:3]
+    outside.holding[SMELLS], outside.holding[NARROWED] = papers, papers[:1]
+    _ = folder.run("seed", "--query", "smells", *TERMS)
+    # As a version did that took a second thing without a look at what it keeps out.
+    (query, wide) = folder.meta()["searches"]
+    both = {"terms": [["code smell", "bad smell"], ["data set", "corpus"]]}
+    told = {**cast("Record", wide["wide"]), **both}
+    folder.set_meta(searches=[query, {**wide, "wide": told}])
+    _ = folder.judge(*(f"p{n} 1" for n in range(1500)))
+    outside.clock += DAY
+    again = commands_in(folder.run("status").out)[-1][2:]
+    assert again == [*TERMS, *NARROW]
+    assert "--narrow is left out: it brings 1 of" in folder.run("seed", *again).out
+    assert commands_in(folder.run("status").out)[-1][2:] != again
+    assert 'among the 1500 papers with "code smell" or "bad smell", of' in (
+        folder.run("status").out
+    )
+
+
+@pytest.mark.parametrize("narrowed", [0, 1])
+def test_to_narrow_does_nothing_where_it_does_not_help(
+    folder: Folder, outside: Outside, narrowed: int
+) -> None:
+    papers = field(2500)
+    outside.hits["smells"] = papers[:2]
+    outside.holding[SMELLS], outside.holding[NARROWED] = papers, papers[:narrowed]
+    out = folder.run("seed", "--query", "smells", *TERMS, *NARROW).out
+    assert (
+        f"--narrow is left out: it brings {narrowed} of the 2 papers that the queries "
+        "found, and the terms alone 2\n"
+    ) in out
+    assert "with --narrow" not in out
+    assert "seeded: +2000 new papers" in out
+    assert 'the 2500 papers with "code smell" or "bad smell", of' in (
+        folder.run("status").out
+    )
+
+
+def test_the_terms_alone_are_not_worse_for_having_been_tried_first(
+    folder: Folder, outside: Outside
+) -> None:
+    papers = field(2500)
+    ours = [record(f"q{n}", f"Ours {n}") for n in range(2)]
+    outside.papers |= {f"10.1/p{n}": papers[n] for n in range(3)}
+    outside.hits["smells"] = [*papers[:3], *ours]
+    outside.holding[SMELLS], outside.holding[NARROWED] = papers, ours
+    named = [flag for n in range(3) for flag in ("--id", f"10.1/p{n}")]
+    _ = folder.run("seed", *named, "--query", "smells", *TERMS)
+    out = folder.run("seed", *TERMS, *NARROW).out
+    assert "--narrow is left out: it brings 2 of the 5 papers" in out
+
+
+def test_to_narrow_does_nothing_where_no_query_shows_that_it_helps(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.holding[SMELLS], outside.holding[NARROWED] = field(2500), field(1)
+    out = folder.run("seed", *TERMS, *NARROW).out
+    assert "--narrow is left out, as it takes some --query to show whether" in out
+    assert "seeded: +2000 new papers" in out
+
+
+def test_to_narrow_does_nothing_where_all_come_in(
+    folder: Folder, outside: Outside
+) -> None:
+    outside.holding[SMELLS] = field(3)
+    out = folder.run("seed", *TERMS, *NARROW).out
+    assert "--narrow is left out, as all papers with the terms alone come in\n" in out
+    assert "seeded: +3 new papers" in out
+    assert asked_for(outside) == [SMELLS]
 
 
 @pytest.mark.parametrize(
@@ -124,7 +218,7 @@ def test_what_is_a_query_and_no_name_is_refused(
 ) -> None:
     err = folder.run("seed", "--terms", terms, code=2).err
     assert "want the names of one thing with commas between them, such as" in err
-    assert "--and takes the names of a second thing" in err
+    assert "--narrow takes the names of a second thing" in err
     assert outside.asked == []
 
 
@@ -151,11 +245,11 @@ def test_a_name_may_have_a_sign_in_it(
     "flags",
     [
         ("--terms", "code smell", "--terms", "bad smell"),
-        ("--terms", "code smell", "--and", "data", "--and", "Java"),
-        ("--and", "data"),
+        ("--terms", "code smell", "--narrow", "data", "--narrow", "Java"),
+        ("--narrow", "data"),
     ],
 )
-def test_there_is_one_wide_search_on_two_things_at_most(
+def test_there_is_one_wide_search_at_most(
     folder: Folder, outside: Outside, flags: tuple[str, ...]
 ) -> None:
     err = folder.run("seed", *flags, code=2).err

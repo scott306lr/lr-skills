@@ -1655,7 +1655,7 @@ class Survey:
         named = {p.id: p for p in self.must_include.values() if p and p.grade is None}
         like += map(_text, named.values())
         if wide := self.wide_search:
-            asked += [*wide.terms.thing, *wide.terms.second]
+            asked += [*wide.terms.thing, *wide.terms.narrow]
         return [*like, " ".join([*asked, *self.queries])], unlike
 
     # -- triage
@@ -1858,7 +1858,7 @@ class Survey:
         papers = [*found.most_cited, *found.newest]
         dates = [date for p in found.newest if (date := p.get("publicationDate"))]
         wide: _Wide = {
-            "terms": [[*terms.thing], [*terms.second]],
+            "terms": [[*terms.thing], [*terms.narrow]],
             "date": found.date,
             "total": found.total,
             "is_all": found.is_all,

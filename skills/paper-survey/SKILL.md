@@ -77,8 +77,8 @@ but the must-includes.
   several phrasings. Each has a word of the topic, as "shotgun surgery detection" brings
   surgery.
 - **The key terms, once**, for the most cited and the newest papers that have one: every
-  name of the one thing that the question is about. If it joins two, `--and` takes the
-  second. Never the method, the kind of study or a word with other uses.
+  name of the thing that the question is about, or of all that it compares. Never the
+  method, the kind of study or a word with other uses.
 
 `seed DIR --id ID` adds a must-include paper.
 

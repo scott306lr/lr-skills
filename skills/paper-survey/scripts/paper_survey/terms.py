@@ -36,7 +36,7 @@ def names(text: str) -> tuple[str, ...]:
         msg = (
             "want the names of one thing with commas between them, such as 'code "
             f"smell, bad smell', got {text!r}; each is looked for as a phrase, and "
-            "--and takes the names of a second thing"
+            "--narrow takes the names of a second thing"
         )
         raise ValueError(msg)
     return tuple(dict.fromkeys(filter(None, found)))
@@ -45,17 +45,17 @@ def names(text: str) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Terms:
     """What a paper has to have in its title or abstract: a name of the thing that the
-    question is about, and one of a second thing if the question joins two."""
+    question is about, and with `narrow` also one of these."""
 
     thing: tuple[str, ...]
-    second: tuple[str, ...] = ()
+    narrow: tuple[str, ...] = ()
 
     @property
     def text(self) -> str:
         """In words, for people."""
         both = [
             " or ".join(f'"{name}"' for name in thing)
-            for thing in (self.thing, self.second)
+            for thing in (self.thing, self.narrow)
             if thing
         ]
         return both[0] if len(both) == 1 else f"({both[0]}) and ({both[1]})"
@@ -64,7 +64,7 @@ class Terms:
         """In how many of these texts each name is, the most common one first. Of names
         that differ in the endings of their words it has only the first."""
         like: dict[str, str] = {}
-        for name in (*self.thing, *self.second):
+        for name in (*self.thing, *self.narrow):
             stems = [re.escape(_ENDING.sub("", w)) for w in name.lower().split()]
             _ = like.setdefault(r"\w*\W+".join(stems), name)
         held = {
@@ -76,5 +76,5 @@ class Terms:
     @property
     def flags(self) -> list[str]:
         """What `seed` takes for them."""
-        second = ["--and", ", ".join(self.second)] if self.second else []
-        return ["--terms", ", ".join(self.thing), *second]
+        narrow = ["--narrow", ", ".join(self.narrow)] if self.narrow else []
+        return ["--terms", ", ".join(self.thing), *narrow]
