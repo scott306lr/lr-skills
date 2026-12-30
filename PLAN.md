@@ -3,14 +3,16 @@
 - What is published is meant for strangers: no private paths, names or notes.
 
 # Goal
-Anyone can install `next` and `paper-survey` from this repo, and who has `paper-survey`
-from its old repo keeps getting updates. Measured by an install and an update from GitHub
-with an empty Claude config. The tests of both plugins must keep passing.
+The user's own setup runs both plugins from here, so that there is one copy of each to
+maintain. Measured by `claude plugin list`, and by no `next` left in the setup repo.
+The tests of both plugins must keep passing.
 
 # Questions for you
-- Turn the old `paper-survey` repo into a pointer to this one? Recommended; it blocks the goal.
+- Archive the old `paper-survey` repo? Recommended: it only points here now, and installs
+  and updates still work from an archived repo.
 - Which other skills belong here, if any? All of this repo is public.
 
 # Next
-- Use both plugins from here, and drop `next` from the setup repo.
+- Use both plugins from here, and drop `next` from the setup repo (waiting for the survey
+  that runs on the installed copy).
 - A survey that the user judges: see `plugins/paper-survey/PLAN.md`.
