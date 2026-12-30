@@ -44,9 +44,13 @@ What results rely on:
   judged on reviews that did not suggest it.
 
 # Questions for you
-- The goal is met. Next, use the skill on a question of your own and correct what it hands
-  over. Recommended before any more work on it, as so far only Claude has judged what a
-  summary is worth. It blocks the choice of the next goal.
+- By the citations of Semantic Scholar, with which the bar was set, the last version keeps
+  10 of 10 on the focused question and 7 on the broad one, and passes. By the counts in the
+  data, which stay as they are and which `recall` goes by, it keeps 9 and 6, as the first
+  version did. The one it lacks, on what antipatterns do to classes, was graded 2. The
+  survey of a fast field has all that was asked. Recommended: take the goal as reached, and
+  use the skill on a question of your own and correct what it hands over, as so far only
+  Claude has judged what a summary is worth. It blocks the choice of the next goal.
 
 # Next
 - A whole survey with the check of the summary in it, best that one.
