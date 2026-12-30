@@ -472,6 +472,7 @@ class Page(TypedDict):
     filters: list[dict[str, list[str]]]
     badge: dict[str, object]
     cards: dict[str, list[dict[str, object]]]
+    tables: dict[str, list[str]]
     web: list[str] | None
     groups: list[Group]
     people: dict[str, Person]

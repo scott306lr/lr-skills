@@ -112,7 +112,7 @@ dd a,.card a,footer a{color:var(--accent)}
 ol.steps{margin:0;padding-left:0;list-style:none;display:grid;gap:8px;counter-reset:s}
 ol.steps li{display:grid;grid-template-columns:22px 1fr;gap:6px;font-size:13.5px;counter-increment:s}
 ol.steps li::before{content:counter(s);font-family:var(--mono);font-size:11px;color:var(--c);border:1px solid var(--c);border-radius:50%;width:20px;height:20px;display:grid;place-items:center;margin-top:1px}
-table.grid{width:100%;min-width:600px;border-collapse:collapse;font-size:13.5px}
+table.grid{width:100%;min-width:max(600px,calc(var(--columns,0)*140px));border-collapse:collapse;font-size:13.5px}
 table.grid th,table.grid td{border-top:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
 table.grid th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:700}
 /* the ranked list */

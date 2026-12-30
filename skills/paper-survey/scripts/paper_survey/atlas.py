@@ -5,9 +5,9 @@ progression / insights / open questions / methods / a free-form table / what the
 says / research groups.
 
 A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
-It finds the research groups (see authors.py), turns the numbered lists of SUMMARY.md
-into cards, and shows web-sources.md as it was written, by itself. That file is no
-standard view, as not every question has a practical side.
+It finds the research groups (see authors.py), shows the tables of SUMMARY.md, turns its
+numbered lists into cards, and shows web-sources.md as it was written, by itself. That
+file is no standard view, as not every question has a practical side.
 
 The page is assembled from assets/atlas/: page.html (markup), *.css, and the
 JS modules in MODULES order, sharing one scope. To add a tab, write a module
@@ -55,7 +55,7 @@ from paper_survey.works import NO_THREAD, Work, mapped_works
 from paper_survey.world import SKILL, World, next_step, save_text, say, warn
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from paper_survey.atlas_config import (
@@ -85,7 +85,7 @@ MODULES = [
 ]
 # (cards section, tab title, how to fill it). "groups" is no card.
 STANDARD_VIEWS = [
-    ("sota", "State of the art", "number them under that heading in SUMMARY.md"),
+    ("sota", "State of the art", "write a table under that heading in SUMMARY.md"),
     ("directions", "New directions", "number them under that heading in SUMMARY.md"),
     (
         "progression",
@@ -110,8 +110,9 @@ STANDARD_VIEWS = [
         "none found; they form around an author of two papers that were found",
     ),
 ]
-# The summary's headings whose numbered lists become cards. Summaries had possibilities
-# apart from the open questions once, and those that do still show them.
+# The summary's headings whose tables the page shows, and whose numbered lists become
+# cards. Summaries had possibilities apart from the open questions once, and those that
+# do still show them.
 _Listed = Literal["sota", "directions", "open", "possibilities"]
 SUMMARY_SECTIONS: Mapping[_Listed, str] = {
     # At the start, as an open question may be about the state of the art.
@@ -301,6 +302,9 @@ def _page(
     key_of = {work.paper.id: work.key for work in found if work.paper}
     lanes = {work.thread for work in found}
     cards, unused = _with_summary(cfg.get("cards", {}), survey, works)
+    tables = _summary_tables(survey)
+    for section, rows in tables.items():
+        unused += _no_note(_keys_in("\n".join(rows)), f"in a {section} table", works)
     steps = {t: s for t, s in cards.get("progression", {}).items() if s}
     unused += [
         f"cards.progression.{thread} is not shown: no work on the map is of that thread"
@@ -330,6 +334,7 @@ def _page(
         "filters": _filters([shape, ring, badge, *cfg.get("filters", [])], config),
         "detail": _detail(cfg, config),
         "cards": {name: section for name, section in cards.items() if section},
+        "tables": tables,
         "web": _web(survey),
         "cuts": cuts,
         "cut": cut,
@@ -368,7 +373,11 @@ def _filters(
 
 def missing_views(data: Mapping[str, object]) -> list[str]:
     """STANDARD_VIEWS this build lacks, as 'title: how to fill it' lines."""
-    filled = {**cast("Cards", data["cards"]), "groups": data["groups"]}
+    filled = {
+        **cast("dict[str, object]", data["tables"]),
+        **cast("dict[str, object]", data["cards"]),
+        "groups": data["groups"],
+    }
     return [
         f"{title}: {how}" for name, title, how in STANDARD_VIEWS if not filled.get(name)
     ]
@@ -383,12 +392,25 @@ def _as_card(item: str) -> Card:
     )
     title, body = m.groups() if m else (item, "")
     end = ". " if item.startswith("**") else ".: "
-    refs = [r.group(1) for r in re.finditer(r"@([a-z][\w-]*\d{4}[\w-]*)", item)]
     return {
         "title": str(title).rstrip(end),
         "body": str(body),
-        "refs": list(dict.fromkeys(refs)),
+        "refs": _keys_in(item),
     }
+
+
+def _keys_in(text: str) -> list[str]:
+    """The notes that a text cites, each once."""
+    return list(dict.fromkeys(re.findall(r"@([a-z][\w-]*\d{4}[\w-]*)", text)))
+
+
+def _no_note(cited: Iterable[str], where: str, keys: Collection[str]) -> list[str]:
+    """A line for each key cited there that no note on the map has."""
+    return [
+        f"SUMMARY.md cites @{key} {where}, and the map has no note of that name"
+        for key in cited
+        if key not in keys
+    ]
 
 
 def _numbered(text: str) -> list[str]:
@@ -407,17 +429,36 @@ def _numbered(text: str) -> list[str]:
     return items
 
 
-def summary_lists(text: str) -> dict[_Listed, list[Card]]:
-    """The numbered lists under the SUMMARY_SECTIONS headings, as cards. A heading
-    without one gives nothing."""
-    out: dict[_Listed, list[Card]] = {}
+def _sections(survey: Survey) -> Iterator[tuple[_Listed, str]]:
+    """What stands in the summary under each of the SUMMARY_SECTIONS headings."""
+    path = survey.files.summary
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
     for part in re.split(r"^## +", text, flags=re.MULTILINE)[1:]:
         heading, _, body = part.partition("\n")
-        cards = [_as_card(item) for item in _numbered(body)]
         for section, pattern in SUMMARY_SECTIONS.items():
-            if cards and re.search(pattern, heading, re.IGNORECASE):
-                _ = out.setdefault(section, cards)
+            if re.search(pattern, heading, re.IGNORECASE):
+                yield section, body
                 break
+
+
+def _summary_lists(survey: Survey) -> dict[_Listed, list[Card]]:
+    """The numbered lists of these sections, as cards. One without a list gives
+    nothing."""
+    out: dict[_Listed, list[Card]] = {}
+    for section, body in _sections(survey):
+        if cards := [_as_card(item) for item in _numbered(body)]:
+            _ = out.setdefault(section, cards)
+    return out
+
+
+def _summary_tables(survey: Survey) -> dict[_Listed, list[str]]:
+    """The tables of these sections, as lines of Markdown."""
+    out: dict[_Listed, list[str]] = {}
+    for section, body in _sections(survey):
+        lines = [line.strip() for line in body.splitlines()]
+        if any(line.startswith("|") for line in lines):
+            rows = [line for line in lines if not line or line.startswith("|")]
+            _ = out.setdefault(section, rows)
     return out
 
 
@@ -428,10 +469,7 @@ def _with_summary(
     what of the summary is not on the page."""
     full: Cards = {**cards}
     unused: list[str] = []
-    if not survey.files.summary.is_file():
-        return full, unused
-    lists = summary_lists(survey.files.summary.read_text(encoding="utf-8"))
-    for section, items in lists.items():
+    for section, items in _summary_lists(survey).items():
         written: list[Card] = cards.get(section) or []
         if written:
             # Not the refs: the list has them only as @key, and people add others.
@@ -447,12 +485,7 @@ def _with_summary(
             continue
         for card in items:
             refs = card.get("refs") or []
-            where = f"under {card.get('title')!r}"
-            unused += [
-                f"SUMMARY.md cites @{key} {where}, and the map has no note of that name"
-                for key in refs
-                if key not in keys
-            ]
+            unused += _no_note(refs, f"under {card.get('title')!r}", keys)
             card["refs"] = [key for key in refs if key in keys]
         full[section] = items
     return full, unused

@@ -48,30 +48,32 @@ function card(c, kicker, colour, chip){
     (title ? "<h3>" + title + "</h3>" : "") + (body ? "<p>" + body + "</p>" : "") +
     (refs.length ? '<div class="reflist">' + refs.join("") + "</div>" : "") + "</div>";
 }
-// The tabs of DATA.cards: {id, title, html} for each section there is. threads: {id,
-// name}, in their order. `colour(id)` is the CSS colour of a thread.
-function cardTabs(cards, threads, colour, chip){
+// The tabs of DATA.cards: {id, title, html} for each section there is. `tables` has the
+// Markdown of the tables that stand above the cards of a section, by its name. threads:
+// {id, name}, in their order. `colour(id)` is the CSS colour of a thread.
+function cardTabs(cards, tables, threads, colour, chip){
   const nameOf = {}, tabs = [];
   threads.forEach(function(t){ nameOf[t.id] = t.name; });
   const add = function(id, title, html){ tabs.push({id: id, title: title, html: html}); };
-  const section = function(id, title, list, counted){
-    if (list) add(id, title, list.map(function(c, i){
+  const section = function(id, title, name, counted){
+    const list = cards[name] || [], table = markdown(tables[name] || [], chip);
+    if (table || list.length) add(id, title, table + list.map(function(c, i){
       const number = counted ? counted + " " + (i + 1) + " of " + list.length : "";
       return card(c, [number, nameOf[c.thread]].filter(Boolean).join(" · "), c.thread ? colour(c.thread) : "var(--muted)", chip);
     }).join(""));
   };
-  section("sota", "State of the art", cards.sota, "Setting");
-  section("dir", "New directions", cards.directions, "New direction");
+  section("sota", "State of the art", "sota", tables.sota ? "" : "Setting");
+  section("dir", "New directions", "directions", "New direction");
   const steps = cards.progression;
   if (steps) add("prog", cards.progressionTitle || "How the state of the art moved",
     threads.filter(function(t){ return steps[t.id]; }).map(function(t){
       return '<div class="card" style="--c:' + colour(t.id) + '"><div class="kicker">' + esc(t.name) + '</div><ol class="steps">' +
         steps[t.id].map(function(s){ return "<li><span>" + chip(s[0]) + " " + rich(s[1], chip) + "</span></li>"; }).join("") + "</ol></div>";
     }).join(""));
-  section("ins", "Insights", cards.insights);
-  section("open", "Open questions", cards.open, "Open question");
-  section("poss", "Possibilities", cards.possibilities, "Untested · possibility");
-  section("meth", cards.methodsTitle || "Methods & benchmarks", cards.methods);
+  section("ins", "Insights", "insights");
+  section("open", "Open questions", "open", "Open question");
+  section("poss", "Possibilities", "possibilities", "Untested · possibility");
+  section("meth", cards.methodsTitle || "Methods & benchmarks", "methods");
   if (cards.table) add("table", cards.table.title || "Table", cardTable(cards.table, chip));
   return tabs;
 }
@@ -81,7 +83,7 @@ function cardTable(table, chip){
   const n = Math.max.apply(null, rows.map(function(r){ return (r.cells || []).length; }).concat(names.length));
   const columns = Array.from({length: n}, function(_, i){ return i; });
   const cited = rows.some(function(r){ return (r.refs || []).length; });
-  return '<div class="tablewrap card scrolls"><table class="grid"><thead><tr>' +
+  return '<div class="tablewrap card scrolls"><table class="grid" style="--columns:' + (n + cited) + '"><thead><tr>' +
     columns.map(function(i){ return "<th>" + rich(names[i], chip) + "</th>"; }).join("") + (cited ? "<th>Read</th>" : "") + "</tr></thead><tbody>" +
     rows.map(function(r){
       return "<tr>" + columns.map(function(i){ const cell = rich((r.cells || [])[i], chip); return "<td>" + (i === 0 ? "<strong>" + cell + "</strong>" : cell) + "</td>"; }).join("") +

@@ -1083,6 +1083,27 @@ def test_a_page_follows_the_summary(two: Map) -> None:
     assert [c["title"] for c in two.data()["cards"]["open"]] == ["Batch regime"]
 
 
+def test_the_table_of_a_section_is_on_the_page(two: Map) -> None:
+    rows = ["| Setting | Leads |", "|---|---|", f"| Chat | [@{two.k1}] |"]
+    lines = ["## State of the art", "", "Hard.", "", *rows, "", "## Coverage", "| a |"]
+    text = "\n".join(lines)
+    _ = (two.folder.dir / "SUMMARY.md").write_text(text, encoding="utf-8")
+    done = two.build()
+    tables = two.data()["tables"]
+    assert [row for row in tables["sota"] if row] == rows
+    assert set(tables) == {"sota"}
+    assert "- State of the art: " not in done.out
+    assert "SUMMARY.md cites" not in done.err
+
+
+def test_a_table_may_cite_what_is_not_on_the_map(two: Map) -> None:
+    text = f"## State of the art\n| Leads |\n|---|\n| [@{two.k1}] [@smith2025foo] |\n"
+    _ = (two.folder.dir / "SUMMARY.md").write_text(text, encoding="utf-8")
+    err = two.build().err
+    assert "SUMMARY.md cites @smith2025foo in a sota table, and the map has" in err
+    assert f"cites @{two.k1}" not in err
+
+
 def test_a_heading_without_a_numbered_list_has_no_cards(two: Map) -> None:
     prose = "# Survey\n\n## Open questions\n\nMany.\n\n- One of them\n"
     summary = two.folder.dir / "SUMMARY.md"

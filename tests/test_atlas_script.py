@@ -114,11 +114,11 @@ def test_a_card_links_each_work_once(script: Script) -> None:
     assert script(show, {}) == bare
 
 
-def tabs(script: Script, cards: object) -> dict[str, str]:
-    call = f"""(cards) => Object.fromEntries(
-        cardTabs(cards, [{{id: "B", name: "Beta"}}], (thread) => "red", {CHIP})
+def tabs(script: Script, cards: object, tables: object = None) -> dict[str, str]:
+    call = f"""(cards, tables) => Object.fromEntries(
+        cardTabs(cards, tables, [{{id: "B", name: "Beta"}}], (thread) => "red", {CHIP})
             .map((tab) => [tab.title, tab.html]))"""
-    return cast("dict[str, str]", script(call, cards))
+    return cast("dict[str, str]", script(call, cards, tables or {}))
 
 
 def test_every_section_of_cards_is_a_tab_with_its_texts_alike(script: Script) -> None:
@@ -154,6 +154,17 @@ def test_every_section_of_cards_is_a_tab_with_its_texts_alike(script: Script) ->
         assert "Beta" in panel or title == "Any"
 
 
+def test_a_table_stands_above_the_cards_of_its_section(script: Script) -> None:
+    rows = ["| Setting | Leads |", "|---|---|", "| Chat | [@k2024a] |"]
+    shown = tabs(script, {"sota": [{"title": "Beneath"}]}, {"sota": rows})
+    before, _, after = shown["State of the art"].partition("</table>")
+    assert "<th>Leads</th>" in before
+    assert "<td><k2024a></td>" in before
+    assert "<h3>Beneath</h3>" in after
+    assert "of 1" not in after  # it is no setting of its own
+    assert "<table" in tabs(script, {}, {"sota": rows})["State of the art"]
+
+
 def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
     rows = [{"cells": ["a", "b"], "refs": ["k2024a"]}, {}]
     panel = tabs(script, {"table": {"rows": rows}})["Table"]
@@ -165,7 +176,7 @@ def table(*rows: str) -> str:
     """The HTML of a table, its rows as HTML."""
     names, *cells = rows
     return (
-        '<div class="tablewrap card scrolls"><table class="grid">'
+        '<div class="tablewrap card scrolls"><table class="grid" style="--columns:2">'
         f"<thead><tr>{names}</tr></thead>"
         f"<tbody>{''.join(f'<tr>{row}</tr>' for row in cells)}</tbody></table></div>"
     )
