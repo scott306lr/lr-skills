@@ -853,7 +853,7 @@ def test_what_a_part_of_the_list_showed_was_not_read_from_the_top(
 
 
 def test_only_papers_from_the_top_count_as_read_in_a_row(long: Folder) -> None:
-    _ = grade(long, *range(60, 80))  # as from a list of titles with some word
+    _ = grade(long, *range(60, 80))  # sixty are passed over
     assert read_in_a_row(long) == 0
     _ = grade(long, *range(10), *range(12, 40))  # two are passed over
     assert read_in_a_row(long) == 10
