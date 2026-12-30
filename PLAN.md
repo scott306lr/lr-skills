@@ -9,9 +9,8 @@ with an empty Claude config. The tests of both plugins must keep passing.
 
 # Questions for you
 - Turn the old `paper-survey` repo into a pointer to this one? Recommended; it blocks the goal.
-- Which of the skills besides `clean-design` belong here? All of this repo is public.
+- Which other skills belong here, if any? All of this repo is public.
 
 # Next
-- Add `clean-design` as a plugin that works without the skills of others.
-- After publishing: use both plugins from here, and drop `next` from the setup repo.
+- Use both plugins from here, and drop `next` from the setup repo.
 - A survey that the user judges: see `plugins/paper-survey/PLAN.md`.
