@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from paper_survey.folder import Survey, SurveyError
+from paper_survey.reading import set_aside, stretch
 from paper_survey.world import World
 
 from tests.support import Folder, commands_in, record
@@ -987,11 +988,11 @@ def test_what_the_papers_are_judged_against_starts_the_row_again(
 def test_papers_that_come_in_meanwhile_are_not_set_aside(long: Folder) -> None:
     _ = grade(long, *range(96))
     survey = Survey.open(long.dir, World())
-    assert survey.stretch.is_enough
+    assert stretch(survey).is_enough
     long.outside.hits["new"] = [record("n1", "A new one")]
     _ = long.run("seed", "--query", "new")
     with pytest.raises(SurveyError, match="nothing set aside: read on"):
-        _ = survey.set_aside()
+        _ = set_aside(survey)
     assert grades(long)["n1"] is None
 
 

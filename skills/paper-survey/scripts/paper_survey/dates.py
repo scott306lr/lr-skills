@@ -31,6 +31,11 @@ def in_years(date: str) -> float:
     return year + (month - 1 + (days[0] - 0.5 if days else 15.5) / 31) / 12
 
 
+def is_after(date: str, day: str) -> bool:
+    """Whether a date is surely later than this day."""
+    return date > day[: len(date)]
+
+
 def in_order(dates: Iterable[str]) -> tuple[str, ...]:
     """These dates, the first one first. One that a fuller date fits into, as 2024-05-03
     does into 2024, says nothing more and is left out."""

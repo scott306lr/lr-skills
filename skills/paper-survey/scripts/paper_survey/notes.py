@@ -20,8 +20,10 @@ from itertools import chain, count, takewhile
 from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
-from paper_survey.folder import Survey, SurveyError, Triage
+from paper_survey import reading
+from paper_survey.folder import Survey, SurveyError
 from paper_survey.papers import DEEP_READ, GRADES, PASSES, Paper
+from paper_survey.reading import Triage
 from paper_survey.status import say_next
 from paper_survey.world import SKILL, next_step, save_text, say, warn
 
@@ -396,7 +398,9 @@ def check(survey: Survey, keys: Collection[str]) -> int:
         say("\n".join(wrong))
         say(f"{len(wrong)} problem(s), so nothing recorded. Mend them and check again")
         return 1
-    changed = survey.triage(
+    # Whether a paper is still here is asked in the change, as another command may just
+    # have taken it out.
+    stated = (
         (
             note.paper_id,
             Triage(reading_pass=note.reading_pass or None, thread=note.thread or None),
@@ -404,6 +408,7 @@ def check(survey: Survey, keys: Collection[str]) -> int:
         for note in notes
         if survey.get(note.paper_id)
     )
+    changed = reading.judge(survey, stated)
     unread = [note for note in notes if _is_unread(survey, note)]
     say(
         f"{len(notes) - len(unread)} of {len(notes)} note(s) are complete;",

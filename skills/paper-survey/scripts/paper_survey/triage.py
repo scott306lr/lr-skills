@@ -6,19 +6,12 @@ from dataclasses import dataclass
 from itertools import accumulate, zip_longest
 from typing import TYPE_CHECKING, Literal, cast
 
-from paper_survey import notes
-from paper_survey.folder import (
-    KEPT,
-    ORDERS,
-    REST,
-    Duplicates,
-    Order,
-    Survey,
-    SurveyError,
-    Triage,
-)
+from paper_survey import notes, reading
+from paper_survey.dates import is_after
+from paper_survey.folder import ORDERS, Duplicates, Order, Survey, SurveyError
 from paper_survey.frame import Years
 from paper_survey.papers import DEEP_READ, GRADES, IN_SURVEY, LISTED, Paper
+from paper_survey.reading import KEPT, REST, Triage
 from paper_survey.status import by_grade, rests_on, say_next, say_search
 from paper_survey.world import next_step, say, warn
 
@@ -116,7 +109,8 @@ def _state(p: Paper) -> str:
 def _mark(survey: Survey, p: Paper) -> str:
     """What stands before the title of a paper when there is something to mind."""
     marks: list[str] = []
-    if survey.is_ahead(p):
+    # S2 gives an article that can be read already the date of the issue to print it.
+    if is_after(p.date, survey.today):
         marks.append("date of an issue to come")
     if p in survey.must_include.values():
         marks.append("must-include")
@@ -236,7 +230,7 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
         say(row)
     if view == "frontier":
         is_whole = len(papers) == len(ranked)
-        if rest := survey.remember_list(shown, from_the_top=is_whole):
+        if rest := reading.remember(survey, shown, from_the_top=is_whole):
             # A row like the others, so that what picks out or shortens rows keeps it.
             say(f"{rest}|all of the above without a line of their own")
     if view == "survey":
@@ -266,7 +260,7 @@ def _judgement(survey: Survey, line: str) -> tuple[list[str], Triage, list[str]]
     papers: list[Paper] = []
     try:
         is_list = token.startswith(REST)
-        papers = survey.listed(token) if is_list else [survey.find(token)]
+        papers = reading.listed(survey, token) if is_list else [survey.find(token)]
     except SurveyError as e:
         problems.append(str(e))
     # "-" leaves that part as it is.
@@ -292,7 +286,7 @@ def _with_kept(survey: Survey, text: str) -> Iterator[tuple[str, str]]:
     if graded := [name for name in names if len(name.split()) > 1]:
         msg = f"{graded[0]!r}: these lines have their grades, so give the name alone"
         raise SurveyError(msg)
-    kept = {name: survey.kept_lines(name) for name in names}
+    kept = {name: reading.kept_lines(survey, name) for name in names}
     to_mend = sum(wrong for _, wrong in kept.values())
     if sum(line not in kept for line in lines.values()) < to_mend:
         those = " and ".join(kept)
@@ -331,7 +325,7 @@ def triage(survey: Survey, text: str) -> int:
     if errors:
         steps = [survey.step_to_define(tid) for tid in missing]
         if fine:
-            name = survey.keep_lines(fine, to_mend=len(errors))
+            name = reading.keep_lines(survey, fine, to_mend=len(errors))
             what = f"takes the line {name!r} for the {len(fine)} without a mistake"
             again = f"{what}, and the {len(errors)} above once mended"
             steps.append(next_step(again, "triage", survey.dir))
@@ -342,7 +336,7 @@ def triage(survey: Survey, text: str) -> int:
         msg = f"nothing to record: write a '{LINE}' line per paper to standard input"
         raise SurveyError(msg)
     regraded = [survey.papers[pid] for pid in {pid for pid, t in judgements if t.grade}]
-    _ = survey.triage(judgements)
+    _ = reading.judge(survey, judgements)
     tally = by_grade((t.grade for _, t in judgements), none="with the grade as it was")
     say(f"recorded {len(judgements)} paper(s): {tally}")
     if outside := sum(map(survey.is_outside, regraded)):
@@ -370,7 +364,7 @@ def triage(survey: Survey, text: str) -> int:
 
 def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
     """Set aside what is left of the frontier, and say what that rests on."""
-    done = survey.set_aside(reviewed=reviewed, early=early)
+    done = reading.set_aside(survey, reviewed=reviewed, early=early)
     say(f"set aside {done.count} paper(s)")
     if done.count and done.stretch and not reviewed:
         why = rests_on(done.stretch)

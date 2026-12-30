@@ -11,8 +11,9 @@ from multiprocessing import get_context
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from paper_survey.folder import Answer, Survey, SurveyError, Triage
+from paper_survey.folder import Answer, Survey, SurveyError
 from paper_survey.frame import Years
+from paper_survey.reading import Triage, judge
 from paper_survey.world import World
 
 from tests.support import SURVEY_PY, Folder, record
@@ -401,12 +402,12 @@ def test_a_work_that_two_answers_bring_under_two_ids_is_one_paper(old: Folder) -
 PER_WORKER = 20
 
 
-def judge(job: tuple[Path, int]) -> None:
+def judge_some(job: tuple[Path, int]) -> None:
     """Judge some papers of its own, one change at a time."""
     path, worker = job
     for n in range(PER_WORKER):
         survey = Survey.open(path, World())
-        _ = survey.triage([(f"p{worker}-{n}", Triage(grade=4))])
+        _ = judge(survey, [(f"p{worker}-{n}", Triage(grade=4))])
 
 
 def test_changes_from_several_processes_at_once_are_all_kept(folder: Folder) -> None:
@@ -415,5 +416,5 @@ def test_changes_from_several_processes_at_once_are_all_kept(folder: Folder) -> 
         *(record(f"p{w}-{n}", f"P {w} {n}") for w in workers for n in range(PER_WORKER))
     )
     with ProcessPoolExecutor(len(workers), get_context("spawn")) as pool:
-        _ = list(pool.map(judge, [(folder.dir, w) for w in workers]))
+        _ = list(pool.map(judge_some, [(folder.dir, w) for w in workers]))
     assert {paper["grade"] for paper in folder.papers().values()} == {4}

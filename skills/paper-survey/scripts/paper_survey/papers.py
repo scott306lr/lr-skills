@@ -162,8 +162,8 @@ class Origin(TypedDict, total=False):
 
 
 class _Draw(TypedDict, total=False):
-    """What a node says of being read from the top of the frontier. All three go
-    together: the draw says something of the papers that came on it no later.
+    """What a node says of being read from the top of the frontier, for reading.py. All
+    three go together: the draw says something of the papers that came on it no later.
     """
 
     drawn: int  # its place, from 1, among the papers read so

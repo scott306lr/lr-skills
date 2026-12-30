@@ -3,9 +3,10 @@
 A folder is read as if it had been written today, and its next change writes it so. This
 file can go on the day that no such folder is left, and with it what other modules do
 for them. A folder keeps three forms as they are, so those are read where they are used:
-authors as S2 gives them (papers.py), and by what rule papers were set aside once and
-the queries from before searches were on record (folder.py). And folder.py moves the
-citations of an id that was folded. What an old folder only lacks is read with .get().
+authors as S2 gives them (papers.py), by what rule papers were set aside once
+(reading.py), and the queries from before searches were on record (folder.py). And
+folder.py moves the citations of an id that was folded. What an old folder only lacks is
+read with .get().
 """
 
 from __future__ import annotations

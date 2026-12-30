@@ -6,15 +6,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
-from paper_survey.folder import (
-    Named,
-    Round,
-    Searches,
-    Step,
-    Stretch,
-    Survey,
-    WideSearch,
-)
+from paper_survey import reading
+from paper_survey.folder import Named, Round, Searches, Step, Survey, WideSearch
 from paper_survey.papers import (
     BESIDE_S2,
     DEEP_READ,
@@ -29,6 +22,8 @@ from paper_survey.world import next_step, say
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
+
+    from paper_survey.reading import Stretch
 
 
 # The papers that a trace starts from, and that the end of the search counts.
@@ -182,7 +177,7 @@ def _standing(survey: Survey) -> _Standing:
     waiting = len(survey.frontier)
     if waiting:
         verdict = f"not known yet: {waiting} paper(s) wait to be judged"
-        stretch = survey.stretch
+        stretch = reading.stretch(survey)
         # Nothing to count when no paper may be set aside, or in so short a list that
         # every one is to be read.
         if stretch.read and stretch.left and not stretch.takes_all:
@@ -247,7 +242,7 @@ def _standing(survey: Survey) -> _Standing:
         f"none is left to trace, and {looked} "
         f"{check.searches} new search(es) {found} and no other"
     )
-    if survey.is_cut_short:
+    if reading.is_cut_short(survey):
         done = f"not saturated: {done}, but papers were left unread without leave of "
         done += "the stop rule"
     else:
@@ -392,7 +387,7 @@ def _provenance(survey: Survey) -> str:
             older = "every grade from before that was given again"
         note = f"- **{parts} changed ({change.date}):** {older}."
         lines.append(note)
-    for rule in survey.set_asides:
+    for rule in reading.set_asides(survey):
         if not rule.reviewed:
             if rule.stretch:
                 why = rests_on(rule.stretch)
@@ -403,7 +398,7 @@ def _provenance(survey: Survey) -> str:
             left = f"{rule.count} papers at the time"
             note = f"- **Set aside unread ({rule.date}):** {left}, {why}."
             lines.append(note)
-    reviewed = [rule.count for rule in survey.set_asides if rule.reviewed]
+    reviewed = [rule.count for rule in reading.set_asides(survey) if rule.reviewed]
     if reviewed:
         note = (
             f"- **Set aside by title:** {sum(reviewed)} papers in "
