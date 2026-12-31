@@ -5,6 +5,7 @@
   "plugins": [
     { "name": "next", "source": "./plugins/next" },
     { "name": "paper-survey", "source": "./plugins/paper-survey" },
-    { "name": "prior-art", "source": "./plugins/prior-art" }
+    { "name": "prior-art", "source": "./plugins/prior-art" },
+    { "name": "fast-iteration", "source": "./plugins/fast-iteration" }
   ]
 }

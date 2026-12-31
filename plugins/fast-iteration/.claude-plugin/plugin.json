@@ -1,0 +1,6 @@
+{
+  "name": "fast-iteration",
+  "description": "Get the most insight per hour from experiments: which run is worth doing, how little of it is enough, and when a difference is real.",
+  "author": { "name": "scott306lr" },
+  "license": "MIT"
+}
