@@ -44,6 +44,12 @@ def test_a_comment_that_goes_does_not_pay_for_one_elsewhere() -> None:
     assert refused({"a.py": old}, {"a.py": new}) == ["a.py:3: # Set C."]
 
 
+def test_a_comment_that_moves_makes_no_room() -> None:
+    old = "# Old.\nA = 1\nB = 2\n"
+    new = "# New.\nA = 1\nB = 2\n# Old.\n"
+    assert refused({"a.py": old}, {"a.py": new}) == ["a.py:1: # New."]
+
+
 def test_a_link_covers_the_lines_of_its_own_comment() -> None:
     linked = "# One per 3 s,\n# says https://example.com\nA = 1\n"
     assert not refused({}, {"a.py": linked})

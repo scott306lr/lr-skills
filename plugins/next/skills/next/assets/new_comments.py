@@ -82,7 +82,7 @@ def new_comments(old: dict[str, Source], new: dict[str, Source]) -> list[str]:
             c.text for file in files.values() for c in file.comments.values()
         )
 
-    more = count(new) - count(old)
+    more, fewer = count(new) - count(old), count(old) - count(new)
     found: list[str] = []
     for path, now in new.items():
         was = old.get(path, Source([], {}))
@@ -94,14 +94,19 @@ def new_comments(old: dict[str, Source], new: dict[str, Source]) -> list[str]:
                 (at, now.comments[at]) for at in range(j, j_end) if at in now.comments
             ]
             added = [(at, c) for at, c in here if more[c.text] and not c.may_be_new]
-            if len(added) > sum(at in was.comments for at in range(i, i_end)):
+            before = [was.comments[at] for at in range(i, i_end) if at in was.comments]
+            if len(added) > sum(fewer[c.text] > 0 for c in before):
                 found += [f"{path}:{at + 1}: {c.text}" for at, c in added]
     return found
 
 
 def _read_files(root: Path, paths: Iterable[str]) -> dict[str, Source]:
     files = {path: root / path for path in paths}
-    return {p: read(f.read_bytes()) for p, f in files.items() if f.is_file()}
+    return {
+        p: read(f.read_bytes())
+        for p, f in files.items()
+        if f.is_file() and not f.is_symlink()
+    }
 
 
 def main() -> None:

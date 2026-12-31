@@ -90,6 +90,7 @@ said=$(cd "$skill/assets" && uv run -q --no-project --python '>=3.12' --with pyt
 mkdir kit; touch kit/__init__.py; printf '# Old.\nA = 1\n' > kit/a.py; commit; git -C "$gate/repo.git" fetch -q "$PWD" main:main; fresh
 printf 'A = 1\n' > kit/a.py; printf '# Old.\nB = 1\n' > kit/b.py; expect "an old one may move" merges
 printf '# Old.\nB = 1  # new\n' > kit/b.py;               expect "a new one is refused" "adds new comments"
+ln -s b.py kit/c.py;                                       expect "a link to a file brings none" merges
 
 echo "- review"
 reviewer_says false; echo a > a.md;                        expect "unclean" "did not call this clean"

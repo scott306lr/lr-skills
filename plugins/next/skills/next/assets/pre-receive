@@ -3,7 +3,7 @@
 # any push is safe to repeat, and every message says what to do next.
 #
 # Next to repo.git, and yours only:
-#   rules/     ruff.toml, ... replace the repo's own copies
+#   rules/     DESIGN.md, ruff.toml, ... replace the repo's own copies
 #   checks.sh  the commands that must pass
 #   PAUSED     create this file to stop all merges to main
 #
