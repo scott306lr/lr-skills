@@ -114,17 +114,20 @@ class Service:
         """Take this request's turn: wait until the time in the gate file, then move it
         one turn on. Gives a function that holds the gate shut for so many seconds, as
         after a 429, which every waiting process then sits through."""
-        with self._locked_gate() as gate:
-            # a time far ahead is a stale or foreign value, not a wait to honour
-            most = LONGEST_BACKOFF + self._turn
-            wait = min(_time_in(gate) - self._world.now(), most)
-            if wait > 0:
-                self._world.wait(wait)
-            _put_time(gate, self._world.now() + self._turn)
-            if self._alone:
-                # before anyone who waits for this one to end gets to the gate
-                yield lambda seconds: self._put_off(gate, seconds)
-                return
+        while True:
+            with self._locked_gate() as gate:
+                now = self._world.now()
+                wait = _time_in(gate) - now
+                # a time far ahead is a stale or foreign value, not a wait to honour
+                if not 0 < wait <= LONGEST_BACKOFF + self._turn:
+                    _put_time(gate, now + self._turn)
+                    if self._alone:
+                        # before anyone who waits for this one to end gets to the gate
+                        yield lambda seconds: self._put_off(gate, seconds)
+                        return
+                    break
+            # with the gate unlocked, so that a hold moves the time for this one too
+            self._world.wait(wait)
         yield self._hold_gate
 
     def _hold_gate(self, seconds: float) -> None:

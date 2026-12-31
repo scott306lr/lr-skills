@@ -96,17 +96,15 @@ def test_a_refusal_that_will_pass_holds_back_every_client(
     assert outside.waits[7:] == [pytest.approx(7)]
 
 
-@pytest.mark.parametrize(
-    ("left_behind", "waits"), [("1800086400.0", [61.1]), ("garbage", [])]
-)
-def test_a_turn_that_makes_no_sense_is_not_waited_out(
-    outside: Outside, left_behind: str, waits: list[float]
+@pytest.mark.parametrize("left_behind", ["1800086400.0", "garbage"])
+def test_a_turn_that_makes_no_sense_is_not_waited_for(
+    outside: Outside, left_behind: str
 ) -> None:
     turn = outside.home / ".cache" / "s2" / "next_request"
     turn.parent.mkdir(parents=True)
     _ = turn.write_text(left_behind)
     _ = S2(outside.world()).search("x", limit=1)
-    assert outside.waits == [pytest.approx(w) for w in waits]
+    assert outside.waits == []
 
 
 # -- answers -------------------------------------------------------------------------

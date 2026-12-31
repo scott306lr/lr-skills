@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import email.utils
 import fcntl
+from dataclasses import replace
 from threading import Thread
 from typing import TYPE_CHECKING
 
@@ -76,3 +77,26 @@ def test_who_waits_for_a_request_that_is_refused_finds_the_gate_held(
         )
     waiting.join()
     assert held == [pytest.approx(30)]
+
+
+@pytest.mark.parametrize("alone", [True, False])
+def test_who_already_waits_sits_through_a_backoff_too(
+    outside: Outside, *, alone: bool
+) -> None:
+    """Another process is refused while this one waits for its turn."""
+    outside.sites["example.org/x"] = {"a": 1}
+    start = outside.clock
+    world = outside.world()
+
+    def wait(seconds: float) -> None:
+        if not outside.waits:
+            gate = outside.home / ".cache" / "some" / "next_request"
+            with gate.open("r+") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _ = f.write(repr(start + 30))
+        world.wait(seconds)
+
+    service = Service(replace(world, wait=wait), "some", turn=2, tries=1, alone=alone)
+    _ = service.ask("example.org/x", None, {})
+    _ = service.ask("example.org/x", None, {})
+    assert outside.clock == pytest.approx(start + 30)
