@@ -42,6 +42,8 @@ settle wait for you in the plan.
 
 - Setup adds a git remote called `gate`, a section to `CLAUDE.md`, and two permissions to
   `.claude/settings.json`: to read the rules of the gate and to push to it.
+- When the plugin has an update, the next `/next:next` updates the gate too. In `rules/`
+  and `checks.sh` it keeps any file that you have changed.
 - Every push to the gate's `main` that changes more than the plan starts a Claude review,
   and builders are subagents. Both count towards your Claude usage.
 - `touch ~/gate/<repo>/PAUSED` stops all merges until you delete the file.

@@ -128,9 +128,15 @@ echo "- installer"
 pushes=$(jq -r '.permissions.allow[] | select(contains("push"))' .claude/settings.json); [[ $pushes == "Bash(git push gate HEAD:main)" ]] && report "agents may only merge" ok || report "agents may only merge" "$pushes"
 git checkout -q -b old "$(git rev-list --max-parents=0 HEAD)"; bash "$skill/scripts/install.sh" > /dev/null
 [[ -z $(git status --short) ]] && report "running again changes no files" ok || report "running again changes no files" "$(git status --short)"
-echo old | tee "$gate/repo.git/hooks/"{pre-receive,new_comments.py} > /dev/null; echo mine | tee "$gate/rules/DESIGN.md" > "$gate/checks.sh"; bash "$skill/scripts/install.sh" > /dev/null
+for name in DESIGN.md ruff.toml checks.sh; do
+  grep -qF "$(git hash-object --no-filters "$skill/assets/$name")" "$skill/assets/shipped" && report "$name is on the list of shipped versions" ok || report "$name is on the list of shipped versions" "add the output of: git hash-object $name"
+done
+cp -r "$skill" "$tmp/newer"; for name in DESIGN.md checks.sh; do echo '# newer' >> "$tmp/newer/assets/$name"; done
+echo '# mine' >> "$gate/checks.sh"; bash "$tmp/newer/scripts/install.sh" > /dev/null
+[[ $(tail -1 "$gate/rules/DESIGN.md") == "# newer" ]] && report "a newer version updates what the user left as it was" ok || report "a newer version updates what the user left as it was" "$(tail -1 "$gate/rules/DESIGN.md")"
+[[ $(tail -1 "$gate/checks.sh") == "# mine" ]] && report "and nothing that the user changed" ok || report "and nothing that the user changed" "$(tail -1 "$gate/checks.sh")"
+echo old | tee "$gate/repo.git/hooks/"{pre-receive,new_comments.py} > /dev/null; bash "$skill/scripts/install.sh" > /dev/null
 cmp -s "$skill/assets/pre-receive" "$gate/repo.git/hooks/pre-receive" && cmp -s "$skill/assets/new_comments.py" "$gate/repo.git/hooks/new_comments.py" && report "an old gate gets the new checks" ok || report "an old gate gets the new checks" "$(ls "$gate/repo.git/hooks")"
-[[ $(cat "$gate/rules/DESIGN.md" "$gate/checks.sh" | uniq) == mine ]] && report "and keeps your rules" ok || report "and keeps your rules" "$(cat "$gate/checks.sh")"
 compgen -G "$gate/run.*" > /dev/null && report "nothing is left behind" "$(ls "$gate")" || report "nothing is left behind" ok
 
 echo; (( failures == 0 )) && echo "All passed." || { echo "$failures failed."; exit 1; }

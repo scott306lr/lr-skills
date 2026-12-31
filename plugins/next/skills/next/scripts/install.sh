@@ -28,13 +28,24 @@ else
   state=new
 fi
 
-# Swap each file in one step, since a push may be running the old one.
+# Swap a file in one step, since a push may be using the old one.
+update() {
+  cmp -s "$1" "$2" && return
+  cp "$1" "$gate/new"
+  chmod "$3" "$gate/new"
+  mv "$gate/new" "$2"
+  echo "Updated $2"
+}
 for name in new_comments.py pre-receive; do
-  hook=$gate/repo.git/hooks/$name
-  if ! cmp -s "$assets/$name" "$hook"; then
-    cp "$assets/$name" "$hook.new"
-    chmod +x "$hook.new"
-    mv "$hook.new" "$hook"
+  update "$assets/$name" "$gate/repo.git/hooks/$name" 755
+done
+# A file identical to a shipped version has no edits of the user's.
+for name in rules/DESIGN.md rules/ruff.toml checks.sh; do
+  own=$gate/$name
+  [[ -f $own && ! -L $own ]] || continue
+  version=$(git hash-object --no-filters "$own")
+  if grep -q "^$version " "$assets/shipped"; then
+    update "$assets/${name#rules/}" "$own" 644
   fi
 done
 # A global core.hooksPath would silently switch the gate off.

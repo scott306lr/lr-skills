@@ -2,7 +2,7 @@
 # The gate. Git runs this on every push to the gate repo. It keeps no state, so
 # any push is safe to repeat, and every message says what to do next.
 #
-# Next to repo.git, and yours only:
+# Next to repo.git:
 #   rules/     DESIGN.md, ruff.toml, ... replace the repo's own copies
 #   checks.sh  the commands that must pass
 #   PAUSED     create this file to stop all merges to main
