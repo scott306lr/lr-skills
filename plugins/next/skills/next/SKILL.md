@@ -71,8 +71,9 @@ how to them. About the setup they need to know:
 - The gate refuses new `#` comments in Python, except for tools or with a link to a
   cause outside the repo. Make the code clear instead.
 - The reviewer can be wrong. Decline a point with evidence, in the commit message.
-- Stop and report when the task no longer makes sense, needs a different design, or
-  meets a choice that is the user's. That is a good result.
+- Stop and report when the task no longer makes sense, needs a different design, meets
+  a check that is wrong for this case, or a choice that is the user's. That is a good
+  result, and a way around a check is not.
 
 ## PLAN.md
 
