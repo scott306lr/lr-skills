@@ -1,15 +1,9 @@
 """What papers cite that S2 has no references for.
 
-Crossref is asked first, and arXiv for the papers it has no list of. Crossref sends the
-lists of forty papers in one request, and most of their entries have a DOI, by which S2
-sends five hundred papers in one. arXiv wants 3 s between two pages, a page is one
-paper, and S2 has to be asked for most entries by title, one request each. Its lists are
-the more complete ones, as every entry has a title. But hardly a paper is in both: of
-225 without a list in three surveys 188 had a DOI and none was on arXiv (seen
-2026-12-29).
-
-An entry becomes a paper by its DOI or arXiv id, or by its title when a paper of the
-survey has that. What Crossref and arXiv answered is kept in the folder."""
+Crossref is asked first, as it sends the lists of many papers in one request, and most
+of their entries have a DOI, by which S2 sends five hundred papers in one. arXiv is
+asked for the rest: a page there is one paper, and S2 has to be asked for most of its
+entries by title, one request each."""
 
 from __future__ import annotations
 
@@ -40,8 +34,7 @@ if TYPE_CHECKING:
 _ARXIV_ID = re.compile(
     r"(?:arxiv[:.]\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})", re.IGNORECASE
 )
-# An entry is worth a request to S2 when its title has so many letters and digits.
-_WORTH_ASKING = 16
+_TITLE_WORTH_ASKING = 16
 
 
 @dataclass(frozen=True)
@@ -57,8 +50,6 @@ _Lists = dict[str, "list[_Reference] | None"]
 
 
 class _Source(Protocol):
-    """A service that has reference lists."""
-
     name: ClassVar[ListState]
     # Whether S2 is asked for an entry without an id by its title.
     asks_titles: ClassVar[bool]
@@ -78,8 +69,7 @@ def bibliographies(
     answers before taking the next, which go by the titles that the survey then has."""
     left = {paper.id: paper for paper in papers}
     unanswered: set[str] = set()
-    # The lists that led to no paper at all, by the first who had one. Another may have
-    # one that does.
+    # Lists that led to no paper. The next service may have one that does.
     fruitless: dict[str, Answer] = {}
     sources: list[_Source] = [
         _Crossref(world, survey.files.cache),
@@ -115,8 +105,8 @@ def _look_up(
     client: S2,
     source: _Source,
 ) -> Iterator[Answer]:
-    """What these lists name: S2 records, and the ids of papers that the survey has by
-    the same title, which S2 need not be asked for."""
+    """`Answer.held` has the papers that the survey has by the same title, which S2 need
+    not be asked for."""
     if not lists:
         return
     idents = [ref.ident for entries in lists.values() for ref in entries if ref.ident]
@@ -137,7 +127,7 @@ def _look_up(
             if not record and is_telling and title in by_title:
                 held.append(by_title[title])
                 continue
-            is_worth_it = source.asks_titles and len(title) >= _WORTH_ASKING
+            is_worth_it = source.asks_titles and len(title) >= _TITLE_WORTH_ASKING
             if not (record or ref.ident) and is_worth_it:
                 record = client.match(ref.title)
             if record:
@@ -154,14 +144,11 @@ def _look_up(
         )
 
 
-# -- Crossref ----------------------------------------------------------------
 class _Entry(TypedDict, total=False):
-    """An entry of a reference list, of what is used here."""
-
     DOI: str
 
 
-# "article-title" is no name for a field of a class.
+# Not a class, since "article-title" is no name for a field.
 _Titles = TypedDict("_Titles", {"article-title": str, "volume-title": str}, total=False)
 
 
@@ -177,27 +164,23 @@ class _Works(TypedDict, total=False):
 _DOI = re.compile(r"10\.\d{4,9}/\S+")
 _TURN = 1.1  # seconds
 _TRIES = 4
-# So many lists take 200 to 300 KB and up to 6 s, of the 30 that we wait.
+# The lists of so many come in up to 6 s, of the 30 that we wait.
 _PACK = 40
 # The DOIs that arXiv gives are DataCite's, and Crossref does not know them.
 _ARXIV_DOI = "10.48550/"
 
 
 class _Crossref:
-    """Crossref, where publishers register their papers, with the reference lists. They
-    are open and need no key.
+    """Crossref, where publishers register their papers, with the reference lists.
 
     Without an email in the request we are in its public pool, which allows one request
-    for a list of works per second, and one at a time. That is on its pages, and in the
-    X-Rate-Limit and X-Concurrency-Limit headers of each answer, read 2026-12-29:
+    for a list of works per second, and one at a time (read 2026-12-29):
     https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/
-    An address would bring the faster pool, and it is not ours to send. Crossref also
-    asks to keep answers, to select only the fields that are wanted, and to slow down
-    after a 429."""
+    An address would bring the faster pool, and it is not ours to send."""
 
     name: ClassVar[ListState] = "Crossref"
-    # That is a request for each, and four in ten entries have no DOI: a thousand for 80
-    # lists. S2 refuses many of them when it is busy.
+    # That is a request for each, and four in ten entries have no DOI. S2 refuses many
+    # requests when it is busy.
     asks_titles: ClassVar[bool] = False
 
     def __init__(self, world: World, cache: Path) -> None:
@@ -231,7 +214,6 @@ class _Crossref:
         yield {pid: self._kept(doi) for pid, doi in dois.items()}
 
     def _ask(self, dois: Sequence[str]) -> None:
-        """Ask for the lists of these papers, and keep them."""
         asked = {
             "filter": ",".join(f"doi:{doi}" for doi in dois),
             "select": "DOI,reference",
@@ -249,14 +231,13 @@ class _Crossref:
 
     def _file(self, doi: str) -> Path:
         name = hashlib.sha1(doi.encode(), usedforsecurity=False).hexdigest()
-        return self._cache / f"crossref-{name}"  # no .json, as no answer of S2
+        # No .json, as `cached_records` takes each such file for an answer of S2.
+        return self._cache / f"crossref-{name}"
 
     def _keep(self, doi: str, work: _Work) -> None:
-        """Keep what Crossref has of a paper, which may be nothing."""
         save_text(self._file(doi), json.dumps(work))
 
     def _kept(self, doi: str) -> list[_Reference] | None:
-        """The list of a paper, or None when Crossref did not answer for it yet."""
         work = cast("_Work | None", saved_json(self._file(doi)))
         if work is None:
             return None
@@ -273,11 +254,8 @@ def _as_reference(entry: _Entry) -> _Reference:
     return _Reference(title, f"ARXIV:{arxiv.group(1)}" if arxiv else "")
 
 
-# -- arXiv -------------------------------------------------------------------
 _PAUSE = 3  # seconds: it asks automated clients for one request in that time
-# After so many pages in a row without an answer the rest is not asked for. One page
-# alone may be at fault.
-_GIVE_UP = 3
+_GIVE_UP = 3  # pages in a row without an answer, as one alone may be at fault
 _BIBITEM = re.compile(
     r'<li id="bib\.bib\d+" class="ltx_bibitem[^"]*">(.*?)</li>', re.DOTALL
 )
@@ -310,12 +288,11 @@ class _Arxiv:
         return self._cache / f"arxiv-html-{arxiv_id.replace('/', '_')}.html"
 
     def _kept(self, arxiv_id: str) -> str | None:
-        """The page of a paper that is in the cache, if there is one."""
         file = self._file(arxiv_id)
         if not file.is_file():
             return None
         page = file.read_text(encoding="utf-8", errors="replace")
-        # else half a page, left by a run that was killed
+        # Some caches hold half a page, left by a run that was killed.
         return page if _END_OF_PAGE in page else None
 
     def _ask(self, arxiv_id: str) -> str | None:

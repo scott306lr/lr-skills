@@ -1,25 +1,13 @@
 """Find the research groups behind the mapped works: co-author communities.
 
-Works: those on the map (see works.py).
-Evidence: the papers whose co-authorship forms the groups, which is every paper that
-the search found, so a lab with one mapped work is still a lab if its other papers were
-left out. S2 is asked for the author ids of mapped works, where its cached answers lack
-them, and for the affiliations, h-index and paper count of core authors.
+Every paper that the search found is evidence, so a lab with one mapped work is still a
+lab if its other papers were left out. Labels spread over the co-author graph of the
+*core* authors, who have a mapped work and at least CORE_PAPERS papers. Each evidence
+paper adds 1/(n-1) to every pair of its n authors, so one 30-author paper does not glue
+unrelated labs together.
 
-Groups: label propagation over the co-author graph of the *core* authors
-(authors of a mapped work with >= 2 evidence papers). Each evidence paper
-adds 1/(n-1) to every pair of its n authors, so one 30-author paper does not
-glue unrelated labs together. Nodes update in sorted id order and ties keep
-the current label, so a rebuild gives the same groups. A one-paper author
-joins the group most of their work's core authors are in; a mapped work with
-no core author stays ungrouped.
-
-Identity flags, hints for a human and never applied. S2 sometimes files two
-people under one id (merge) or one person under two ids (split):
-  merge  the papers found of the author fall into co-author sets that share no
-         one but them; the S2 profile is far larger than its h-index
-         suggests; or the profile's name differs from the byline's surname
-  split  another author id on the map carries the same name
+S2 sometimes files two people under one id (merge), or one person under two (split). The
+flags for that are hints for a human, and never applied.
 """
 
 from __future__ import annotations
@@ -40,16 +28,14 @@ if TYPE_CHECKING:
     from paper_survey.works import Work
 
 MAX_ROUNDS = 50
-# An author of this many evidence papers helps form groups.
 CORE_PAPERS = 2
-# A profile with this many papers per h-index point (and at least MERGE_MIN_PAPERS
-# papers) is more likely several people than one very prolific one.
+# A profile with so many papers per h-index point, and at least MERGE_MIN_PAPERS, is
+# more likely several people than one very prolific one.
 MERGE_RATIO, MERGE_MIN_PAPERS = 12, 300
 _TIE = 1e-12
-_UNRESOLVED = "name:"  # how the id of an author starts whom S2 has no id for
+_UNRESOLVED = "name:"
 
 
-# -- what the page shows ---------------------------------------------------------
 class OtherPaper(TypedDict):
     title: str
     date: str  # "" when nobody knows
@@ -77,7 +63,7 @@ class Group(TypedDict):
 
 class Person(TypedDict, total=False):
     """An author on the map. What is not known is left out, and so is all but the first
-    three of someone with one paper, who helps form no group."""
+    three of someone who is no core author."""
 
     name: str
     works: list[str]
@@ -98,13 +84,12 @@ class Groups(TypedDict):
     team: dict[str, list[str]]  # work key -> its authors
 
 
-# -- finding groups --------------------------------------------------------------
 Weights = dict[str, dict[str, float]]
 
 
 def label_propagation(nodes: Collection[str], weights: Weights) -> dict[str, str]:
-    """Weighted asynchronous label propagation, deterministic: sorted update
-    order, and a node keeps its label unless another label strictly wins."""
+    """Nodes update in sorted order, and one keeps its label unless another strictly
+    wins, so that a rebuild gives the same groups."""
     label = {n: n for n in nodes}
     for _ in range(MAX_ROUNDS):
         changed = False
@@ -141,20 +126,18 @@ def _letters(name: str) -> list[str]:
 
 @dataclass(frozen=True)
 class CoAuthors:
-    """Who wrote what: the input of the grouping. People are person ids."""
+    """Who wrote what. People are the ids that `_person_id` gives."""
 
     team: Mapping[str, list[str]]  # work key -> authors, for the mapped works
     evidence: Mapping[str, list[str]]  # paper id -> authors; includes the mapped works
     names: Mapping[str, str]
 
     def core(self) -> list[str]:
-        """The authors on the map with enough evidence papers to form groups."""
         count = Counter(a for people in self.evidence.values() for a in people)
         on_map = {a for people in self.team.values() for a in people}
         return sorted(a for a in on_map if count[a] >= CORE_PAPERS)
 
     def labels(self) -> dict[str, str]:
-        """A label for each core author, the same within a group."""
         core = self.core()
         in_core = set(core)
         weights: Weights = defaultdict(lambda: defaultdict(float))
@@ -170,8 +153,8 @@ def build(
     profiles: Mapping[str, S2Profile],
     unmapped: Mapping[str, OtherPaper],
 ) -> tuple[list[Group], dict[str, Person]]:
-    """Groups and people for the mapped works. `profiles` may lack anyone; `unmapped`
-    are the evidence papers off the map, the one that matters most first."""
+    """`profiles` may lack anyone; `unmapped` are the evidence papers off the map, the
+    one that matters most first."""
     papers_of: dict[str, list[str]] = defaultdict(list)
     for pid, people in who.evidence.items():
         for a in people:
@@ -195,7 +178,7 @@ def build(
         members, key=lambda g: (-len(works[g]), -len(papers[g]), -len(members[g]), g)
     )
     group_of = {a: order.index(name) for a, name in label.items()}
-    for people in who.team.values():  # one-paper authors follow their work's core
+    for people in who.team.values():  # the other authors follow their work's core
         votes = Counter(group_of[a] for a in people if a in label)
         for a in people:
             if votes and a not in group_of:
@@ -208,7 +191,6 @@ def build(
         ]
 
     def rank(a: str) -> tuple[int, int, int, str]:
-        """Who names the group: most mapped works, then papers, then h-index."""
         profile = profiles.get(a)
         h = (profile.get("hIndex") if profile else None) or 0
         return (-len(works_of[a]), -len(papers_of[a]), -h, who.names.get(a, a))
@@ -299,9 +281,8 @@ def build(
     return groups, out
 
 
-# -- reading the evidence --------------------------------------------------------
 def _person_id(a: S2Author) -> str:
-    """S2 authorId, or a name key for authors S2 left unresolved."""
+    """S2 has no id for some authors, who go by their name."""
     return a.get("authorId") or _UNRESOLVED + "".join(_letters(a.get("name") or ""))
 
 
@@ -328,7 +309,7 @@ def find_groups(
     survey: Survey, works: Iterable[Work], client: S2
 ) -> tuple[Groups, str]:
     """The groups behind the mapped works, and what kept S2 from answering for them, ""
-    when nothing did. They are then what the answers in the cache say, so works may lack
+    when nothing did. Otherwise they rest on the cached answers alone, so works may lack
     their authors, and authors their affiliations."""
     key_of: dict[str, str] = {}
     for work in works:
@@ -340,7 +321,7 @@ def find_groups(
     def ask(
         fetch: Callable[[list[str]], list[_Answer]], ids: list[str]
     ) -> list[_Answer]:
-        if trouble or not ids:  # one refusal is enough
+        if trouble or not ids:
             return []
         try:
             return fetch(ids)
@@ -368,8 +349,8 @@ def find_groups(
     team = {key: evidence.get(pid, []) for pid, key in key_of.items()}
     who = CoAuthors(team, evidence, names)
     core = [a for a in who.core() if not a.startswith(_UNRESOLVED)]
-    # Ask for them all, known or not: this answer then counts at every build, whatever
-    # older ones the cache holds, and as long as the core stays the same it is in there.
+    # Ask for them all, known or not: the cache then has one answer for this core, which
+    # counts at every build, whatever older ones say.
     for profile in ask(client.author_batch, core):
         profiles[profile["authorId"] or ""] = profile
     off_map = [survey.papers[pid] for pid in evidence if pid not in key_of]

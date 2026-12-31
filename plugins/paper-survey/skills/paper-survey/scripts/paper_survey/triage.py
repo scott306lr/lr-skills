@@ -21,7 +21,6 @@ if TYPE_CHECKING:
 
     from paper_survey.one_work import Duplicates
 
-# -- listing papers ------------------------------------------------------------------
 View = Literal["frontier", "survey", "left-out", "hubs", "regrade"]
 VIEWS: Mapping[View, str] = {
     "frontier": "papers nobody has judged yet",
@@ -33,37 +32,26 @@ VIEWS: Mapping[View, str] = {
 
 
 def view_named(words: Sequence[str]) -> View | None:
-    """The view that these words of the command line name, or None, as when they are
-    ids."""
     is_view = len(words) == 1 and words[0] in VIEWS
     return cast("View", words[0]) if is_view else None
 
 
-# What the views go by that have an order of their own. The papers that are not in the
-# survey come as they are likely to belong there. Of those left out, the grade does not
-# count, as a rule may have given it to a paper that nobody read.
 _PROMISE = "their words and their links to the survey"
-# While grades are in doubt, the ties to the papers that have them are no guide.
 _PROMISE_IN_DOUBT = "their words alone, as there are papers to regrade"
 OWN_ORDER: Mapping[View, str] = {
     "frontier": _PROMISE,
     "left-out": _PROMISE,
     "hubs": "how many papers in the survey cite them",
-    # As their grade is likely to change, by the order of the other two.
     "regrade": "doubt: the last of the survey and the first left out, in turn",
 }
 LINE = "ID GRADE [THREAD]"
-_OLD_WORDS = {"keep", "maybe", "discard"}  # a line once said one after the number
+_OLD_DECISIONS = {"keep", "maybe", "discard"}
 _TITLE = 110
-_SAME_TITLE = 0.9  # how alike two titles are that may name one work
+_SAME_TITLE = 0.9
 
 
 @dataclass(frozen=True)
 class Filter:
-    """Which papers of a view to list. The words are parts of a title, in upper or
-    lower case: one of `title` must be there, and none of `not_title`. With `to_read`
-    only those nobody has read in depth."""
-
     title: Sequence[str] = ()
     not_title: Sequence[str] = ()
     min_grade: int = 0
@@ -71,7 +59,6 @@ class Filter:
     top: int = LISTED
 
     def takes(self, p: Paper) -> bool:
-        """Whether to list this paper, but for `top`."""
         return (
             (p.grade or 0) >= self.min_grade
             and not (self.to_read and p.reading_pass >= DEEP_READ)
@@ -81,9 +68,6 @@ class Filter:
 
 
 def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
-    """All papers of a view. `order` is for the view that has none of its own. The hubs
-    have one, as they are there to find what the survey builds on and leaves out, which
-    a low grade would hide."""
     match view:
         case "survey":
             return by_importance(survey, survey.graded(IN_SURVEY), order)
@@ -104,13 +88,11 @@ def _ranked(survey: Survey, view: View, order: Order) -> list[Paper]:
 
 
 def _state(p: Paper) -> str:
-    """How a paper was judged and read so far."""
     parts = [str(p.grade or "-"), f"p{p.reading_pass}"]
     return " ".join([*parts, p.thread] if p.thread else parts)
 
 
 def _mark(survey: Survey, p: Paper) -> str:
-    """What stands before the title of a paper when there is something to mind."""
     marks: list[str] = []
     # S2 gives an article that can be read already the date of the issue to print it.
     if is_after(p.date, survey.today):
@@ -128,13 +110,11 @@ def _mark(survey: Survey, p: Paper) -> str:
     return "".join(f"[{mark}] " for mark in marks)
 
 
-# The columns of a list. `show --help` says what they hold, once for all lists.
 _CITES_HERE = "cites here"
 _STATE = "grade, pass, thread"
 
 
 def _columns(*, cites_here: bool = False, state: bool = True) -> list[str]:
-    """What a list shows of each paper."""
     here, judged = [_CITES_HERE] * cites_here, [_STATE] * state
     return ["id", *here, "date", "cites", *judged, "title"]
 
@@ -155,18 +135,16 @@ def _rows(
         yield "|".join(cells[column] for column in columns)
 
 
-# How many characters of papers one output has. Claude sees that of a command up to some
-# 30,000, and a mark of its own in place of the rest.
+# In characters. Claude Code shows some 30,000 of what a command prints, and a mark of
+# its own in place of the rest.
 _FITS = 25_000
 
 
 def _fitting(texts: Iterable[str]) -> int:
-    """How many of these, from the first on, are one output. One is, however long."""
     return max(1, sum(end <= _FITS for end in accumulate(map(len, texts))))
 
 
 def _block(survey: Survey, p: Paper) -> str:
-    """A paper with what a grade goes by."""
     head = [
         survey.short_id(p),
         p.date or "?",
@@ -178,8 +156,6 @@ def _block(survey: Survey, p: Paper) -> str:
 
 
 def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
-    """The papers with these ids, each with its abstract, as many as fit in one output.
-    An id that names none is told, and costs none of the others."""
     papers, errors = survey.find_each(tokens)
     if not papers:
         views = f"besides ids, show takes one view: {', '.join(VIEWS)}"
@@ -198,14 +174,13 @@ def show_papers(survey: Survey, tokens: Sequence[str]) -> int:
     return 1 if errors else 0
 
 
-# What a list repeats of the frame: the fine print, which decides a grade and is the
-# first thing to fade from mind. Whoever grades knows the question.
+# These decide a grade, and are the first to fade from the mind of whoever grades.
 _FINE_PRINT = ("scope", "criterion")
 
 
 def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
-    """List the papers of a view, a line for each. Of the frontier no more than fits in
-    one output, as one line can grade all on it, and so what was cut out of it."""
+    """List the papers of a view. Of the frontier it lists no more than fits in one
+    output, as one line can grade the whole list, and so what the output cut off."""
     ranked = _ranked(survey, view, order)
     papers = [p for p in ranked if only.takes(p)]
     shown = papers[: only.top]
@@ -217,7 +192,7 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     if view == "frontier" and (fit := _fitting(rows)) < len(rows):
         del shown[fit:], rows[fit:]
         why = ", as more do not fit in one output"
-    if view != "survey":  # these have their grades
+    if view != "survey":
         for name, text in survey.config.aims:
             if name in _FINE_PRINT:
                 say(f"# {name}: {text}")
@@ -246,12 +221,11 @@ def show(survey: Survey, view: View, only: Filter, order: Order) -> int:
     return 0
 
 
-# -- recording grades ----------------------------------------------------------------
 def _judgement(survey: Survey, line: str) -> tuple[list[str], Triage, list[str]]:
-    """What one line says, of which papers, and every problem with it but for a thread
-    that the survey does not have."""
+    """Of which papers a line says what, and its problems, but for a thread that the
+    survey does not have."""
     match line.split():
-        case [_, _, word, *_] if word in _OLD_WORDS - survey.config.threads.keys():
+        case [_, _, word, *_] if word in _OLD_DECISIONS - survey.config.threads.keys():
             now = f"the grade says it all, and {IN_SURVEY} and up is in the survey"
             problem = f"want '{LINE}' without {word!r}, as {now}"
             return [], Triage(), [f"{problem}: got {line.strip()!r}"]
@@ -266,7 +240,6 @@ def _judgement(survey: Survey, line: str) -> tuple[list[str], Triage, list[str]]
         papers = reading.listed(survey, token) if is_list else [survey.find(token)]
     except SurveyError as e:
         problems.append(str(e))
-    # "-" leaves that part as it is.
     if grade not in {"-", *map(str, GRADES)}:
         problems.append(f"the grade must be 1-5 or -, got {grade!r}")
     said = Triage(
@@ -303,22 +276,19 @@ def _with_kept(survey: Survey, text: str) -> Iterator[tuple[str, str]]:
 
 
 def triage(survey: Survey, text: str) -> int:
-    """Record the judgements in `text`, a line each ('#' starts a comment). A line for
-    the rest of a list leaves out the papers with a line of their own.
-
-    When one is wrong none is recorded: it may be for a paper that the rest would take
-    in, and what was read in one go counts as one. The others are kept under a name, so
-    that the wrong ones are all there is to send again."""
+    """Record the judgements in `text`, a line each. When one is wrong none is recorded,
+    as it may be for a paper that the rest of a list would take in. The others are kept
+    under a name, so that the wrong ones are all there is to send again."""
     judgements: list[tuple[str, Triage]] = []
     for_rest: list[tuple[str, Triage]] = []
     errors: list[str] = []
     fine: list[str] = []
-    missing: dict[str, None] = {}  # threads, each once however many lines name it
+    undefined_threads: dict[str, None] = {}
     for where, written in _with_kept(survey, text):
         pids, said, problems = _judgement(survey, written)
         if said.thread and (unknown := survey.config.no_thread(said.thread)):
             problems.append(unknown)
-            missing[said.thread] = None
+            undefined_threads[said.thread] = None
         if problems:
             errors.append(f"{where}: {'; '.join(problems)}")
         else:
@@ -326,7 +296,7 @@ def triage(survey: Survey, text: str) -> int:
             those = for_rest if written.startswith(REST) else judgements
             those += [(pid, said) for pid in pids]
     if errors:
-        steps = [survey.step_to_define(tid) for tid in missing]
+        steps = [survey.step_to_define(tid) for tid in undefined_threads]
         if fine:
             name = reading.keep_lines(survey, fine, to_mend=len(errors))
             what = f"takes the line {name!r} for the {len(fine)} without a mistake"
@@ -366,7 +336,6 @@ def triage(survey: Survey, text: str) -> int:
 
 
 def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
-    """Set aside what is left of the frontier, and say what that rests on."""
     done = reading.set_aside(survey, reviewed=reviewed, early=early)
     say(f"set aside {done.count} paper(s)")
     if done.count and done.stretch and not reviewed:
@@ -376,10 +345,7 @@ def set_aside(survey: Survey, *, reviewed: bool, early: bool) -> int:
     return 0
 
 
-# -- records of one work -------------------------------------------------------------
 def dupes(survey: Survey, apart: Sequence[str]) -> int:
-    """Report the papers that are one work, and those that may be. Or note that those
-    that are `apart` are not, which leaves the other groups as they were reported."""
     if apart:
         papers = survey.find_all(apart)
         if len(papers) == 1:
@@ -396,7 +362,6 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
         return [survey.short_id(p) for p in same.papers]
 
     certain = one_work.duplicates(survey)
-    # `one_work.duplicates` has the rule in full.
     say(f"# {len(certain)} group(s) with one arXiv id, DOI, or title and author")
     for same in certain:
         _ = report(same)
@@ -412,8 +377,6 @@ def dupes(survey: Survey, apart: Sequence[str]) -> int:
 
 
 def merge(survey: Survey, tokens: Sequence[str]) -> int:
-    """Fold papers into the first one named. When none is named, fold every group that
-    `dupes` is certain of."""
     if tokens:
         keep = survey.find(tokens[0])
         others = [p for p in survey.find_all(tokens) if p.id != keep.id]

@@ -1,9 +1,4 @@
-"""What was searched for, and what that says of the papers that are still missing.
-
-Every request for papers is on record with the question and the years that it was made
-for. So the survey can say what to search again when these change, and when it has what
-there is to find: `last_check` counts how many of the known papers new searches return.
-"""
+"""What was searched for, and what that says of the papers that are still missing."""
 
 from __future__ import annotations
 
@@ -43,16 +38,12 @@ class Named:
 
 @dataclass(frozen=True)
 class Step:
-    """A step of the search for papers, and what came of it."""
-
     what: Searches | Named | Round
     brought: int  # new papers that have grade TO_TRACE and up by now
 
 
 @dataclass(frozen=True)
 class Repeat:
-    """Searches to make again."""
-
     queries: tuple[str, ...]
     limit: int  # the highest that one of them had, and 0 when nobody knows
 
@@ -67,14 +58,12 @@ class WideSearch:
     date: str  # the day up to which it looked
     total: int  # how many papers had the terms
     is_all: bool  # whether all of them came in, and not the most cited and the newest
-    # The date that the newest go back to, or "" when none has one. Never how new they
-    # are, as some papers have a date to come.
+    # The oldest date among the newest, or "" when none has one. How new they are cannot
+    # be told, as some papers have a date to come.
     back_to: str
 
 
 class Haul(NamedTuple):
-    """What a wide search brought."""
-
     search: WideSearch
     new: int
     taken_back: int  # papers that are out again, as only other terms had brought them
@@ -90,11 +79,11 @@ class Again(NamedTuple):
 @dataclass(frozen=True)
 class Check:
     """What the searches since the last paper worth tracing came in say of those that
-    are still missing. They found no new one, or it would be the last."""
+    are still missing."""
 
     searches: int
     again: int  # how many papers worth tracing these returned, each counted once
-    known: int  # how many there are
+    known: int  # how many such papers the survey has
     # How many of them, found again, show that the search is done. None when `known` are
     # too few to show it.
     enough: int | None
@@ -104,10 +93,7 @@ class Check:
         return self.enough is not None and self.again >= self.enough
 
 
-# -- as meta.json has them -----------------------------------------------------------
 class _Wide(TypedDict):
-    """What `WideSearch` has beside the years."""
-
     terms: list[list[str]]  # as the fields of `Terms`
     date: str
     total: int
@@ -122,7 +108,7 @@ class _Search(TypedDict):
 
     query: str
     limit: int
-    years: str  # missing in some folders, and what such a search asked for is lost
+    years: str  # missing in some folders, and then nobody knows them
     made_for: int  # the place in `Frames`, as in `graded_for`
     after_round: int  # how many rounds were on record
     # It looked nowhere new, and is here for the papers that it brought all the same.
@@ -130,23 +116,19 @@ class _Search(TypedDict):
 
 
 class _WideSearch(_Search):
-    """One for the key terms. Any other in `searches` is for a query."""
-
     wide: _Wide
 
 
 class _Meta(TypedDict, total=False):
     seed_queries: list[str]
     searches: list[_Search]
-    # The queries from before these were on record, once there is one that is.
     unrecorded_searches: list[str]
     must_include: dict[str, str | None]  # as `Contents.named`
     looked_up: list[str]  # ids of papers that someone asked for by title
 
 
-# What `Paper.found_via` begins with when no search found it.
 _BY_NAME = ("id:", "title:")
-_BY_QUERY, _BY_TERMS = "search:", "terms:"  # and when a query or a wide one did
+_BY_QUERY, _BY_TERMS = "search:", "terms:"
 
 
 def _meta(c: Contents) -> _Meta:
@@ -158,19 +140,16 @@ def _searches(c: Contents) -> list[_Search]:
 
 
 def _queries_made(c: Contents) -> dict[int, _Search]:
-    """The searches on record that were for a query, by their numbers."""
     return {n: s for n, s in enumerate(_searches(c), 1) if "wide" not in s}
 
 
 def _wide_searches(c: Contents) -> list[_WideSearch]:
-    """Those for the key terms. What the survey looked for is what the last one
-    did, as it took the place of the others."""
     return [cast("_WideSearch", s) for s in _searches(c) if "wide" in s]
 
 
 def _unrecorded(c: Contents) -> list[str]:
-    """The queries from before these were on record. They count as made for papers of
-    any year, and at the start."""
+    """The queries that `searches` lacks, so that nobody knows their limit. They count
+    as made for papers of any year, before the first round."""
     kept = _meta(c).get("unrecorded_searches")
     if kept is not None:
         return kept
@@ -178,15 +157,14 @@ def _unrecorded(c: Contents) -> list[str]:
     return [q for q in _meta(c).get("seed_queries") or [] if q not in made]
 
 
-def _still_proves(survey: Survey, search: _Search) -> bool:
-    """Whether this search looked for what the survey is about now."""
+def _is_for_now(survey: Survey, search: _Search) -> bool:
     is_for_these = (search.get("years") or "") == survey.config.years.text
     return is_for_these and survey.contents.frames.holds(search["made_for"])
 
 
 def _found_by_queries(c: Contents) -> set[str]:
-    """The papers that a query returned. In a survey from before that was on record this
-    lacks some that came in another way first and that a wide search found since."""
+    """The papers that a query returned. Where lines lack `by_query`, one that came in
+    another way first may be missing."""
     queries = _queries_made(c)
     return {
         pid
@@ -208,7 +186,7 @@ def _as_wide_search(survey: Survey, s: _WideSearch) -> WideSearch:
     return WideSearch(
         terms=Terms(*map(tuple, wide["terms"])),
         years=s["years"],
-        is_for_now=_still_proves(survey, s),
+        is_for_now=_is_for_now(survey, s),
         date=wide["date"],
         total=wide["total"],
         is_all=wide["is_all"],
@@ -216,16 +194,13 @@ def _as_wide_search(survey: Survey, s: _WideSearch) -> WideSearch:
     )
 
 
-# -- searching -----------------------------------------------------------------------
 def add_search(
     survey: Survey, query: str, found: Sequence[S2Paper], limit: int, years: Years
 ) -> int:
-    """Enter the results of a seed query, the best first, for up to `limit` papers
-    of these years, as those of the survey may have changed since S2 was asked.
-    Returns how many papers are new. A search of the same words, in any order, looks
-    only at those past its old limit, unless the papers are judged against something
-    else by now, or the years are others. One from before searches were on record
-    looks nowhere new unless it is for some years, as nobody knows its limit."""
+    """Enter the results of a query, the best first. `limit` and `years` are those that
+    S2 was asked for. Returns how many papers are new. S2 gives the same papers again
+    for the same words. So when these were searched before, in any order, for the same
+    years and question, only what is past the old limit counts for `last_check`."""
     with survey.change() as c:
         meta = _meta(c)
         queries = meta.setdefault("seed_queries", [])
@@ -244,7 +219,7 @@ def add_search(
         is_known = words in map(_words_of, queries)
         unrecorded = meta["unrecorded_searches"] = _unrecorded(c)
         if not asked_for and words in map(_words_of, unrecorded):
-            looked_at = limit
+            looked_at = limit  # nobody knows its old one, so nothing is surely new
         is_again = looked_at >= limit
         made: _Search = {
             "query": query,
@@ -271,12 +246,10 @@ def add_wide_search(survey: Survey, terms: Terms, found: Holding, years: Years) 
     """Enter the papers that hold the key terms, for these years. The terms take the
     place of those before, which may have been too wide: a paper that only those
     brought, and that nobody judged, is taken out again. Terms that find nothing
-    take no place, as they may be a slip: nothing goes out, and a search before that
-    found any stays the one on record.
+    take no place, as they may be a slip.
 
-    For the end of the search (`last_check`) only the first that found any counts. A
-    later one, in whatever terms for the topic, returns by design what that one
-    brought, and that it finds this again says nothing of what is missing."""
+    For `last_check` only the first such search that found any counts. A later one
+    returns by design what that one brought, which says nothing of what is missing."""
     papers = [*found.most_cited, *found.newest]
     dates = [date for p in found.newest if (date := p.get("publicationDate"))]
     wide: _Wide = {
@@ -289,7 +262,7 @@ def add_wide_search(survey: Survey, terms: Terms, found: Holding, years: Years) 
     with survey.change() as c:
         searches = _meta(c).setdefault("searches", [])
         earlier = _wide_searches(c)
-        last = next((s for s in earlier[-1:] if _still_proves(survey, s)), None)
+        last = next((s for s in earlier[-1:] if _is_for_now(survey, s)), None)
         is_again = not papers or any(s["wide"]["total"] for s in earlier)
         by_queries = _found_by_queries(c)
         made: _WideSearch = {
@@ -320,10 +293,9 @@ def _give_way(
     c: Contents, known: Nodes, via: str, nodes: Iterable[str], found: Collection[str]
 ) -> int:
     """Let the wide search of `via`, which returned these nodes, take the place of
-    those before. What they share is its own from now on, so that it stays when the
-    same search leaves it out later. What only they brought goes, but for papers
-    `found` some other way, that someone judged, sorted, named or looked up, or that
-    have a citation. Returns how many went."""
+    those before. What only they brought goes, unless it was `found` some other way,
+    someone judged, sorted or asked for it, or it has a citation. Returns how many
+    went."""
     for node in nodes:
         r = c.papers[node]
         if (r.get("discovered_via") or "").startswith(_BY_TERMS):
@@ -371,26 +343,22 @@ def add_named(survey: Survey, records: Mapping[str, S2Paper | None]) -> int:
 
 
 def add_titled(survey: Survey, title: str, found: S2Paper) -> int:
-    """Enter a paper that was looked up by its title, as when another one names it.
-    That is no search, and nobody asked for it to be in. Returns how many papers are
-    new."""
+    """Enter a paper that was looked up by its title. Unlike one of `add_named` it is no
+    must-include. Returns how many papers are new."""
     with survey.change() as c:
         _, new = Nodes(c, survey.today).enter([found], "seed", f"title:{title}")
     return new
 
 
 def note_looked_up(survey: Survey, paper: Paper) -> None:
-    """Put on record that someone asked for this paper by its title, whatever
-    brought it first. So it stays when other terms take the place of those that
-    brought it."""
+    """Put on record that someone asked for this paper, whatever brought it first, so
+    that it stays when other terms take the place of those that brought it."""
     if paper.id not in (_meta(survey.contents).get("looked_up") or []):
         with survey.change() as c:
             _meta(c).setdefault("looked_up", []).append(paper.id)
 
 
-# -- what is on record ---------------------------------------------------------------
 def queries(survey: Survey) -> Collection[str]:
-    """The queries that were made."""
     return _meta(survey.contents).get("seed_queries") or []
 
 
@@ -401,10 +369,8 @@ def wide_search(survey: Survey) -> WideSearch | None:
 
 
 def steps(survey: Survey) -> list[Step]:
-    """What the search for papers did so far, in order: the first searches, each
-    round on record, and what was searched for or named between two of them.
-
-    What came in before its step was on record counts as from before the rounds."""
+    """In order. A paper that does not say after which round it came in counts as from
+    before the first."""
     c = survey.contents
     traced = rounds(survey)
     made = Counter(s["after_round"] for s in _searches(c))
@@ -431,8 +397,7 @@ def steps(survey: Survey) -> list[Step]:
 
 
 def to_repeat(survey: Survey) -> Repeat:
-    """The queries for what the survey is about that were made for other years and
-    not for the present ones."""
+    """The queries that still fit the question, and were made for other years only."""
     c, years = survey.contents, survey.config.years.text
     made = [
         *((q, 0, "", 0) for q in _unrecorded(c)),
@@ -453,15 +418,13 @@ def to_repeat(survey: Survey) -> Repeat:
 
 
 def last_check(survey: Survey) -> Check:
-    """What was searched for since the last paper of grade TO_TRACE and up came in,
-    whatever brought it, and since the question and the years are what they are now.
-    When earlier ones come back, only searches in new words count for them.
-    Searches that are not on record were made before that, for all that is known."""
+    """It goes by the searches since the last paper of grade TO_TRACE and up came in,
+    whatever brought it, and since the question and the years are what they are now."""
     c = survey.contents
     searches = _searches(c)
     known = [c.papers[p.id] for p in survey.graded(TO_TRACE)]
     for_another = [
-        number for number, s in enumerate(searches, 1) if not _still_proves(survey, s)
+        number for number, s in enumerate(searches, 1) if not _is_for_now(survey, s)
     ]
     came_in = (r.get("after_search") or 0 for r in known)
     since = max([0, *came_in, *for_another])

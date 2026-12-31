@@ -3,12 +3,8 @@
 S2 often has several records of a work: a preprint and the article, or one paper under
 two ids. A survey holds each work once, as one node, or it would be judged twice and
 its citations would count for two. So every paper comes in through `Nodes.enter`, which
-folds the duplicates that it can prove. `duplicates` finds those in folders from before
-some proof was known, and `look_alikes` those that only a person can tell.
-
-To fold changes papers and citations, as one change. All else that names a paper, as the
-rounds and the lists do, goes on with the id that it has, which leads to the node that
-the paper is a part of now. What this node then says is for `papers.join`.
+folds the duplicates that it can prove. `duplicates` finds those that a folder has all
+the same, and `look_alikes` those that only a person can tell.
 """
 
 from __future__ import annotations
@@ -52,12 +48,10 @@ class _Meta(TypedDict, total=False):
 
 
 def _identity(p: Paper) -> list[str]:
-    """Keys that mark two S2 records as the same work (S2 sometimes issues several
-    paperIds for one arXiv paper, or for a paper and its renamed revision). One title is
-    one work when the first author is the same too, as an article may follow the talk
-    after years, or when the year is and any author. A record that names no author is
-    then one work only with another such, or it would tie together two works that share
-    a title."""
+    """Marks that two records of one work share. One title is one work when the first
+    author is the same too, as an article may follow the talk after years, or when the
+    year is and any author. A record that names no author is then one work only with
+    another such, or it would tie together two works that share a title."""
     keys: list[str] = []
     if p.arxiv:
         keys.append("arxiv:" + p.arxiv.lower())
@@ -76,7 +70,6 @@ def _identity(p: Paper) -> list[str]:
 
 
 def _first_author(p: Paper) -> str:
-    """Their surname, "" when nobody knows."""
     return next(iter(_surnames(p)), "")
 
 
@@ -87,22 +80,20 @@ def _surnames(p: Paper) -> list[str]:
 
 def _own_name(p: Paper) -> tuple[str, str] | None:
     """What a paper calls its work, before the colon of the title, and its first
-    author. Both outlive a new title. None when it lacks one."""
+    author. Both outlive a new title."""
     name, colon, _ = p.title.partition(":")
     own = normal_title(name), _first_author(p)
     return own if colon and all(own) else None
 
 
 def _are_near(some: Iterable[int], others: Collection[int]) -> bool:
-    """Whether a year of the one work is that of the other, or next to it."""
     return any(abs(year - other) <= 1 for year in some for other in others)
 
 
 def _worth(p: Paper) -> tuple[bool, bool, int]:
     """Which record of a work to go by, the highest: `trace` asks S2 for the citations
     of that one alone, and the page shows its authors and links to it. A copy in a
-    journal often lacks the reference list. The grade and the reading are not of the
-    record, but of the work, which keeps them."""
+    journal often lacks the reference list."""
     return p.references > 0, bool(p.arxiv), p.cites
 
 
@@ -111,34 +102,30 @@ def _is_better(r: Record, other: Record) -> bool:
 
 
 def _best_first(papers: Iterable[Paper]) -> tuple[Paper, ...]:
-    """The records of one work, the one to go by first."""
     return tuple(sorted(papers, key=_worth, reverse=True))
 
 
-# -- papers that come in -------------------------------------------------------------
 class Nodes:
-    """The nodes in these contents, each by all that tells which work it is. This takes
-    a look at every paper, so use one for the whole of a change."""
+    """The nodes in these contents, by the work that each is. This takes a look at every
+    paper, so use one for the whole of a change."""
 
     def __init__(self, c: Contents, today: str) -> None:
         self._contents: Contents = c
         self._today: str = today
-        # The node of each mark of a work (see `_identity`), made when first needed.
-        self._known: dict[str, str] | None = None
+        self._cached_marks: dict[str, str] | None = None
 
     @property
-    def _holder(self) -> dict[str, str]:
-        if self._known is None:
-            self._known = {}
+    def _node_by_mark(self) -> dict[str, str]:
+        if self._cached_marks is None:
+            self._cached_marks = {}
             for pid, r in self._contents.papers.items():
                 for key in _identity(as_paper(r)):
-                    _ = self._known.setdefault(key, pid)
-        return self._known
+                    _ = self._cached_marks.setdefault(key, pid)
+        return self._cached_marks
 
     def node_of(self, found: S2Paper) -> str | None:
-        """The node of the work that this is a record of, or None if it is not here."""
         p = as_paper(from_s2(found))
-        same = (node for key in _identity(p) if (node := self._holder.get(key)))
+        same = (node for key in _identity(p) if (node := self._node_by_mark.get(key)))
         return self._contents.owner.get(p.id) or next(same, None)
 
     def enter(
@@ -146,9 +133,9 @@ class Nodes:
     ) -> tuple[list[str], int]:
         """Add papers, or refresh the S2 part of those already here. Of two records of a
         work the better becomes the node, whichever came first, and the other an alias
-        of it. A new node says how it got here: in which `role`, by what (`via`, as in
-        `Paper.found_via`), and in the trace round of this `number`. Returns the node of
-        each record, and how many are new."""
+        of it. A new node says how it got here: `via` as in `Paper.found_via`, in the
+        trace round of this `number`. Returns the node of each record, and how many are
+        new."""
         c = self._contents
         origin: Origin = {
             "role": role,
@@ -178,35 +165,32 @@ class Nodes:
                 c.add_alias(r, pid)
             if "publicationDate" in fresh:
                 note_dated(r, pid)
-            elif not is_known:  # an answer from before S2 was asked for it
+            elif not is_known:  # S2 was not asked for it, as in some cached answers
                 r["undated"] = [*(r.get("undated") or []), pid]
             for key in _identity(as_paper(fresh)):
-                _ = self._holder.setdefault(key, node)
+                _ = self._node_by_mark.setdefault(key, node)
             nodes.append(node)
         # One may have been folded into another meanwhile.
         return [c.owner[node] for node in nodes], new
 
     def fold(self, keep: str, drops: Collection[str]) -> None:
-        """Make the nodes `drops` a part of the node `keep`, as `papers.join` has it."""
         c = self._contents
         join(c.papers[keep], [c.papers[pid] for pid in drops], c.frames.holds)
         self.remove(drops, into=keep)
 
     def remove(self, nodes: Collection[str], into: str = "") -> None:
-        """Take these nodes out, as `Contents.remove` does."""
         self._contents.remove(nodes, into)
-        self._known = None
+        self._cached_marks = None
 
 
 def undated(survey: Survey) -> list[str]:
-    """The ids of the records that S2 was not asked the date of, as an older version
-    entered them. Those folded into a paper are among them."""
+    """The ids of the records, aliases too, that S2 was not asked the date of."""
     nodes = survey.contents.papers.values()
     return [pid for r in nodes for pid in r.get("undated") or []]
 
 
 def add_dates(survey: Survey, dates: Mapping[str, str | None]) -> None:
-    """Enter what S2 says of the date of these records, None for nothing."""
+    """`dates` has None for a record that S2 knows no date of."""
     with survey.change() as c:
         for pid, date in dates.items():
             if node := c.owner.get(pid):
@@ -215,8 +199,7 @@ def add_dates(survey: Survey, dates: Mapping[str, str | None]) -> None:
 
 
 def merge(survey: Survey, keep: str, drops: Iterable[str]) -> None:
-    """Fold papers into `keep`, by id. It takes over their ids and citations, and
-    `papers.join` says what else. Notes of the dropped papers are left alone."""
+    """Fold papers into `keep`, by id. Notes of the dropped papers are left alone."""
     with survey.change() as c:
         into = c.record(keep)["paperId"]
         gone = dict.fromkeys(c.record(pid)["paperId"] for pid in drops)
@@ -224,12 +207,10 @@ def merge(survey: Survey, keep: str, drops: Iterable[str]) -> None:
         Nodes(c, survey.today).fold(into, gone)
 
 
-# -- duplicates ----------------------------------------------------------------------
 def duplicates(survey: Survey) -> list[Duplicates]:
-    """The works that the survey holds as several papers, which share an arXiv id, a
-    DOI, or a title and its first author, or its year and any author: each two, or
-    each with a third. The reason is what the first of them share. Papers that are
-    known to be apart share nothing."""
+    """The works that the survey holds as several papers, each of which shares a mark
+    with another. The reason is what the first of them share. Papers that are known to
+    be apart share nothing."""
     holders: dict[str, dict[Paper, None]] = {}
     for p in survey.papers.values():
         for key in _identity(p):
@@ -248,13 +229,13 @@ def duplicates(survey: Survey) -> list[Duplicates]:
 
 def look_alikes(survey: Survey, threshold: float) -> list[Duplicates]:
     """Papers that may be one work, to check by hand, without those that
-    `duplicates` is certain of and those known to be apart: first the groups with
-    one name before the colon of the title and one first author, as a retitled
-    preprint has. Then pairs with one title, and those whose titles are at least
-    `threshold` similar (0-1) and that have a year each that is equal or adjacent,
-    the most similar first. Then pairs where all of one title is in the other, as
-    when S2 took the name of the journal into it or lost the subtitle, unless they
-    have first authors who differ: a title is often in that of another work.
+    `duplicates` is certain of and those known to be apart. First come those with one
+    name before the colon of the title and one first author, as a retitled preprint
+    has. Then those with one title, or with titles at least `threshold` similar (0-1)
+    and years that are equal or adjacent, the most similar first. Then pairs where all
+    of one title is in the other, as when S2 took the name of the journal into it or
+    lost the subtitle, unless they have first authors who differ: a title is often in
+    that of another work.
 
     A group of which every paper is out of the survey is not worth a check, and late
     in a survey these are nearly all. But two that the survey cites may be one hub,
@@ -306,8 +287,8 @@ def look_alikes(survey: Survey, threshold: float) -> list[Duplicates]:
     alike: list[tuple[float, str, str]] = []
     inside: list[tuple[str, str]] = []
     for a, title_a in titles.items():
-        # Only pairs that share one of a title's three rarest words are compared,
-        # so a 4,750-paper survey takes thousands of comparisons, not millions.
+        # Only pairs that share one of a title's three rarest words are compared, or
+        # some thousands of papers would take millions of comparisons.
         rare = sorted(words[a], key=lambda w: (len(having[w]), w))[:3]
         matcher = difflib.SequenceMatcher(None, "", title_a)
         for b in sorted({b for word in rare for b in having[word] if b != a}):

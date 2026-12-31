@@ -1,9 +1,8 @@
 """A paper of a survey, and the line of papers.jsonl that holds it.
 
-Callers read a `Paper`, which is frozen. A module that changes a survey also reads and
-writes the line itself, a `Record`. All that a line may say is told here, whichever
-module goes by it, because of `join`: S2 may have several records of one work, so for
-each of these fields it has to be settled what holds when two papers turn out to be one.
+Callers read a `Paper`. A module that changes a survey also reads and writes the line
+itself, a `Record`. All that a line may say is told here, whichever module goes by it,
+as `join` has to settle for each field what holds when two papers turn out to be one.
 """
 
 from __future__ import annotations
@@ -19,19 +18,19 @@ if TYPE_CHECKING:
 
     from paper_survey.s2 import S2Paper
 
-# A grade says how much a paper matters to the question: 5 answers it, 1 is off topic.
+# How much a paper matters to the question: 5 answers it, 1 is off topic. From IN_SURVEY
+# a paper is in the survey, and from TO_TRACE its citations are followed.
 GRADES = range(1, 6)
-IN_SURVEY = 3  # the grade from which a paper is in the survey
-TO_TRACE = 4  # and the one from which its citations are followed
+IN_SURVEY = 3
+TO_TRACE = 4
 LISTED = 50  # how many papers a list shows unless told otherwise
-PASSES = range(4)
-DEEP_READ = 2  # the reading pass from which a paper counts as deep-read
+PASSES = range(4)  # 0 is unread, and 1 has its title or abstract read
+DEEP_READ = 2
 Direction = Literal["backward", "forward"]
 DIRECTIONS: tuple[Direction, ...] = ("backward", "forward")
-# What came of looking for the reference list of a paper: who had it, or that nobody
-# has, or that S2 has none and one who may have it did not answer.
+# Who had the reference list of a paper, or "none" when nobody has it, or "unanswered"
+# when S2 has none and one who may have it did not answer.
 ListState = Literal["S2", "Crossref", "arXiv", "unanswered", "none"]
-# Who is asked for the lists that S2 lacks.
 BESIDE_S2: tuple[ListState, ...] = ("Crossref", "arXiv")
 
 
@@ -52,17 +51,16 @@ class Paper:
     url: str
     abstract: str
     tldr: str
-    # Triage: set by whoever judges the paper, never by a refetch.
     grade: int | None  # one of GRADES, or None until someone judges it
     graded_for: int  # a place in `Frames`: ask `Survey.to_regrade`
-    reading_pass: int  # the deepest so far, one of PASSES (1: its title or abstract)
+    reading_pass: int  # the deepest so far, one of PASSES
     thread: str  # id of a sub-thread in Config.threads
     # How it got here: "search:QUERY", "terms:TERMS", "id:ID", "title:TITLE",
     # "ref_of:PAPER", "cited_by:PAPER"...
     found_via: str
     round: int | None  # the trace round that found it (0 = seeded)
     traced: frozenset[Direction]
-    # None when it was not traced backward, or by a version that did not say. It is of
+    # None when it was not traced backward, or when that is not on record. It is of
     # the work: another of its records may have been traced, and not this one.
     reference_list: ListState | None
     left_out: int  # entries of that list that led to no paper
@@ -71,8 +69,8 @@ class Paper:
 
     @property
     def date(self) -> str:
-        """When the work first came out, as dates.py has it, and "" when nobody knows.
-        What could be read as a preprint before is not new when it is in print."""
+        """When the work first came out, "" when nobody knows. What could be read as a
+        preprint before is not new when it is in print."""
         return self.dates[0] if self.dates else ""
 
     @property
@@ -91,7 +89,6 @@ class Paper:
 
     @property
     def address(self) -> str:
-        """The best of them, "" when there is none."""
         return next(iter(self.addresses.values()), "")
 
     @property
@@ -102,16 +99,13 @@ class Paper:
 
     @property
     def about(self) -> str:
-        """Its abstract, or else a machine's summary of it."""
         return " ".join((self.abstract or self.tldr).split())
 
     def title_has(self, words: Iterable[str]) -> bool:
-        """Whether any of these is part of the title, in upper or lower case."""
         title = self.title.lower()
         return any(word.lower() in title for word in words)
 
 
-# -- the line of a paper -------------------------------------------------------------
 # Not a class, since `pass` is a keyword.
 _Node = TypedDict(
     "_Node",
@@ -132,7 +126,7 @@ _Node = TypedDict(
         "pass": "int | None",
         "thread": "str | None",
         "last_search": "int | None",  # the last search on record that returned it
-        "by_query": "bool | None",  # whether any query returned it
+        "by_query": "bool | None",
         "traced_back": "bool | None",
         "traced_fwd": "bool | None",
         "reference_list": "ListState | None",
@@ -147,12 +141,10 @@ class _Dates(TypedDict, total=False):
     year: int | None
     publicationDate: str | None
     dates: list[str]  # all that are known, when that is not just this one
-    undated: list[str]  # the ids, of all these records, that S2 was not asked it for
+    undated: list[str]  # the ids, own or alias, that S2 was not asked the date of
 
 
 class Origin(TypedDict, total=False):
-    """What a node says of how it got here."""
-
     role: str
     discovered_via: str
     round: int
@@ -172,11 +164,9 @@ class _Draw(TypedDict, total=False):
 
 
 class Record(_Node, _Dates, Origin, _Draw):
-    """A line of papers.jsonl. Old ones lack some fields, so read any but paperId with
-    .get()."""
+    """A line of papers.jsonl. Some lack fields, so read any but paperId with .get()."""
 
 
-# What a node keeps of an S2 record, in the order it is written.
 _S2_KEYS = (
     "title",
     "year",
@@ -191,7 +181,6 @@ _S2_KEYS = (
     "abstract",
     "tldr",
 )
-# What a node says before anyone judged it.
 UNTRIAGED = {"grade": None, "pass": 0, "thread": None}
 TRACED: dict[Direction, Literal["traced_back", "traced_fwd"]] = {
     "backward": "traced_back",
@@ -202,7 +191,6 @@ _ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(.+)", re.IGNORECASE)
 
 
 def from_s2(p: S2Paper) -> Record:
-    """The part of a node that comes from S2."""
     sent = cast("dict[str, object]", cast("object", p))
     kept = {k: sent[k] for k in _S2_KEYS if k in sent}
     kept["authors"] = [a.get("name") or "" for a in p.get("authors") or []]
@@ -241,14 +229,11 @@ def as_paper(r: Record) -> Paper:
     )
 
 
-# -- its dates -----------------------------------------------------------------------
 def _own_date(r: _Dates) -> str:
-    """The date of the record itself, "" when nobody knows."""
     return r.get("publicationDate") or str(r.get("year") or "")
 
 
 def _dates(r: _Dates) -> tuple[str, ...]:
-    """`Paper.dates`."""
     return in_order([_own_date(r), *(r.get("dates") or [])])
 
 
@@ -264,17 +249,14 @@ def refresh(r: Record, pid: str, sent: _Dates) -> None:
 
 
 def note_dated(r: Record, pid: str) -> None:
-    """Note that S2 was asked for the date of this record of a work."""
     left = [other for other in r.get("undated") or [] if other != pid]
     _ = r.pop("undated", None)
     if left:
         r["undated"] = left
 
 
-# -- its reference list --------------------------------------------------------------
-_LISTS: tuple[ListState, ...] = ("S2", *BESIDE_S2)  # what is a list
-# What a paper says of its reference list: `Paper.reference_list` and `Paper.left_out`.
-_ListNote = tuple["ListState | None", int]
+_HAD_LIST: tuple[ListState, ...] = ("S2", *BESIDE_S2)
+_ListNote = tuple["ListState | None", int]  # `Paper.reference_list`, `Paper.left_out`
 
 
 def _list_note(r: Record) -> _ListNote:
@@ -293,7 +275,7 @@ def _put_list_note(r: Record, note: _ListNote) -> None:
 def _of_one_work(notes: Iterable[_ListNote]) -> _ListNote:
     """What holds for a paper that was traced as several records. One list is enough to
     have looked at what it cites, and one that may turn up leaves it open."""
-    best_first = (*_LISTS, None, "unanswered", "none")
+    best_first = (*_HAD_LIST, None, "unanswered", "none")
     return min(notes, key=lambda note: best_first.index(note[0]), default=(None, 0))
 
 
@@ -305,22 +287,18 @@ def note_list(r: Record, asked_as: str, state: ListState, left_out: int) -> None
     if was[0] and asked_as != r["paperId"]:
         # It was asked for as a paper of its own, and folded into this one since.
         now = _of_one_work([was, now])
-    if was[0] not in _LISTS or now[0] in _LISTS:
+    if was[0] not in _HAD_LIST or now[0] in _HAD_LIST:
         _put_list_note(r, now)
 
 
-# -- several records of one work -----------------------------------------------------
 def join(keep: Record, others: Sequence[Record], holds: Callable[[int], bool]) -> None:
-    """Let `keep` say what holds for the work that these nodes turned out to be. It
-    takes over the highest grade, the deepest reading and the ids of the others. The
+    """Let `keep` say what holds for the work that these nodes turned out to be. The
     grade that a rule gave to a paper nobody had read does not count once someone has
     read a record of the work, and one in doubt not when another `holds`, by its
     `graded_for`. Only what `keep` was traced for itself counts as traced, as S2 was
     asked for the citations of the others alone."""
 
     def standing(r: Record) -> tuple[bool, bool, int, int]:
-        """What makes the grade of one record count and not that of another: that there
-        is one, that it still holds, and that it is higher. Last what goes with it."""
         grade, place = r.get("grade") or 0, r.get("graded_for") or 0
         return grade > 0, holds(place), grade, place
 
@@ -343,13 +321,12 @@ def join(keep: Record, others: Sequence[Record], holds: Callable[[int], bool]) -
         if r.get("traced_back") or r.get("reference_list")
     ]
     _put_list_note(keep, _of_one_work(lists))
-    # The work came in with its first record, and any may have been found since. Of two
-    # of one step that is the one which was dropped, as a better record may take over
-    # the moment it is found.
+    # Of two that came in by one step the dropped one is the first, as a better record
+    # may take over the moment it is found.
     first = min([*others, keep], key=_came_in)
     _put_part(keep, Origin.__annotations__, first)
-    # The last draw of it, so that the row since then is never too long. The place of
-    # the one before stays empty. If there is none, it came with the last one.
+    # The last draw, so that the row since then is never too long. If there is none, the
+    # work came on the frontier with the last of them.
     draw = max(records, key=lambda r: (r.get("drawn") or 0, r.get("after_drawn") or 0))
     _put_part(keep, _Draw.__annotations__, draw)
     if any(r.get("by_query") for r in records):
@@ -360,7 +337,7 @@ def join(keep: Record, others: Sequence[Record], holds: Callable[[int], bool]) -
 
 
 def _came_in(r: Record) -> tuple[int, bool, int]:
-    """When this record came in, against others: the searches after a round come before
+    """What sorts records by when they came in: the searches after a round come before
     the next one."""
     number, after = r.get("round") or 0, r.get("after_round")
     before = max(number - 1, 0) if after is None else after
@@ -368,7 +345,6 @@ def _came_in(r: Record) -> tuple[int, bool, int]:
 
 
 def _put_part(r: Record, part: Collection[str], other: Record) -> None:
-    """Let a node say in these fields what the other one does, and no more."""
     if other is not r:
         node = cast("dict[str, object]", cast("object", r))
         for name in part:

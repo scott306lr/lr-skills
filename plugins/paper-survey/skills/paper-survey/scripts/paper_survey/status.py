@@ -1,5 +1,4 @@
-"""Report where a survey stands: its counts, whether the search has run dry, and what
-needs attention."""
+"""Report where a survey stands, and the next step."""
 
 from __future__ import annotations
 
@@ -28,16 +27,12 @@ if TYPE_CHECKING:
     from paper_survey.reading import Stretch
 
 
-# The papers that a trace starts from, and that the end of the search counts.
 _WORTH_TRACING = f"of grade {TO_TRACE} and up"
-_FEW = 8  # papers that a line names
-# What the stop rule and the end of the search promise to have, at the least.
+_MAX_TITLES = 8
 _GOAL = f"{FOUND_PER_MISSED} in {FOUND_PER_MISSED + 1}"
 
 
 def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str:
-    """How many there are of each grade, the highest first, and last those that have
-    `none`."""
     counts = Counter(grade or 0 for grade in grades)
     return ", ".join(
         f"{n} of grade {grade}" if grade else f"{n} {none}"
@@ -45,28 +40,22 @@ def by_grade(grades: Iterable[int | None], none: str = "without a grade") -> str
     )
 
 
-def _by_title(survey: Survey) -> str:
-    """How many grades of the survey rest on a title, for want of anything else."""
+def _graded_by_title(survey: Survey) -> str:
     papers = survey.graded(IN_SURVEY)
     bare = sum(not p.about and p.reading_pass < DEEP_READ for p in papers)
     return f"{bare} of the {len(papers)} papers in the survey, as S2 has no abstract"
 
 
 def _unread(survey: Survey) -> str:
-    """How many papers went without anyone looking at them. A rule can set aside most of
-    what a survey found, so the count is told however small it is."""
     unread = sum(p.is_set_aside_unread for p in survey.inside)
     return f"{unread} of {len(survey.inside)} papers, set aside by a rule"
 
 
 def _outside(survey: Survey) -> str:
-    """How many papers the years of the survey leave out."""
     return f"{len(survey.outside)} paper(s), which nobody had to judge"
 
 
 def _threads(survey: Survey) -> list[str]:
-    """How many papers each thread has in the survey, a line each, and how many are on
-    none. A thread without any is there too, as nobody would miss it otherwise."""
     names = {tid: f"{tid} {t.name}" for tid, t in survey.config.threads.items()}
     held = Counter(p.thread for p in survey.graded(IN_SURVEY))
     key = Counter(p.thread for p in survey.graded(TO_TRACE))
@@ -82,7 +71,6 @@ def _threads(survey: Survey) -> list[str]:
 
 
 def rests_on(stretch: Stretch) -> str:
-    """When papers were left unread, and what the survey has all the same."""
     row = f"in a row without one of grade {stretch.lowest} and up"
     if not stretch.is_enough:
         return (
@@ -96,7 +84,6 @@ def rests_on(stretch: Stretch) -> str:
 
 
 def came_in(wide: WideSearch) -> str:
-    """Which of the papers with the key terms a wide search brought in."""
     if wide.is_all:
         return "and all came in"
     back_to = wide.back_to[: len("2024-05")] or "nobody knows when"
@@ -107,7 +94,6 @@ def came_in(wide: WideSearch) -> str:
 
 
 def _new_work(survey: Survey) -> str:
-    """Up to which day the survey looked for what is new."""
     if not (wide := searches.wide_search(survey)):
         return "never looked for, as no search was made for all with the key terms"
     years = f", from the years {wide.years}" if wide.years else ""
@@ -122,7 +108,6 @@ def _new_work(survey: Survey) -> str:
 
 
 def _step(step: Step) -> str:
-    """A step of the search, with what it brought for what it looked at."""
     match step.what:
         case Searches(count):
             what = f"{count} search(es)"
@@ -138,36 +123,28 @@ def _step(step: Step) -> str:
 
 
 class _Standing(NamedTuple):
-    """Where the search for papers stands."""
-
     verdict: str  # in words that also fit a summary
     next_lines: str
     has_ended: bool = False  # by the program's own rule; a human may end it sooner
 
 
 def _standing(survey: Survey) -> _Standing:
-    """Whether the search has run dry, and the next step. It has when two ways to find
-    papers have, that do not depend on each other:
+    """The search has run dry when two ways to find papers have, that do not depend on
+    each other:
 
     - the citations of every paper worth tracing were followed, which is where
       snowballing ends (Wohlin 2014, doi 10.1145/2601248.2601268, section 3.3). Hubs are
       passed over, but not when there is nothing else;
-    - since the last paper worth tracing came in, new searches found so many of these
-      papers again that more than a few missing ones would have shown.
+    - new searches found so many of these papers again that more than a few missing ones
+      would have shown (`searches.last_check`).
 
     Citations alone stay in the part of a field that the first searches found, and many
-    papers have no reference list to follow. It does not matter which papers were traced
-    in one round, so that tracing some more by hand proves nothing.
-
-    Before that it takes a search for all that holds the key terms. A query returns the
-    best 40 or so, which leaves out much of what is cited most and what is new.
-
-    All rest on the grades of what was found, so every paper has to be judged, or left
-    by leave of the stop rule. A survey that left some unread early is not called
-    saturated, though its next step is the same: the human chose to stop there."""
+    papers have no reference list to follow. A query brings only its best results, which
+    leaves out much of what is cited most and what is new, so it also takes a search for
+    all that holds the key terms."""
     folder = survey.dir
     if older := survey.to_regrade:
-        # First of all, as the order of the frontier learns from the grades.
+        # First of all, as the order of the frontier goes by the grades.
         changes = [c for c in survey.frame_changes if c.in_doubt]
         parts = " and ".join(dict.fromkeys(part for c in changes for part in c.parts))
         doubt = f"{len(older)} grade(s) are from before the {parts} changed"
@@ -180,13 +157,9 @@ def _standing(survey: Survey) -> _Standing:
     if waiting:
         verdict = f"not known yet: {waiting} paper(s) wait to be judged"
         stretch = reading.stretch(survey)
-        # Nothing to count when no paper may be set aside, or in so short a list that
-        # every one is to be read.
         if stretch.read and stretch.left and not stretch.takes_all:
             verdict += f"; {stretch.so_far}"
         if stretch.is_enough:
-            # The order puts papers without an abstract late, and those in another
-            # language than the question.
             late = "finds by words of the topic what the order puts late"
             look = next_step(late, "show", folder, "frontier", "--title", "WORDS")
             leave = next_step("then leaves the rest unread", "set-aside", folder)
@@ -195,7 +168,7 @@ def _standing(survey: Survey) -> _Standing:
     made = searches.wide_search(survey)
     if not made or not made.is_for_now:
         # Before the first trace, so that one round follows what both ways found.
-        wanted = _queries_again(survey)
+        wanted = _repeat_flags(survey)
         lacks = "no search was made for all with the key terms"
         if made:
             lacks += " since the question or the years changed"
@@ -236,7 +209,7 @@ def _standing(survey: Survey) -> _Standing:
             if check.enough
             else f"so few cannot show that the survey has at least {_GOAL} of all"
         )
-        if wanted := _queries_again(survey):
+        if wanted := _repeat_flags(survey):
             repeats = "makes the searches again that were for other years"
             return _Standing(stands, next_step(repeats, "seed", folder, *wanted))
         checks = "looks where no citation leads, in words not used yet"
@@ -258,12 +231,10 @@ def _standing(survey: Survey) -> _Standing:
 
 
 def ranks_what_to_read(survey: Survey) -> str:
-    """The `next_step` that the reading begins with."""
     return next_step("ranks what to read", "show", survey.dir, "survey", "--to-read")
 
 
-def _queries_again(survey: Survey) -> list[str]:
-    """What `seed` takes to make the queries again that were for other years."""
+def _repeat_flags(survey: Survey) -> list[str]:
     repeat = searches.to_repeat(survey)
     wanted = [part for query in repeat.queries for part in ("--query", query)]
     if repeat.queries and repeat.limit:
@@ -272,7 +243,6 @@ def _queries_again(survey: Survey) -> list[str]:
 
 
 def say_search(survey: Survey) -> None:
-    """End a step of the search with how it stands and what comes next."""
     stands = _standing(survey)
     say(f"search: {stands.verdict}")
     say(stands.next_lines)
@@ -280,8 +250,7 @@ def say_search(survey: Survey) -> None:
 
 def say_next(survey: Survey, why: str, *command: object) -> None:
     """End a command that comes after the search with this `next_step`. Until the search
-    has ended the step that it waits for stands before it, as in every other command.
-    Whoever ends the search sooner, as SKILL.md lets them, goes on from the second."""
+    has ended, the step that it waits for stands before it."""
     stands = _standing(survey)
     if not stands.has_ended:
         say(stands.next_lines)
@@ -290,15 +259,12 @@ def say_next(survey: Survey, why: str, *command: object) -> None:
 
 
 def titles_in_brackets(papers: Collection[Paper]) -> str:
-    """The titles of these papers in brackets. "" when there are none, or too many to
-    look up one by one."""
-    if not 0 < len(papers) <= _FEW:
+    if not 0 < len(papers) <= _MAX_TITLES:
         return ""
     return f" ({'; '.join(p.title or p.id for p in papers)})"
 
 
 def who_had(papers: Collection[Paper]) -> str:
-    """Of how many of these papers each service beside S2 had the reference list."""
     counts = Counter(p.reference_list for p in papers)
     return " and ".join(f"{name} had {counts[name]}" for name in BESIDE_S2)
 
@@ -308,15 +274,11 @@ def _is_traced(p: Paper) -> bool:
 
 
 def _unasked(survey: Survey) -> int:
-    """For how many of the papers worth tracing nobody asked Crossref yet."""
     sources = [p for p in survey.graded(TO_TRACE) if not p.is_hub]
     return rounds.unasked(survey, sources)
 
 
 def _traced(survey: Survey) -> str:
-    """How many of the papers worth tracing were traced, and how well that could be
-    done. All of it is about these, and none about one that was traced and has a lower
-    grade by now, or the numbers would not add up."""
     sources = survey.graded(TO_TRACE)
     traced = sum(map(_is_traced, sources))
     hubs = sum(p.is_hub and not _is_traced(p) for p in sources)
@@ -352,7 +314,6 @@ def _traced(survey: Survey) -> str:
 
 
 def _must_include(survey: Survey) -> tuple[list[str], list[str]]:
-    """The named papers that need a word: those S2 lacks, and those left out."""
     named = survey.must_include
     absent = [ident for ident, p in named.items() if p is None]
     left_out = {p.id for p in survey.left_out}
@@ -361,9 +322,8 @@ def _must_include(survey: Survey) -> tuple[list[str], list[str]]:
 
 
 def _provenance(survey: Survey) -> str:
-    """Markdown block for SUMMARY.md's provenance footer, so the coverage
-    numbers come from the survey rather than from memory. People share it, so it does
-    not say where the folder is: that path often has their name in it."""
+    """A Markdown block for SUMMARY.md. People share it, so it does not say where the
+    folder is: that path often has their name in it."""
     papers = survey.papers.values()
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
     depth = ", ".join(f"pass {p}: {n}" for p, n in sorted(passes.items()))
@@ -375,7 +335,7 @@ def _provenance(survey: Survey) -> str:
         f"- **New work:** {_new_work(survey)}.",
         f"- **Saturation:** {_standing(survey).verdict}.",
         f"- **Grades:** {by_grade(p.grade for p in survey.inside)}.",
-        f"- **Graded by title alone:** {_by_title(survey)}.",
+        f"- **Graded by title alone:** {_graded_by_title(survey)}.",
         f"- **Never read, even by title:** {_unread(survey)}.",
         f"- **Reading depth, from grade {IN_SURVEY} up:** {depth}.",
     ]
@@ -429,7 +389,6 @@ def _provenance(survey: Survey) -> str:
 
 
 def status(survey: Survey, *, provenance: bool) -> int:
-    """Print where the survey stands."""
     papers = survey.papers.values()
     say(f"survey: {survey.dir}")
     say(
@@ -439,7 +398,7 @@ def status(survey: Survey, *, provenance: bool) -> int:
     say(f"  grades: {by_grade(p.grade for p in survey.inside)}")
     if survey.outside:
         say(f"  from outside the years {survey.config.years.text}: {_outside(survey)}")
-    say(f"  graded by title alone: {_by_title(survey)}")
+    say(f"  graded by title alone: {_graded_by_title(survey)}")
     say(f"  never read, even by title: {_unread(survey)}")
     passes = Counter(p.reading_pass for p in survey.graded(IN_SURVEY))
     if passes:
@@ -472,7 +431,6 @@ def status(survey: Survey, *, provenance: bool) -> int:
         say(f"\n{_provenance(survey)}")
         return 0
     say(stands.next_lines)
-    # Also when the rule has not ended the search, as a human may have done so before.
     wide = searches.wide_search(survey)
     if wide and wide.is_for_now and wide.date != survey.today and not survey.frontier:
         since = f"brings what is new since {wide.date}"
