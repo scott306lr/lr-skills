@@ -92,8 +92,8 @@ class S2Paper(TypedDict):
     title: str | None
     year: int | None
     # As 2024-05-03. For an arXiv paper this is the day it was sent in, also once S2
-    # knows the printed version. All 258 of these had one among 500 papers, and it was
-    # never of another year than `year` (seen 2026-12).
+    # knows the printed version. In a sample of 500 papers all 258 from arXiv had one,
+    # and each date was of the same `year` (seen 2026-12).
     publicationDate: str | None
     abstract: str | None
     venue: str | None
@@ -434,9 +434,10 @@ class S2:
         return out
 
     def holding(self, terms: Terms, year: str | None = None) -> Holding:
-        """The papers that have these terms in the title or the abstract. Of more than
-        OF_A_KIND come so many that are cited most, and so many of the newest. `year` is
-        as in `search`. S2 is asked again on another day, as it may have new papers."""
+        """The papers that have these terms in the title or the abstract: at most
+        OF_A_KIND of the most cited and, when there are more, as many of the newest.
+        `year` is as in `search`. S2 is asked again on another day, as it may have new
+        papers."""
         day = self._world.today()
 
         def page(sort: str) -> _BulkPage:

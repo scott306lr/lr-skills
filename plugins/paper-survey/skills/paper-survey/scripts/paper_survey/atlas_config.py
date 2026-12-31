@@ -296,7 +296,6 @@ class _Check:
         return self._key_of_paper.get(pid, pid)
 
     def by_key(self, said: Mapping[str, str]) -> dict[str, str]:
-        """What is said of a paper by its ID still holds once a note gives it a key."""
         return {self._key(name): text for name, text in said.items()}
 
     def _named_twice(self, names: Iterable[str], at: str) -> Iterator[str]:
