@@ -68,6 +68,8 @@ how to them. About the setup they need to know:
 - Merge with `git push gate HEAD:main`, in the background, as it can take many
   minutes. It is merged only when the push succeeds, and pushing again is safe.
   Small steps get through more easily.
+- The gate refuses new `#` comments in Python, except for tools or with a link to a
+  cause outside the repo. Make the code clear instead.
 - The reviewer can be wrong. Decline a point with evidence, in the commit message.
 - Stop and report when the task no longer makes sense, needs a different design, or
   meets a choice that is the user's. That is a good result.

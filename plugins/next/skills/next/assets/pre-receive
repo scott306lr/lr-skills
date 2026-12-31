@@ -3,7 +3,7 @@
 # any push is safe to repeat, and every message says what to do next.
 #
 # Next to repo.git, and yours only:
-#   rules/     DESIGN.md, ruff.toml, ... replace the repo's own copies
+#   rules/     ruff.toml, ... replace the repo's own copies
 #   checks.sh  the commands that must pass
 #   PAUSED     create this file to stop all merges to main
 #
@@ -96,13 +96,21 @@ while read -r old new ref; do
     || refuse "Too large to review well. Split it, and keep generated files and data out of git."
   { git log --reverse --stat "$old..$new"; echo; cat "$work/diff"; } > "$work/change"
   git diff -z --no-renames --name-only --diff-filter=d "$old" "$new" -- '*.py' '*.pyi' > "$work/changed"
-  mkdir "$work/src"
+  mkdir "$work/src" "$work/old"
   export GIT_INDEX_FILE=$work/index           # every file, whatever .gitattributes says
+  git read-tree "$old"
+  git diff -z --no-renames --name-only --diff-filter=a "$old" "$new" -- '*.py' '*.pyi' |
+    git --work-tree="$work/old" checkout-index -z --stdin
   git --work-tree="$work/src" read-tree "$new"
   git --work-tree="$work/src" checkout-index -a
   # Your rules replace the repo's. Unlike cp, tar never writes through a link.
   tar -C "$gate/rules" -cf - . | tar -C "$work/src" -xf -
 
+  if [[ -s $work/changed ]]; then
+    found=$(run uv run -q --no-project --python '>=3.12' "$gate/repo.git/hooks/new_comments.py" "$work/old" \
+      < "$work/changed") || closed "The check for new comments broke."
+    [[ -z $found ]] || { echo "$found" >&2; refuse "It adds new comments."; }
+  fi
   code=0
   run bash -euo pipefail "$gate/checks.sh" >&2 < /dev/null || code=$?
   (( code != 124 )) || refuse "Checks ran longer than $minutes minutes. Something hangs or is too slow."

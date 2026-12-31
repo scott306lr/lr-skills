@@ -9,8 +9,10 @@ past.
 
 The gate is a git repo on your computer, in `~/gate/<repo>`. A push to its `main` must pass
 
-1. your checks: `ruff` with a strict rule set, `basedpyright` and `pytest`, by default
-2. a review by a fresh Claude that did not write the change
+1. a check that it adds no `#` comments to Python code, except for tools or with a link,
+   so that the code is made clear instead of explained. Old comments may stay.
+2. your checks: `ruff` with a strict rule set, `basedpyright` and `pytest`, by default
+3. a review by a fresh Claude that did not write the change
 
 It is set up for Python with `uv`. For another language, change `checks.sh` in the gate.
 

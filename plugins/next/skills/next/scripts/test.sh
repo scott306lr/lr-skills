@@ -75,7 +75,7 @@ printf 'import time\n\ntime.sleep(1)  # noqa: TID251\n' > s.py; expect "sleep wi
 printf 'lint.select = []\n' > ruff.toml; printf 'import time\n\ntime.sleep(1)\n' > s.py; expect "own lint config" "Checks failed"
 printf 'def f() -> int:\n    return "a"\n' > t.py;          expect "type error" "Checks failed"
 printf 'def test_no() -> None:\n    assert 1 == 2\n' > tests/test_no.py; expect "failing test" "Checks failed"
-echo '# x' >> legacy.py;                                   expect "touched old file must be clean" "Checks failed"
+echo 'X = 1' >> legacy.py;                                 expect "touched old file must be clean" "Checks failed"
 printf 'def slow() -> None:\n    """Do nothing."""\n' > legacy.py; expect "cleaned old file" merges
 printf 'import pytest\n\n\n@pytest.fixture\ndef one() -> int:\n    return 1\n' > tests/conftest.py; expect "ordinary conftest" merges
 printf 'def test_no() -> None:\n    assert 1 == 2\n' > tests/test_no.py; echo 'tests/test_no.py export-ignore' > .gitattributes; expect "test hidden by git attributes" "Checks failed"
@@ -84,6 +84,12 @@ mkdir -p "$tmp/stray"; echo 'raise SystemExit("wrong code")' > "$tmp/stray/inico
 echo env > e.md; PYTHONPATH=$tmp/stray expect "caller's PYTHONPATH is ignored" merges
 printf 'import threading\n\n\ndef test_hang() -> None:\n    assert threading.Event().wait()\n' > tests/test_hang.py
 GATE_MINUTES=0.3 expect "hanging test" "ran longer"
+
+echo "- new comments"
+said=$(cd "$skill/assets" && uv run -q --no-project --python '>=3.12' --with pytest pytest -q -p no:cacheprovider 2>&1) && report "what counts as new" ok || report "what counts as new" "$said"
+mkdir kit; touch kit/__init__.py; printf '# Old.\nA = 1\n' > kit/a.py; commit; git -C "$gate/repo.git" fetch -q "$PWD" main:main; fresh
+printf 'A = 1\n' > kit/a.py; printf '# Old.\nB = 1\n' > kit/b.py; expect "an old one may move" merges
+printf '# Old.\nB = 1  # new\n' > kit/b.py;               expect "a new one is refused" "adds new comments"
 
 echo "- review"
 reviewer_says false; echo a > a.md;                        expect "unclean" "did not call this clean"
@@ -121,6 +127,9 @@ echo "- installer"
 pushes=$(jq -r '.permissions.allow[] | select(contains("push"))' .claude/settings.json); [[ $pushes == "Bash(git push gate HEAD:main)" ]] && report "agents may only merge" ok || report "agents may only merge" "$pushes"
 git checkout -q -b old "$(git rev-list --max-parents=0 HEAD)"; bash "$skill/scripts/install.sh" > /dev/null
 [[ -z $(git status --short) ]] && report "running again changes no files" ok || report "running again changes no files" "$(git status --short)"
+echo old | tee "$gate/repo.git/hooks/"{pre-receive,new_comments.py} > /dev/null; echo mine | tee "$gate/rules/DESIGN.md" > "$gate/checks.sh"; bash "$skill/scripts/install.sh" > /dev/null
+cmp -s "$skill/assets/pre-receive" "$gate/repo.git/hooks/pre-receive" && cmp -s "$skill/assets/new_comments.py" "$gate/repo.git/hooks/new_comments.py" && report "an old gate gets the new checks" ok || report "an old gate gets the new checks" "$(ls "$gate/repo.git/hooks")"
+[[ $(cat "$gate/rules/DESIGN.md" "$gate/checks.sh" | uniq) == mine ]] && report "and keeps your rules" ok || report "and keeps your rules" "$(cat "$gate/checks.sh")"
 compgen -G "$gate/run.*" > /dev/null && report "nothing is left behind" "$(ls "$gate")" || report "nothing is left behind" ok
 
 echo; (( failures == 0 )) && echo "All passed." || { echo "$failures failed."; exit 1; }

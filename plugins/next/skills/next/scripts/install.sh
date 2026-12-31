@@ -6,7 +6,7 @@ set -euo pipefail
 assets=$(cd "$(dirname "${BASH_SOURCE[0]}")/../assets" && pwd)
 die() { echo "install: $1" >&2; exit 1; }
 
-for tool in git jq perl claude; do
+for tool in git jq perl uv claude; do
   command -v "$tool" >/dev/null || die "$tool is not installed."
 done
 root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repo."
@@ -28,13 +28,15 @@ else
   state=new
 fi
 
-# Swap the hook in one step, since a push may be running the old one.
-hook=$gate/repo.git/hooks/pre-receive
-if ! cmp -s "$assets/pre-receive" "$hook"; then
-  cp "$assets/pre-receive" "$hook.new"
-  chmod +x "$hook.new"
-  mv "$hook.new" "$hook"
-fi
+# Swap each file in one step, since a push may be running the old one.
+for name in new_comments.py pre-receive; do
+  hook=$gate/repo.git/hooks/$name
+  if ! cmp -s "$assets/$name" "$hook"; then
+    cp "$assets/$name" "$hook.new"
+    chmod +x "$hook.new"
+    mv "$hook.new" "$hook"
+  fi
+done
 # A global core.hooksPath would silently switch the gate off.
 git -C "$gate/repo.git" config core.hooksPath "$gate/repo.git/hooks"
 git fetch -q gate
