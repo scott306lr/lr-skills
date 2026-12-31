@@ -19,7 +19,9 @@ messages what was tried and why, and `PLAN.md` what comes next, running jobs inc
    `origin/main` through the gate. Then use what is there, and see how far it is from
    the goal.
 2. **Plan.** Pick the smallest step that gets closer, or that would show soonest that
-   the plan is wrong. Update `PLAN.md` and push it on its own. If there is none, agree
+   the plan is wrong. Between features, plan a cleanup of a few files that change
+   often: better names, simpler shapes, no comment that the code can do without, and
+   the same behavior. Update `PLAN.md` and push it on its own. If there is none, agree
    on the principles and a first goal with the user.
 3. **Build.** Give tasks to fresh builder subagents. Run them side by side only
    where they do not touch the same code.
