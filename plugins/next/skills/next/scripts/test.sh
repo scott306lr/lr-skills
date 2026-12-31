@@ -131,13 +131,17 @@ git checkout -q -b old "$(git rev-list --max-parents=0 HEAD)"; bash "$skill/scri
 for name in DESIGN.md ruff.toml checks.sh; do
   grep -qF "$(git hash-object --no-filters "$skill/assets/$name")" "$skill/assets/shipped" && report "$name is on the list of shipped versions" ok || report "$name is on the list of shipped versions" "add the output of: git hash-object $name"
 done
-cp -r "$skill" "$tmp/newer"; for name in DESIGN.md checks.sh ruff-base.toml; do echo '# newer' >> "$tmp/newer/assets/$name"; done
-echo '# mine' >> "$gate/checks.sh"; echo '"**/clock.py" = ["TID251"]' >> "$gate/rules/ruff.toml"; bash "$tmp/newer/scripts/install.sh" > /dev/null
-[[ $(tail -1 "$gate/rules/ruff-base.toml") == "# newer" ]] && report "an exception to the lint rules does not stop newer ones" ok || report "an exception to the lint rules does not stop newer ones" "$(tail -1 "$gate/rules/ruff-base.toml")"
-fresh; printf 'import time\n\ntime.sleep(0)\n' > kit/clock.py;    expect "and holds" merges
-printf 'import time\n\ntime.sleep(0)\n' > kit/other.py;     expect "but for that file alone" "Checks failed"
+cp -r "$skill" "$tmp/newer"; for name in DESIGN.md checks.sh; do echo '# newer' >> "$tmp/newer/assets/$name"; done
+echo '"os.abort".msg = "Newer."' >> "$tmp/newer/assets/ruff-base.toml"
+echo '# mine' >> "$gate/checks.sh"; printf '[lint.extend-per-file-ignores]\n"**/clock.py" = ["TID251"]\n' >> "$gate/rules/ruff.toml"
+said=$(bash "$tmp/newer/scripts/install.sh"); [[ $said != *"does not extend"* ]] && report "exceptions alone are no old copy" ok || report "exceptions alone are no old copy" "$said"
+fresh; printf 'import time\n\ntime.sleep(0)\n' > kit/clock.py; expect "an exception holds" merges
+printf 'import time\n\ntime.sleep(0)\n' > kit/other.py;     expect "for that file alone" "Checks failed"
+printf 'import os\n\nos.abort()\n' > kit/other.py;           expect "and newer rules still come" "Checks failed"
 [[ $(tail -1 "$gate/rules/DESIGN.md") == "# newer" ]] && report "a newer version updates what the user left as it was" ok || report "a newer version updates what the user left as it was" "$(tail -1 "$gate/rules/DESIGN.md")"
 [[ $(tail -1 "$gate/checks.sh") == "# mine" ]] && report "and nothing that the user changed" ok || report "and nothing that the user changed" "$(tail -1 "$gate/checks.sh")"
+{ echo 'extend-exclude = ["vendor"]'; cat "$skill/assets/ruff-base.toml"; } > "$gate/rules/ruff.toml"; said=$(bash "$skill/scripts/install.sh")
+[[ $said == *"does not extend"* && $(head -1 "$gate/rules/ruff.toml") == extend-exclude* ]] && report "an old copy with changes is named and kept" ok || report "an old copy with changes is named and kept" "$said"
 echo old | tee "$gate/repo.git/hooks/"{pre-receive,new_comments.py} > /dev/null; bash "$skill/scripts/install.sh" > /dev/null
 cmp -s "$skill/assets/pre-receive" "$gate/repo.git/hooks/pre-receive" && cmp -s "$skill/assets/new_comments.py" "$gate/repo.git/hooks/new_comments.py" && report "an old gate gets the new checks" ok || report "an old gate gets the new checks" "$(ls "$gate/repo.git/hooks")"
 compgen -G "$gate/run.*" > /dev/null && report "nothing is left behind" "$(ls "$gate")" || report "nothing is left behind" ok

@@ -1,5 +1,7 @@
-# What this repo changes in the rules. Exceptions go here, never in the code:
-# the gate runs with --ignore-noqa and blocks agents from editing this file.
+# The rules are in ruff-base.toml, which the skill `next` keeps up to date. Most repos
+# need nothing more. Add here only what this one needs: a rule of its own or an exception.
+# The gate runs with --ignore-noqa, so an exception in the code does nothing.
 extend = "ruff-base.toml"
 
-[lint.extend-per-file-ignores]
+# [lint.extend-per-file-ignores]
+# "src/app/clock.py" = ["TID251"]  # the one place that really has to sleep

@@ -49,6 +49,10 @@ for name in rules/DESIGN.md rules/ruff.toml checks.sh; do
     update "$assets/${name#rules/}" "$own" 644
   fi
 done
+own=$gate/rules/ruff.toml
+if [[ -f $own ]] && ! grep -qE "^extend *= *[\"']ruff-base\.toml" "$own"; then
+  echo "$own does not extend ruff-base.toml, so it gets no newer rules. To get them, keep only the user's changes in it, in the form of $assets/ruff.toml."
+fi
 # A global core.hooksPath would silently switch the gate off.
 git -C "$gate/repo.git" config core.hooksPath "$gate/repo.git/hooks"
 git fetch -q gate
