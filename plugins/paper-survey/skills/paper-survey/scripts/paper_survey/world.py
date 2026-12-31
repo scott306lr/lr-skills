@@ -9,7 +9,6 @@ import os
 import shlex
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -63,11 +62,6 @@ def _read_input() -> str:
     return sys.stdin.read()
 
 
-def _wait(seconds: float) -> None:
-    # ruff.toml bans time.sleep. Nothing sets this event.
-    _ = threading.Event().wait(seconds)
-
-
 @dataclass(frozen=True)
 class World:
     """What the program cannot control. `World()` is the real one."""
@@ -81,7 +75,7 @@ class World:
     gh_token: Callable[[], str] = _gh_token
     read_input: Callable[[], str] = _read_input
     now: Callable[[], float] = time.time
-    wait: Callable[[float], None] = _wait
+    wait: Callable[[float], None] = time.sleep
 
     def today(self) -> str:
         """In local time, as 2026-01-31."""
