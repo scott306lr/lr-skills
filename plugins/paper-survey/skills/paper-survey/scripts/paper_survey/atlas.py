@@ -1,30 +1,9 @@
-"""Render the survey as an interactive atlas: every paper on a timeline with a lane per
-sub-thread and citation links, or in a list ranked by importance; a cut by grade for
-both; a per-paper detail panel; and tabs for the state of the art / new directions /
-progression / insights / open questions / methods / a free-form table / what the web
-says / research groups.
+"""The atlas: an interactive map of the survey, as one page of HTML.
 
-A complete atlas has every view in STANDARD_VIEWS; the build names the ones missing.
-It finds the research groups (see authors.py), shows the tables of SUMMARY.md, turns its
-numbered lists into cards, and shows web-sources.md as it was written, by itself. That
-file is no standard view, as not every question has a practical side.
-
-The page is assembled from assets/atlas/: page.html (markup), *.css, and the
-JS modules in MODULES order, sharing one scope. To add a tab, write a module
-that calls addTab() (see core.js), add it to MODULES, and feed it from _page().
-
-works.py says what is on the map. Each work comes with its grade and with its place in
-every order of importance: the program owns those (ranking.py), and the script
-only compares places. Detail fields come from a note's `## Survey fields` and
-`## Interrogation` bullets.
-
-What a person writes is in atlas.json, and only they write there. atlas_config.py has
-its format, and a mistake in it stops the build before S2 is asked for anything: so a
-renamed note, say, cannot silently drop a card's link. A section of cards in it is
-used in place of the list in the summary.
-
-The output is a single self-contained page (the template loads only Google Fonts) that
-the Artifact tool can publish as-is.
+The page is put together from assets/atlas/, and its JS modules share one scope, in the
+order of MODULES. To add a tab, write a module that calls addTab() (see core.js), add it
+to MODULES, and feed it from _page(). The page is self-contained but for Google Fonts,
+so that the Artifact tool of Claude Code can publish it as it is.
 """
 
 from __future__ import annotations
@@ -77,7 +56,6 @@ MODULES = [
     "groups.js",
     "boot.js",
 ]
-# (cards section, tab title, how to fill it). "groups" is no card.
 STANDARD_VIEWS = [
     ("sota", "State of the art", "write a table under that heading in SUMMARY.md"),
     ("directions", "New directions", "number them under that heading in SUMMARY.md"),
@@ -104,71 +82,59 @@ STANDARD_VIEWS = [
         "none found; they form around an author of two papers that were found",
     ),
 ]
-# The summary's headings whose tables the page shows, and whose numbered lists become
-# cards. Summaries had possibilities apart from the open questions once, and those that
-# do still show them.
 _Listed = Literal["sota", "directions", "open", "possibilities"]
 SUMMARY_SECTIONS: Mapping[_Listed, str] = {
-    # At the start, as an open question may be about the state of the art.
+    # Only at the start, as an open question may be about the state of the art.
     "sota": r"^[\d.\s]*(the )?state[ -]of[ -]the[ -]art",
     "directions": r"new directions",
     "open": r"open questions",
+    # Nobody is told to write this section, but summaries on disk have it.
     "possibilities": r"possibilit",
 }
 THREAD_COLOURS = 10  # --c0..--c9 in assets/atlas/base.css
-_FEW = 8  # names in a warning
+_NAMES_IN_WARNING = 8
 _STOPWORDS = {"a", "an", "the", "of", "for", "on", "in", "and", "to", "with", "via"}
-
-
-# -- the works on the map --------------------------------------------------------
-_LABEL = 24  # characters that fit beside a mark
-_CITED = 2  # authors that a citation names; of more it names the first
-_TELLING = 12  # fewer than these say too little of a title that is longer
+_LABEL_CHARS = 24
+_FEWEST_LABEL_CHARS = 12
+_AUTHORS_CITED = 2
 
 
 def _cited(authors: Sequence[str]) -> str:
-    """The authors of a work as a text cites them, and "" when nobody knows them."""
-    # People may end the authors line of a note in "et al.".
     stripped = [re.sub(r"(^|\s+)et al\.?$", "", name) for name in authors]
     surnames = [name.split()[-1] for name in stripped if name]
-    if surnames and (len(surnames) > _CITED or stripped != list(authors)):
+    had_et_al = stripped != list(authors)
+    if surnames and (len(surnames) > _AUTHORS_CITED or had_et_al):
         return f"{surnames[0]} et al."
     return " & ".join(surnames)
 
 
 def short_label(title: str, authors: Sequence[str]) -> str:
-    """The name in a title ('EAGLE-3: Scaling…' → 'EAGLE-3'), or all of a short one. A
-    longer one cut to its first words says little ('Accelerating Large'), so the authors
-    stand for it, as in a text that cites it. The page gives the date beside it."""
     head, colon, _ = title.partition(":")
-    if colon and len(head.strip()) <= _LABEL:
+    if colon and len(head.strip()) <= _LABEL_CHARS:
         return head.strip()
-    if len(title) <= _LABEL:
+    if len(title) <= _LABEL_CHARS:
         return title
     if cited := _cited(authors):
         return cited
     out: list[str] = []
     for m in re.finditer(r"[\w'.+-]+", title):
-        if len(" ".join([*out, m.group()])) > _LABEL - 2:
+        if len(" ".join([*out, m.group()])) > _LABEL_CHARS - 2:
             break
         out.append(m.group())
     while out and out[-1].lower() in _STOPWORDS:
         _ = out.pop()
     words = " ".join(out)
-    if len(words) < _TELLING:  # "Towards" alone names nothing
-        return title[: _LABEL - 1].rstrip() + "…"
+    if len(words) < _FEWEST_LABEL_CHARS:
+        return title[: _LABEL_CHARS - 1].rstrip() + "…"
     return words
 
 
-def _stated(work: Work) -> Mapping[str, str]:
-    """The frontmatter of its note."""
+def _frontmatter(work: Work) -> Mapping[str, str]:
     return work.note.frontmatter if work.note else {}
 
 
 def _date(work: Work) -> str:
-    """When a work came out, "" when nobody knows. Its note says so for one that the
-    survey has no paper or no date for."""
-    written = DATE.match(_stated(work).get("date", ""))
+    written = DATE.match(_frontmatter(work).get("date", ""))
     return (work.paper.date if work.paper else "") or (written[0] if written else "")
 
 
@@ -178,8 +144,7 @@ def _work(
     cfg: AtlasConfig,
     config: Config,
 ) -> dict[str, object]:
-    """What the page knows about one work."""
-    note, paper, stated = work.note, work.paper, _stated(work)
+    note, paper, stated = work.note, work.paper, _frontmatter(work)
     title = (paper.title if paper else "") or stated.get("title") or work.key
     listed = (paper.authors if paper else ()) or (note.authors if note else ())
     names = [name.strip() for name in listed if name.strip()]
@@ -193,7 +158,7 @@ def _work(
         or stated.get("short")
         or short_label(title, names),
         "date": date,
-        "t": in_years(date) if date else None,  # its place on the timeline
+        "t": in_years(date) if date else None,
         "authors": names,
         "venue": (paper.venue if paper else "") or stated.get("venue", ""),
         "cites": paper.cites if paper else 0,
@@ -207,7 +172,6 @@ def _work(
         "background": work.thread in cfg.get("background_threads", []),
         "role": cfg.get("roles", {}).get(work.key, ""),
         "abstract": abstract,
-        # The words of S2's model, for want of the authors' own.
         "tldr": paper.tldr if paper and not abstract else "",
         "facets": {name: stated[name] for name in config.facets if name in stated},
         "fields": {name: answer for name, answer in detail.items() if answer},
@@ -219,16 +183,14 @@ def _detail(cfg: AtlasConfig, config: Config) -> list[str]:
     return cfg.get("detail") or standard
 
 
-# -- building the page's data --------------------------------------------------------
 def _some(names: Sequence[str]) -> str:
-    """Names to show in a warning, which has room for a few."""
-    return ", ".join(names[:_FEW]) + (" …" if len(names) > _FEW else "")
+    more = " …" if len(names) > _NAMES_IN_WARNING else ""
+    return ", ".join(names[:_NAMES_IN_WARNING]) + more
 
 
 def _on_page(
     survey: Survey, works: Iterable[Work], cfg: AtlasConfig
 ) -> tuple[dict[str, dict[str, object]], list[str]]:
-    """The works by key, as the page has them but for their people, and the warnings."""
     shown: dict[str, dict[str, object]] = {}
     warnings: list[str] = []
     undated: list[str] = []
@@ -268,8 +230,6 @@ def _on_page(
 
 
 def _grade_cuts(grades: Collection[int]) -> tuple[list[dict[str, object]], int]:
-    """The parts of the map to choose from, each with the grade it starts from, and the
-    one to begin with: what matters most, or all when nothing on the map does."""
     lowest = min(grades, default=IN_SURVEY)
     everything = f"All ({IN_SURVEY}+)" if lowest >= IN_SURVEY else "All"
     cuts: list[dict[str, object]] = [
@@ -277,7 +237,8 @@ def _grade_cuts(grades: Collection[int]) -> tuple[list[dict[str, object]], int]:
         {"name": f"Key ({TO_TRACE}+)", "from": TO_TRACE},
         {"name": everything, "from": 0},
     ]
-    return cuts, TO_TRACE if max(grades, default=0) >= TO_TRACE else 0
+    opens_at = TO_TRACE if max(grades, default=0) >= TO_TRACE else 0
+    return cuts, opens_at
 
 
 def _page(
@@ -286,10 +247,8 @@ def _page(
     found: Collection[Work],
     works: dict[str, dict[str, object]],
     groups: Groups,
-    today: float,
+    today_in_years: float,
 ) -> tuple[dict[str, object], list[str]]:
-    """The page's data, and what of the cards is not shown. `works` are those `found`,
-    as the page has them. `today` is in years, as 2026.5."""
     config = survey.config
     key_of = {work.paper.id: work.key for work in found if work.paper}
     lanes = {work.thread for work in found}
@@ -314,7 +273,7 @@ def _page(
         "lede": cfg.get("lede", ""),
         "footer": cfg.get("footer", ""),
         "initial": cfg.get("initial") or next(iter(works), None),
-        "today": today,
+        "today": today_in_years,
         "threads": [
             {"id": tid, "name": t.name, "sub": t.sub}
             for tid, t in [*config.threads.items(), (NO_THREAD, Thread("No thread"))]
@@ -351,8 +310,6 @@ def _page(
 def _filters(
     styles: Iterable[Shape | Ring | Badge | Filter | None], config: Config
 ) -> list[dict[str, object]]:
-    """A filter for every facet that the map shows or that the user wants one for, once
-    however many of these name it. The first label counts."""
     filters: dict[str, dict[str, object]] = {}
     for style in filter(None, styles):
         facet = style["facet"]
@@ -364,7 +321,6 @@ def _filters(
 
 
 def missing_views(data: Mapping[str, object]) -> list[str]:
-    """STANDARD_VIEWS this build lacks, as 'title: how to fill it' lines."""
     filled = {
         **cast("dict[str, object]", data["tables"]),
         **cast("dict[str, object]", data["cards"]),
@@ -375,10 +331,7 @@ def missing_views(data: Mapping[str, object]) -> list[str]:
     ]
 
 
-# -- cards from the summary ----------------------------------------------------------
 def _as_card(item: str) -> Card:
-    """`**Title.** body` keeps the bold title; plain text splits at its first
-    sentence. `@key` mentions become refs."""
     m = re.match(r"\*\*(.+?)\*\*\s*(.*)$", item) or re.match(
         r"(.+?[.:?])\s+(.*)$", item
     )
@@ -392,12 +345,10 @@ def _as_card(item: str) -> Card:
 
 
 def _keys_in(text: str) -> list[str]:
-    """The notes that a text cites, each once."""
     return list(dict.fromkeys(re.findall(r"@([a-z][\w-]*\d{4}[\w-]*)", text)))
 
 
 def _no_note(cited: Iterable[str], where: str, keys: Collection[str]) -> list[str]:
-    """A line for each key cited there that no note on the map has."""
     return [
         f"SUMMARY.md cites @{key} {where}, and the map has no note of that name"
         for key in cited
@@ -406,7 +357,6 @@ def _no_note(cited: Iterable[str], where: str, keys: Collection[str]) -> list[st
 
 
 def _numbered(text: str) -> list[str]:
-    """The items of a numbered list, each joined into one line."""
     items: list[str] = []
     inside = False
     for line in text.splitlines():
@@ -422,7 +372,6 @@ def _numbered(text: str) -> list[str]:
 
 
 def _sections(survey: Survey) -> Iterator[tuple[_Listed, str]]:
-    """What stands in the summary under each of the SUMMARY_SECTIONS headings."""
     path = survey.files.summary
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     for part in re.split(r"^## +", text, flags=re.MULTILINE)[1:]:
@@ -434,8 +383,6 @@ def _sections(survey: Survey) -> Iterator[tuple[_Listed, str]]:
 
 
 def _summary_lists(survey: Survey) -> dict[_Listed, list[Card]]:
-    """The numbered lists of these sections, as cards. One without a list gives
-    nothing."""
     out: dict[_Listed, list[Card]] = {}
     for section, body in _sections(survey):
         if cards := [_as_card(item) for item in _numbered(body)]:
@@ -444,7 +391,6 @@ def _summary_lists(survey: Survey) -> dict[_Listed, list[Card]]:
 
 
 def _summary_tables(survey: Survey) -> dict[_Listed, list[str]]:
-    """The tables of these sections, as lines of Markdown."""
     out: dict[_Listed, list[str]] = {}
     for section, body in _sections(survey):
         lines = [line.strip() for line in body.splitlines()]
@@ -457,14 +403,12 @@ def _summary_tables(survey: Survey) -> dict[_Listed, list[str]]:
 def _with_summary(
     cards: Cards, survey: Survey, keys: Collection[str]
 ) -> tuple[Cards, list[str]]:
-    """The cards with the lists of the summary in the sections nobody has written, and
-    what of the summary is not on the page."""
     full: Cards = {**cards}
     unused: list[str] = []
     for section, items in _summary_lists(survey).items():
         written: list[Card] = cards.get(section) or []
         if written:
-            # Not the refs: the list has them only as @key, and people add others.
+            # Refs may differ: a list has only those in its text, and people add others.
             texts = [
                 [(c.get("title"), c.get("body")) for c in s] for s in (written, items)
             ]
@@ -484,23 +428,20 @@ def _with_summary(
 
 
 def _web(survey: Survey) -> list[str] | None:
-    """The lines of web-sources.md, without its title, as the tab has one. None when it
-    says nothing more or is not there."""
     path = survey.files.web_sources
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     lines = text.strip().splitlines()
-    # With several of these headings, the first is one of its parts and no title.
-    if [line for line in lines if line.startswith("# ")] == lines[:1]:
+    top_headings = [line for line in lines if line.startswith("# ")]
+    has_title = top_headings == lines[:1]
+    if has_title:
         lines = lines[1:]
     return lines or None
 
 
-# -- the page --------------------------------------------------------------------
 _DATA = ("const DATA = ", ";\n</script>")
 
 
 def _page_data(page: Path) -> dict[str, object]:
-    """The data in a built atlas page (a raw build or a saved published copy)."""
     try:
         text = page.read_text(encoding="utf-8")
         data = text.split(_DATA[0], 1)[1].split(_DATA[1], 1)[0]
@@ -514,13 +455,12 @@ def _page_data(page: Path) -> dict[str, object]:
 
 
 def diff(survey: Survey, published: Path) -> int:
-    """Print what the page of the survey would change in a published one."""
     if not survey.files.atlas_page.is_file():
         build_it = next_step("builds it", "atlas", survey.dir)
         msg = f"the survey has no page yet\n{build_it}"
         raise SurveyError(msg)
     before, after = _page_data(published), _page_data(survey.files.atlas_page)
-    # What an older page lacks and this one has empty is no change.
+    # A published page may lack a key that is here and empty, which changes nothing.
     changed = [
         name
         for name in sorted({*before, *after})
@@ -554,7 +494,6 @@ def _diff_sections(name: str, a: _Sections, b: _Sections) -> None:
     for section in sorted({*a, *b}):
         if a.get(section) != b.get(section):
             before, after = (len(items.get(section) or []) for items in (a, b))
-            # A table is there as lines, whose number says little.
             how = f"{before} → {after} item(s)" if name == "cards" else "changed"
             say(f"{name}.{section}: {how}")
 
@@ -569,13 +508,11 @@ def _diff_papers(a: _Works, b: _Works) -> None:
 
 
 def render(data: Mapping[str, object]) -> str:
-    """The page: page.html with the styles, modules and data inlined."""
-
     def joined(names: Iterable[str]) -> str:
         return "".join((ASSETS / name).read_text(encoding="utf-8") for name in names)
 
     js = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    # In a text '</script>' would end the block, and '<!--<script>' keep it open.
+    # To HTML '</script>' in a text ends the block, and '<!--<script>' keeps it open.
     js = js.replace("<", "\\u003c")
     return (
         joined(["page.html"])
@@ -587,16 +524,14 @@ def render(data: Mapping[str, object]) -> str:
 
 
 def atlas(survey: Survey, world: World) -> int:
-    """Build the page of a survey."""
     cfg = atlas_config.read(survey, mapped_works(survey))
-    # Only now is S2 asked, as it may take its time.
     complete_dates(survey, world)
     found = mapped_works(survey)
     works, warnings = _on_page(survey, found, cfg)
     client = S2(world, survey.files.cache, FEW_TRIES)
     groups, trouble = find_groups(survey, found, client)
-    today = in_years(world.today())
-    data, unused = _page(survey, cfg, found, works, groups, today)
+    today_in_years = in_years(world.today())
+    data, unused = _page(survey, cfg, found, works, groups, today_in_years)
     warnings += unused
     if trouble:
         missed = f"the research groups lack what S2 did not answer ({trouble})"

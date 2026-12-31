@@ -1,8 +1,6 @@
 """atlas.json: what a person writes about the map.
 
-AtlasConfig is the one description of the format. The type checker holds the code that
-uses the file to it, `read` holds the file to it, and FORMAT tells people about it. To
-add a key, add it there, with its help.
+To add a key, add it to AtlasConfig with its help: `read` and FORMAT go by that.
 """
 
 from __future__ import annotations
@@ -35,17 +33,14 @@ if TYPE_CHECKING:
     from paper_survey.works import Work
 
 
-# -- the format ------------------------------------------------------------------
 @dataclass(frozen=True)
 class _Name:
-    """Text that names something of the survey."""
-
-    sign: str  # in FORMAT
-    what: str  # in a message, after "is no"
+    notation: str
+    what: str
 
 
 _WORK = _Name("KEY", "note on the map")
-_ANY = _Name("KEY|ID", "note of the survey")  # or a paper: see `_Check`
+_ANY = _Name("KEY|ID", "note of the survey")
 _THREAD = _Name("THREAD", "thread of the survey")
 _FIELD = _Name("FIELD", "field of the notes")
 _FACET = _Name("FACET", "facet of the survey")
@@ -171,8 +166,7 @@ EXAMPLE = """\
 """
 
 
-def _parts(form: object) -> tuple[object, tuple[object, ...]]:
-    """A type without its annotations, and those."""
+def _split_annotations(form: object) -> tuple[object, tuple[object, ...]]:
     if get_origin(form) is Annotated:
         plain, *notes = cast("tuple[object, ...]", get_args(form))
         return plain, tuple(notes)
@@ -184,34 +178,29 @@ def _inside(form: object) -> tuple[object, ...]:
 
 
 def _name(form: object) -> _Name | None:
-    return next((n for n in _parts(form)[1] if isinstance(n, _Name)), None)
+    return next((n for n in _split_annotations(form)[1] if isinstance(n, _Name)), None)
 
 
 def _keys(block: object) -> dict[str, object]:
-    """The keys of a TypedDict, each with its type."""
     hints = get_type_hints(cast("type", block), include_extras=True)
     return cast("dict[str, object]", hints)
 
 
-def _is_by_work(form: object) -> bool:
-    """Whether a type is a dict that says something of works by KEY or ID."""
-    plain, _ = _parts(form)
+def _is_keyed_by_work(form: object) -> bool:
+    plain, _ = _split_annotations(form)
     return get_origin(plain) is dict and _name(_inside(plain)[0]) is _ANY
 
 
-def _needed(block: object) -> frozenset[str]:
-    """The keys that a TypedDict must have."""
+def _required_keys(block: object) -> frozenset[str]:
     return cast("type[_Style]", block).__required_keys__
 
 
-# -- telling people ---------------------------------------------------------------
-def _sign(form: object) -> str:
-    """How FORMAT writes a type."""
-    plain, _ = _parts(form)
+def _notation(form: object) -> str:
+    plain, _ = _split_annotations(form)
     name, origin = _name(form), get_origin(plain)
-    parts = [_sign(part) for part in _inside(plain) if origin is not Literal]
+    parts = [_notation(part) for part in _inside(plain) if origin is not Literal]
     if name:
-        return name.sign
+        return name.notation
     if is_typeddict(plain):
         return cast("type", plain).__name__.upper()
     if origin is Literal:
@@ -225,26 +214,27 @@ def _sign(form: object) -> str:
     return " or ".join(parts) or ("TEXT" if plain is str else "NUMBER")
 
 
-def _blocks(form: object) -> Iterator[object]:
-    """Every TypedDict in a type, itself included, the outer before the inner."""
-    plain, _ = _parts(form)
+def _typed_dicts_in(form: object) -> Iterator[object]:
+    plain, _ = _split_annotations(form)
     if is_typeddict(plain):
         yield plain
     inner = _keys(plain).values() if is_typeddict(plain) else _inside(plain)
     for part in inner:
-        yield from _blocks(part)
+        yield from _typed_dicts_in(part)
 
 
 def _described() -> str:
     lines: list[str] = []
-    for block in dict.fromkeys(_blocks(AtlasConfig)):
+    for block in dict.fromkeys(_typed_dicts_in(AtlasConfig)):
         if lines:
-            lines += ["", _sign(block)]
+            lines += ["", _notation(block)]
         for key, form in _keys(block).items():
-            helps = [note for note in _parts(form)[1] if isinstance(note, str)]
-            if key in _needed(block):
+            helps = [
+                note for note in _split_annotations(form)[1] if isinstance(note, str)
+            ]
+            if key in _required_keys(block):
                 helps.append("always needed")
-            lines.append("  # ".join([f"  {key:18} {_sign(form)}", *helps]))
+            lines.append("  # ".join([f"  {key:18} {_notation(form)}", *helps]))
     return "\n".join(lines)
 
 
@@ -264,18 +254,16 @@ Example:
 {EXAMPLE}"""
 
 
-# -- reading it -------------------------------------------------------------------
-_FEW = 12  # names that fit in a message
-_LONG = 40  # characters of a value that do
+_NAMES_IN_MESSAGE = 12
+_CHARS_IN_MESSAGE = 40
 
 
 def _shown(value: object) -> str:
     text = json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= _LONG else f"{text[:_LONG]}…"
+    return text if len(text) <= _CHARS_IN_MESSAGE else f"{text[:_CHARS_IN_MESSAGE]}…"
 
 
 def _without_nulls(value: object) -> object:
-    """A JSON value without the keys whose value is null: they say nothing."""
     if isinstance(value, dict):
         rows = cast("dict[str, object]", value).items()
         return {key: _without_nulls(part) for key, part in rows if part is not None}
@@ -285,8 +273,6 @@ def _without_nulls(value: object) -> object:
 
 
 class _Check:
-    """Holds a JSON value to a type of the format, and names what does not fit."""
-
     def __init__(self, survey: Survey, works: Collection[Work]) -> None:
         config, notes = survey.config, read_notes(survey)
         self._survey: Survey = survey
@@ -304,41 +290,36 @@ class _Check:
         }
 
     def _key(self, name: str) -> str:
-        """The key on the map of the work with this KEY or ID, and for one that is not
-        there its own. Raises SurveyError when there is none."""
         if name in self._known[_ANY]:
             return name
         pid = self._survey.find(name).id
         return self._key_of_paper.get(pid, pid)
 
     def by_key(self, said: Mapping[str, str]) -> dict[str, str]:
-        """What is said of works by KEY or ID, by their keys on the map. So what an ID
-        is given holds when the paper gets a note."""
+        """What is said of a paper by its ID still holds once a note gives it a key."""
         return {self._key(name): text for name, text in said.items()}
 
     def _named_twice(self, names: Iterable[str], at: str) -> Iterator[str]:
-        """The mistakes when two of these names are of one work, as only what one of
-        them says could be shown."""
         first: dict[str, str] = {}
         for name in names:
             try:
                 key = self._key(name)
             except SurveyError:
-                continue  # which is a mistake of its own
+                continue  # `_misnamed` tells of it
             if first.setdefault(key, name) != name:
                 yield f"{at}: {first[key]!r} and {name!r} are one work, so keep one"
 
     def mistakes(
         self, value: object, form: object, at: str = "", facet: object = None
     ) -> Iterator[str]:
-        """What is wrong with the value at this place, each mistake with its own place.
-        `facet` is the one whose values may stand here."""
-        plain, _ = _parts(form)
+        """`at` is the place of the value in the file, such as `cards.open[0]`, and
+        `facet` is the one whose values may stand there."""
+        plain, _ = _split_annotations(form)
         inner, origin = _inside(plain), get_origin(plain)
         here = at or "atlas.json"
         plain_kinds = inner if origin is UnionType else (plain,)
         block = is_typeddict(plain)
-        want = f"{{{', '.join(_keys(plain))}}}" if block else _sign(form)
+        want = f"{{{', '.join(_keys(plain))}}}" if block else _notation(form)
         misfit = f"{here}: want {want}, got {_shown(value)}"
         if isinstance(value, dict) and (block or origin is dict):
             stated = cast("dict[str, object]", value)
@@ -347,7 +328,7 @@ class _Check:
                 yield from self._named_twice(stated, here)
             if keys:
                 facet = stated.get("facet")
-                lacks = sorted(_needed(plain) - stated.keys())
+                lacks = sorted(_required_keys(plain) - stated.keys())
                 yield from (f"{here}: needs {key!r}" for key in lacks)
             for key, part in stated.items():
                 where = f"{at}.{key}" if at else key
@@ -377,13 +358,12 @@ class _Check:
     def _misnamed(
         self, text: str, name: _Name | None, at: str, facet: object
     ) -> Iterator[str]:
-        """The mistake, if any, in text that must be a name of this kind."""
         if not name:
             return
         known = self._known.get(name, ())
         if name is _VALUE:
             if not isinstance(facet, str) or facet not in self._facets:
-                return  # the facet is the mistake
+                return  # that is a mistake of the facet, told of there
             known = self._facets[facet].values
         fits = text in known
         if name is _FIELD:
@@ -392,7 +372,7 @@ class _Check:
             fits = DATE.fullmatch(text) is not None
         if fits:
             return
-        few = len(known) <= _FEW
+        few = len(known) <= _NAMES_IN_MESSAGE
         offer = known if few else difflib.get_close_matches(text, known)
         hint = f" ({'there are' if few else 'close'}: {', '.join(offer)})"
         if not offer:
@@ -410,9 +390,8 @@ class _Check:
 
 
 def read(survey: Survey, works: Collection[Work]) -> AtlasConfig:
-    """What atlas.json says, {} when there is none. `works` are those on the map, and
-    whatever names one has its key there. Raises SurveyError with every mistake in the
-    file. A key that is null counts as left out."""
+    """`works` are those on the map. What the file says of one by the ID of its paper is
+    here under its key. Raises SurveyError with every mistake in the file."""
     path = survey.files.atlas_config
     if not path.is_file():
         return {}
@@ -429,6 +408,6 @@ def read(survey: Survey, works: Collection[Work]) -> AtlasConfig:
         raise SurveyError("\n".join([*mistakes, count, SEE_FORMAT]))
     cfg = cast("dict[str, object]", stated)
     for key, form in _keys(AtlasConfig).items():
-        if key in cfg and _is_by_work(form):
+        if key in cfg and _is_keyed_by_work(form):
             cfg[key] = check.by_key(cast("dict[str, str]", cfg[key]))
     return cast("AtlasConfig", cast("object", cfg))

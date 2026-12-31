@@ -1,26 +1,10 @@
-"""Semantic Scholar Graph API client: stdlib only, on-disk cache, backoff.
+"""A client of the Semantic Scholar Graph API that keeps the answers.
 
-Key resolution order:
-  1. $S2_API_KEY
-  2. ~/.config/s2/api_key   (a bare key or a dotenv-style `S2_API_KEY=...` line;
-                             whitespace-stripped)
-  3. keyless (public endpoint; rate-limited past use for a survey, so `check`
-     fails without a key)
-
-Responses are cached under <cache_dir>/<sha1>.json keyed by method+url+body,
-so re-runs never refetch. When one request asks for many papers, what it says of
-each is kept as the answer to the request for that paper alone. Delete the cache
-dir to force a refresh. Only `S2.holding` asks again on another day.
-
-A key that cannot be right is never sent: the first answer that is not in the
-cache fails with what is wrong with it. No message ever holds the key.
-
-Rate: S2 gives a key 1 request per second across all endpoints, and may throttle
-further "during periods of heavy use" (semanticscholar.org/product/api, read
+S2 gives a key 1 request per second across all endpoints, and may throttle further
+"during periods of heavy use" (https://www.semanticscholar.org/product/api, read
 2026-12-29). That page and its tutorial ask for batch requests, and say nothing of
 backoff. The last release notes, of 2024-11, required it to be exponential:
 https://github.com/allenai/s2-folks/blob/d68255265f2bd65c1ba0f33e6f1da845cf9b6996/API_RELEASE_NOTES.md
-`Service` paces the requests of every process on this machine.
 
 Waiting does not prevent a 429. On 2026-12-29 S2 gave one to 10 of 17 requests that
 were 2 to 10 s apart, of every kind and without a Retry-After. So what counts is to
@@ -58,25 +42,21 @@ if TYPE_CHECKING:
 
 ADDRESS = "api.semanticscholar.org/graph/v1"
 
-# Fields we pull for every paper node. Kept in one place so the survey folder
-# and every fetch stay in sync.
 PAPER_FIELDS = (
     "paperId,title,year,publicationDate,abstract,venue,publicationVenue,citationCount,"
     "referenceCount,influentialCitationCount,authors,externalIds,url,tldr"
 )
-# The /references and /citations endpoints reject `tldr` (400).
+# /references and /citations refuse `tldr` with a 400, and /paper/search/bulk lacks it.
 LINKED_FIELDS = PAPER_FIELDS.replace(",tldr", "")
 AUTHOR_FIELDS = "name,affiliations,hIndex,paperCount,url"
 
-# A key allows 1 request per second; be a hair slower.
 TURN_SECONDS = 1.1
-# Eight attempts back off for up to ~3 minutes in all: S2 was seen to 429 a keyed
-# client for longer than the half minute six attempts covered.
+# So many tries wait for 3 minutes in all: S2 was seen to answer a key with 429 for
+# longer than half a minute.
 MAX_TRIES = 8
-# And so many for what a command can do without: nobody should wait minutes for it.
+# For what a command can do without.
 FEW_TRIES = 2
 MALFORMED, FORBIDDEN, NOT_FOUND = 400, 403, 404
-
 
 # The links of many papers in one request. S2 refuses one whose answer would take more
 # than 10 MB, and a link takes 2.1 to 2.7 KB (seen 2026-12), so ROOM leaves a third of
@@ -90,18 +70,17 @@ MOST_CITATIONS = 9999
 # A count is from when S2 last sent the paper, so leave some room for what came since.
 # This also keeps a request to 250 ids, of the 500 allowed.
 _GROWTH = 10
-# So many records of papers or authors, without links, are not more than 10 MB. So when
-# S2 refuses no more than these, it is for their ids.
+# So many records of papers or authors, without links, are less than 10 MB. When S2
+# refuses no more than these with a 400, it can make nothing of the ids.
 _NOT_TOO_MUCH = 100
-# The ids of papers that one request may have.
-_MOST_IDS = 500
-# The most cited, and the newest, that `S2.holding` gives: what comes in one answer.
+_PAPER_IDS_PER_REQUEST = 500
+_AUTHOR_IDS_PER_REQUEST = 1000
+_LINKS_PER_PAGE = 1000
+# The papers in one answer of /paper/search/bulk.
 OF_A_KIND = 1000
-# The links of one paper come in pages of at most so many.
-_PAGE = 1000
 
 
-# The records S2 sends, named as it names them. A field nobody asked for is
+# The records that S2 sends, whose names are its own. A field that was not asked for is
 # missing, so read any but paperId with .get().
 class S2Author(TypedDict):
     authorId: str | None
@@ -113,8 +92,8 @@ class S2Paper(TypedDict):
     title: str | None
     year: int | None
     # As 2024-05-03. For an arXiv paper this is the day it was sent in, also once S2
-    # knows the printed version. It was of the same `year` for all 428 of 500 papers
-    # that had one, and all 258 from arXiv had (seen 2026-12).
+    # knows the printed version. All 258 of these had one among 500 papers, and it was
+    # never of another year than `year` (seen 2026-12).
     publicationDate: str | None
     abstract: str | None
     venue: str | None
@@ -143,19 +122,19 @@ class _SearchPage(TypedDict, total=False):
 
 class _BulkPage(TypedDict, total=False):
     total: int
-    token: str | None  # asks for the next page, None when there is none
+    token: str | None
     data: list[S2Paper]
 
 
 @dataclass(frozen=True)
 class Holding:
-    """The papers that hold some terms, or the best known and the newest of them."""
+    """The papers that hold some terms."""
 
     date: str  # the day on which S2 was asked
-    total: int  # as S2 has it, and the lists may not agree with it
-    is_all: bool  # whether `most_cited` are all of them, and there are no `newest`
+    total: int  # as S2 says it, which may not be how many it sends
+    is_all: bool  # `most_cited` then has all of them, and `newest` none
     most_cited: list[S2Paper]
-    newest: list[S2Paper]  # the latest date first, and last those without one
+    newest: list[S2Paper]  # those without a date come last
 
 
 class _LinkPage(TypedDict, total=False):
@@ -164,8 +143,6 @@ class _LinkPage(TypedDict, total=False):
 
 
 class _Linked(TypedDict, total=False):
-    """A paper with its links, or the part of them that was asked for."""
-
     referenceCount: int | None
     citationCount: int | None
     references: list[S2Paper] | None
@@ -174,15 +151,11 @@ class _Linked(TypedDict, total=False):
 
 @dataclass(frozen=True)
 class Links:
-    """What a paper cites, or what cites it."""
-
     paper: str  # its paperId
     way: Literal["references", "citations"]
-    count: int  # how many S2 said there are when it last sent the paper; 0 if unknown
+    count: int  # as S2 last said, 0 if unknown
 
 
-# By the way of the links: where S2 says how many there are, and what it calls the paper
-# at the other end when it sends them page by page.
 _COUNT: dict[str, Literal["referenceCount", "citationCount"]] = {
     "references": "referenceCount",
     "citations": "citationCount",
@@ -191,16 +164,14 @@ _OTHER_END = {"references": "citedPaper", "citations": "citingPaper"}
 
 
 class S2Error(RuntimeError):
-    """A request without an answer. `code` is the HTTP status when S2 refused this one,
-    and None when the next request would fare no better: the retry budget ran out
-    (rate limit, network) or the key is wrong."""
+    """`code` is the HTTP status when S2 refused this request. It is None when the next
+    one would fare no better: S2 is busy, the network is down or the key is wrong."""
 
     def __init__(self, msg: str, code: int | None = None) -> None:
         super().__init__(msg)
         self.code: int | None = code
 
 
-# -- the key ---------------------------------------------------------------
 KEY_HELP = (
     "\nHow to get a key and where to put it is under "
     f"'Set up your Semantic Scholar key' in\n  {PLUGIN / 'README.md'}"
@@ -217,21 +188,17 @@ def key_file(world: World) -> Path:
 
 
 def load_api_key(world: World) -> tuple[str, str]:
-    """The key and where it came from. The key is "" when there is none."""
+    """The key, "" when there is none, and where it came from."""
     key = world.env.get("S2_API_KEY", "").strip()
     if key:
         return key, "$S2_API_KEY"
     path = key_file(world)
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    # Either a bare key or a line a shell could source.
     line = _ASSIGNMENT.search(text)
     return (line.group(2) if line else text).strip(), str(path)
 
 
 def key_problem(key: str, source: str) -> str | None:
-    """Describe why a key cannot be valid, or None if its shape is plausible.
-    S2 keys use letters, digits, '-' and '_'; anything else is usually paste debris
-    (zsh's '%' no-newline marker, quotes, a trailing 'export ...')."""
     if not key or _KEY_SHAPE.fullmatch(key):
         return None
     bad = sorted({m.group() for m in _NOT_IN_A_KEY.finditer(key)})
@@ -241,7 +208,6 @@ def key_problem(key: str, source: str) -> str | None:
     return f"key from {source} has length {len(key)}; S2 keys are 20-64 characters"
 
 
-# -- identifiers and requests ---------------------------------------------
 _ARXIV_REF = re.compile(
     (
         r"(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf|html)/|arxiv:)?"
@@ -255,10 +221,8 @@ _DOI_REF = re.compile(
 
 
 def paper_ref(ident: str) -> str:
-    """The id S2's paper endpoint takes for an arXiv id or URL ('2606.13705',
-    'arXiv:2606.13705v2', 'hep-th/9901001', 'https://arxiv.org/abs/…'), a DOI
-    or its URL ('10.1000/x', 'doi:10.1000/x', 'https://doi.org/10.1000/x'), or
-    anything it already understands (a paperId, 'CorpusId:…', 'ACL:…')."""
+    """The id that S2 takes for an arXiv id, a DOI, a link to either, or an id that it
+    takes as it is, such as a paperId or 'CorpusId:12'."""
     ident = ident.strip()
     m = _ARXIV_REF.match(ident)
     if m:
@@ -273,9 +237,8 @@ def paper_ref(ident: str) -> str:
 class _Request:
     path: str
     params: Mapping[str, str | int]
-    body: object = None  # to POST; without one it is a GET
-    # The day for which its answer counts, "" when it does not change with the days.
-    day: str = ""
+    body: object = None
+    day: str = ""  # the only one for which a kept answer counts; "" for no such limit
 
     @property
     def address(self) -> str:
@@ -283,8 +246,7 @@ class _Request:
 
     @property
     def file_name(self) -> str:
-        """Where its answer is kept in the cache. The name does not say that the dates
-        were asked for, so that the answers from before they were still count."""
+        # An answer without the dates counts too, as caches on disk hold such.
         sent = json.dumps(self.body, sort_keys=True) if self.body else ""
         address = self.address.replace("publicationDate%2C", "")
         request = f"{'POST' if self.body else 'GET'} https://{address} {sent}{self.day}"
@@ -293,13 +255,11 @@ class _Request:
 
 
 def _paper_request(ref: str) -> _Request:
-    """What asks for one paper by itself."""
     path = f"/paper/{urllib.parse.quote(ref, safe=':/')}"
     return _Request(path, {"fields": PAPER_FIELDS})
 
 
-def _phrases(terms: Terms) -> str:
-    """These terms in the query language of S2, each as a phrase."""
+def _bulk_query(terms: Terms) -> str:
     return " + ".join(
         '("' + '" | "'.join(thing) + '")'
         for thing in (terms.thing, terms.narrow)
@@ -307,23 +267,21 @@ def _phrases(terms: Terms) -> str:
     )
 
 
-# -- the links of many papers in one request --------------------------------
 def _page_request(links: Links, offset: int, limit: int) -> _Request:
-    """What asks for links of one paper by itself, from `offset` on."""
     params: dict[str, str | int] = {
         "fields": LINKED_FIELDS,
-        "limit": min(limit - offset, _PAGE),
+        "limit": min(limit - offset, _LINKS_PER_PAGE),
         "offset": offset,
     }
     return _Request(f"/paper/{links.paper}/{links.way}", params)
 
 
 def _first_page(links: Links, found: Sequence[S2Paper] | None, limit: int) -> _LinkPage:
-    """What S2 answers to the first `_page_request` for a paper with all these links,
-    or with None when they are withheld."""
+    """What S2 would answer to the first `_page_request`, from all links of a paper or
+    None when it withholds them."""
     if found is None:
         return {"data": None}
-    size = min(limit, _PAGE)
+    size = min(limit, _LINKS_PER_PAGE)
     page: _LinkPage = {"data": [{_OTHER_END[links.way]: p} for p in found[:size]]}
     if len(found) > size:
         page["next"] = size
@@ -331,14 +289,13 @@ def _first_page(links: Links, found: Sequence[S2Paper] | None, limit: int) -> _L
 
 
 def _sent(links: Links, paper: _Linked | None) -> list[S2Paper] | None:
-    """The papers at the other end that came with a paper, None if S2 withholds them."""
     return paper.get(links.way) if paper else None
 
 
 class _Packs:
-    """Which links to ask for together, by how many S2 should send. Counts may be wrong
-    or missing, so an answer may be cut off or too much. What it lacks then is asked for
-    again."""
+    """Which links to ask for together, by how many S2 should send. Its counts may be
+    wrong or missing, so an answer may be cut off or too much. What did not come then
+    goes into smaller packs, in the end one by one."""
 
     def __init__(self, asked: Iterable[Links]) -> None:
         self._waiting: dict[Links, int] = {links: links.count for links in asked}
@@ -348,18 +305,17 @@ class _Packs:
         return self._waiting[links] + _GROWTH
 
     def pack(self, first: Links) -> list[Links]:
-        """What to ask for in one request, `first` among it. Empty when that has come,
-        or is to be asked for by itself: a page would not hold it, nothing fits beside
-        it, or S2 did not have the paper."""
+        """What to ask for in one request, `first` among it. Empty when that needs none
+        any more or is to be asked for page by page."""
         if first not in self._waiting:
             return []
         pack = [first]
         room = self._room - self._weight(first)
-        if self._waiting[first] <= _PAGE:
+        if self._waiting[first] <= _LINKS_PER_PAGE:
             for links, count in self._waiting.items():
                 weight = self._weight(links)
                 is_other = links.way == first.way and links != first
-                if is_other and count <= _PAGE and weight <= room:
+                if is_other and count <= _LINKS_PER_PAGE and weight <= room:
                     pack.append(links)
                     room -= weight
         if len(pack) == 1:
@@ -371,12 +327,11 @@ class _Packs:
         self, pack: Sequence[Links], answer: Sequence[_Linked | None]
     ) -> Iterator[tuple[Links, list[S2Paper] | None]]:
         """Those of the pack that came, each with the papers at the other end, or None
-        if S2 withholds them. `answer` has what S2 sent for each, None for a paper that
-        it does not have, and is empty when it would have been too much."""
+        if S2 withholds them. `answer` has None for a paper that S2 does not have, and
+        is empty when it would have been too much."""
         got = sum(len(_sent(*each) or []) for each in zip(pack, answer, strict=False))
         is_cut = not answer or got >= MOST_CITATIONS
         if is_cut:
-            # What is missing goes into smaller packs, in the end one by one.
             self._room = sum(map(self._weight, pack)) // 2
         for links, paper in zip(pack, answer, strict=False):
             papers = _sent(links, paper)
@@ -389,12 +344,10 @@ class _Packs:
                 yield links, papers
 
 
-# -- the client ------------------------------------------------------------
 class S2:
     def __init__(
         self, world: World, cache_dir: Path | None = None, tries: int = MAX_TRIES
     ) -> None:
-        """Without a `cache_dir` nothing is kept. `tries` is as in `Service`."""
         self._world: World = world
         self._tries: int = tries
         self._service: Service = Service(world, "s2", TURN_SECONDS, tries)
@@ -404,7 +357,6 @@ class S2:
         self._key, self._key_source = load_api_key(world)
 
     def _refusal(self, e: HTTPError, address: str) -> S2Error:
-        """The error for an answer that no retry will change."""
         if e.code == FORBIDDEN and self._key:
             msg = f"S2 rejected the API key from {self._key_source} (403).{KEY_HELP}"
             return S2Error(msg)
@@ -414,7 +366,6 @@ class S2:
         return S2Error(msg, code=e.code)
 
     def _busy_advice(self) -> str:
-        """What to do when S2 refuses every request for now."""
         if self._key:
             return (
                 "It is busy, and nothing is wrong with your key: a wrong one gets a "
@@ -423,7 +374,6 @@ class S2:
         return f"It mostly is too busy for those without a key.{KEY_HELP}"
 
     def _kept(self, request: _Request) -> object | None:
-        """The answer in the cache, or None when there is none."""
         if not self._cache_dir:
             return None
         return saved_json(self._cache_dir / request.file_name)
@@ -433,7 +383,6 @@ class S2:
             save_text(self._cache_dir / request.file_name, json.dumps(answer))
 
     def _answer(self, request: _Request) -> object:
-        """S2's answer, from the cache when it has given one before."""
         answer = self._kept(request)
         if answer is None:
             answer = self._ask(request)
@@ -441,7 +390,6 @@ class S2:
         return answer
 
     def _ask(self, request: _Request) -> object:
-        """S2's answer of now."""
         problem = key_problem(self._key, self._key_source)
         if problem:
             msg = f"{problem}.{KEY_HELP}"
@@ -467,7 +415,7 @@ class S2:
             raise S2Error(msg) from e
 
     def search(self, query: str, limit: int, year: str | None = None) -> list[S2Paper]:
-        """Relevance search. `year` accepts S2 ranges like '2019-' or '2018-2022'."""
+        """`year` is a year or a range, as '2019-' or '2018-2022'."""
         out: list[S2Paper] = []
         while len(out) < limit:
             params: dict[str, str | int] = {
@@ -486,17 +434,16 @@ class S2:
         return out
 
     def holding(self, terms: Terms, year: str | None = None) -> Holding:
-        """The papers that have these terms in the title or the abstract, up to 1000
-        that are cited most and the 1000 newest, in at most two requests. `year` is as
-        in `search`. What S2 answered on another day does not count, as it may have
-        newer papers since."""
+        """The papers that have these terms in the title or the abstract. Of more than
+        OF_A_KIND come so many that are cited most, and so many of the newest. `year` is
+        as in `search`. S2 is asked again on another day, as it may have new papers."""
         day = self._world.today()
 
         def page(sort: str) -> _BulkPage:
             params: dict[str, str | int] = {
-                "query": _phrases(terms),
+                "query": _bulk_query(terms),
                 "sort": f"{sort}:desc",
-                "fields": LINKED_FIELDS,  # this endpoint has no tldr either
+                "fields": LINKED_FIELDS,
             }
             if year:
                 params["year"] = year
@@ -510,33 +457,34 @@ class S2:
         return Holding(day, first.get("total") or 0, is_all, most_cited, newest)
 
     def lookup(self, idents: Sequence[str]) -> list[S2Paper | None]:
-        """The record for each arXiv id, DOI or S2 id (see paper_ref), None where S2
-        has no such paper. Each is kept as the answer about that id alone, so what is
-        asked for beside it next time does not matter."""
-        found = self._records(idents, again=True)
+        """The record for each id that `paper_ref` takes, None where S2 has no such
+        paper. The next time it is asked for that one again."""
+        found = self._records(idents, retry_absent=True)
         return [found.get(ident) for ident in idents]
 
     def known(self, idents: Sequence[str]) -> dict[str, S2Paper]:
         """The records of those of these papers that S2 has, by the id asked for. It is
         not asked again for one that it does not have. So this is for ids that nobody
         typed, of which some always lead nowhere."""
-        return self._records(idents, again=False)
+        return self._records(idents, retry_absent=False)
 
-    def _records(self, idents: Sequence[str], *, again: bool) -> dict[str, S2Paper]:
-        """The records that S2 has of these. `again` asks also for those that it did not
-        have before, and does not keep that it has none."""
+    def _records(
+        self, idents: Sequence[str], *, retry_absent: bool
+    ) -> dict[str, S2Paper]:
         requests = {ident: _paper_request(paper_ref(ident)) for ident in idents}
         found = {ident: self._kept(request) for ident, request in requests.items()}
         missing = [
             ident
             for ident, record in found.items()
-            if record is None or (again and not record)
+            if record is None or (retry_absent and not record)
         ]
         refs = [paper_ref(ident) for ident in missing]
-        records = self._batch("/paper/batch", refs, PAPER_FIELDS, _MOST_IDS, self._ask)
+        records = self._batch(
+            "/paper/batch", refs, PAPER_FIELDS, _PAPER_IDS_PER_REQUEST, self._ask
+        )
         for ident, record in zip(missing, records, strict=True):
             found[ident] = record
-            if record or not again:
+            if record or not retry_absent:
                 self._keep(requests[ident], record or {})
         return {
             ident: cast("S2Paper", record) for ident, record in found.items() if record
@@ -550,8 +498,7 @@ class S2:
         size: int,
         ask: Callable[[_Request], object],
     ) -> Iterator[object]:
-        """POST ids `size` at a time, yielding for each its record, or None when S2
-        does not know it."""
+        """For each id its record, or None when S2 does not know it."""
         for i in range(0, len(ids), size):
             some = ids[i : i + size]
             try:
@@ -563,25 +510,28 @@ class S2:
                     half = (len(some) + 1) // 2
                     yield from self._batch(path, some, fields, half, ask)
                     continue
-                # Of what we send only the ids vary, so S2 can make nothing of them,
-                # and will not the next time.
                 warn(f"  S2 took none of {len(some)} id(s): {e}")
                 answer = [None] * len(some)
             yield from cast("list[object]", answer)
 
     def batch(self, ids: Sequence[str], fields: str) -> list[S2Paper]:
-        """Records for many papers at once; ids S2 does not know are dropped."""
-        records = self._batch("/paper/batch", ids, fields, _MOST_IDS, self._answer)
+        """The records of those of these papers that S2 knows."""
+        records = self._batch(
+            "/paper/batch", ids, fields, _PAPER_IDS_PER_REQUEST, self._answer
+        )
         return cast("list[S2Paper]", list(filter(None, records)))
 
     def dates(self, ids: Sequence[str]) -> Iterator[dict[str, str | None]]:
-        """The `publicationDate` of each of these papers by its id, None for one that S2
-        has none for or does not have. They come as many at a time as one request
-        brings, and are not kept."""
-        for start in range(0, len(ids), _MOST_IDS):
-            some = ids[start : start + _MOST_IDS]
+        """The `publicationDate` of each of these papers by its id, None where S2 has no
+        date or no such paper. Each dict is one request, and is not kept."""
+        for start in range(0, len(ids), _PAPER_IDS_PER_REQUEST):
+            some = ids[start : start + _PAPER_IDS_PER_REQUEST]
             records = self._batch(
-                "/paper/batch", some, "publicationDate", _MOST_IDS, self._ask
+                "/paper/batch",
+                some,
+                "publicationDate",
+                _PAPER_IDS_PER_REQUEST,
+                self._ask,
             )
             yield {
                 pid: cast("S2Paper", record).get("publicationDate") if record else None
@@ -589,14 +539,15 @@ class S2:
             }
 
     def author_batch(self, ids: Sequence[str]) -> list[S2Profile]:
-        """Profiles for many author ids at once; unknown ids are dropped."""
-        profiles = self._batch("/author/batch", ids, AUTHOR_FIELDS, 1000, self._answer)
+        """The profiles of those of these authors that S2 knows."""
+        profiles = self._batch(
+            "/author/batch", ids, AUTHOR_FIELDS, _AUTHOR_IDS_PER_REQUEST, self._answer
+        )
         return cast("list[S2Profile]", list(filter(None, profiles)))
 
     def match(self, title: str) -> S2Paper | None:
-        """The paper with this title, or None. S2 answers with its best guess, which
-        may have another title, or with 404 for no match and 400 for a title it cannot
-        search."""
+        # S2 answers with its best guess, which may have another title, or with 404 for
+        # no match and 400 for a title that it cannot search.
         request = _Request(
             "/paper/search/match", {"query": title, "fields": PAPER_FIELDS}
         )
@@ -619,9 +570,8 @@ class S2:
         has the paper. They come as many at a time as are there before S2 has to be
         asked for the next.
 
-        The links of many papers come in one request where that brings all of them, and
-        are kept as the answers to the requests for one paper each. So whatever S2 has
-        answered is not asked for again, whichever papers are asked for next."""
+        What comes in one request for many papers is kept as the answers for one paper
+        each, so that the next call may ask for them in any other company."""
         packs = _Packs(
             links for links in asked if self._kept_page(links, limit) is None
         )
@@ -629,7 +579,7 @@ class S2:
         there: list[tuple[Links, list[S2Paper]]] = []
         for links in asked:
             page = pages.pop(links, None) or self._kept_page(links, limit)
-            goes_on = page and page.get("next") and limit > _PAGE
+            goes_on = page and page.get("next") and limit > _LINKS_PER_PAGE
             if there and (page is None or goes_on):
                 yield there
                 there = []
@@ -643,11 +593,9 @@ class S2:
             yield there
 
     def _kept_page(self, links: Links, limit: int) -> _LinkPage | None:
-        """The first page of these links, if it is in the cache."""
         return cast("_LinkPage | None", self._kept(_page_request(links, 0, limit)))
 
     def _ask_together(self, pack: Sequence[Links]) -> list[_Linked | None]:
-        """What S2 has of each paper of a pack; nothing at all if that is too much."""
         way = pack[0].way
         fields = [_COUNT[way], *(f"{way}.{name}" for name in LINKED_FIELDS.split(","))]
         ids = [links.paper for links in pack]
@@ -660,7 +608,6 @@ class S2:
             return []
 
     def _read(self, links: Links, limit: int, page: _LinkPage | None) -> list[S2Paper]:
-        """Page through the links of one paper, from the first page if that is here."""
         papers: list[S2Paper] = []
         got = 0
         while got < limit:
@@ -684,9 +631,8 @@ class S2:
 
 
 def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:
-    """Every record of a paper and every profile of an author in the answers cached
-    there, whatever request brought it. The same one may come up more than once, with
-    different fields."""
+    """Every record in the answers kept there, whatever request brought it. The same
+    paper or author may come up more than once, with different fields."""
     for path in sorted(cache_dir.glob("*.json")):
         answer = saved_json(path)
         rows = [answer]
@@ -703,13 +649,11 @@ def cached_records(cache_dir: Path) -> Iterator[S2Paper | S2Profile]:
                     yield record
 
 
-# -- checking the key --------------------------------------------------------
 def check(world: World) -> int:
-    """Say whether S2 accepts the key, and if not, why."""
     key, _ = load_api_key(world)
     if not key:
-        # A survey makes thousands of requests; the keyless pool answers
-        # most of them 429.
+        # S2 answers without a key too, but too often with 429 for a survey, which makes
+        # thousands of requests.
         warn(f"FAIL: no S2 API key in $S2_API_KEY or {key_file(world)}.{KEY_HELP}")
         return 1
     try:

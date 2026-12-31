@@ -1,9 +1,7 @@
-"""The commands of survey.py: what each is called, takes, and runs.
+"""The command line of survey.py.
 
 What a command works on is positional, DIR first; what adds to it or narrows it is a
-flag, even where it takes one of several to do anything. The work, and the wording of
-what is said, is in the other modules, except for `init`, which is all about its flags.
-Nothing there knows the command line, but for `next_step`, which names a command.
+flag, even where it takes one of several to do anything.
 """
 
 from __future__ import annotations
@@ -39,12 +37,11 @@ if TYPE_CHECKING:
 
 
 class _Args(Protocol):
-    """What the command line gives; each command has its own part of it."""
+    """A command has only the attributes that its own arguments set."""
 
     run: Callable[[_Args, World], int]
     usage: argparse.ArgumentParser
     dir: Path
-    # init
     question: str
     scope: str
     years: Years | None
@@ -54,7 +51,6 @@ class _Args(Protocol):
     facets: list[str]
     grades_hold: bool
     threads: list[str]
-    # seed, trace
     queries: list[str]
     ids: list[str]
     titles: list[str]
@@ -63,7 +59,6 @@ class _Args(Protocol):
     limit: int
     direction: Literal["backward", "forward", "both"]
     max_cite: int
-    # show, set-aside
     what: list[str]
     title: tuple[str, ...]
     not_title: tuple[str, ...]
@@ -73,9 +68,7 @@ class _Args(Protocol):
     top: int
     reviewed: bool
     early: bool
-    # status
     provenance: bool
-    # note, brief, note-find, check-notes, atlas-diff, repos
     web: bool
     check: bool
     focus: str
@@ -109,23 +102,19 @@ def _years(text: str) -> Years:
         raise argparse.ArgumentTypeError(msg) from e
 
 
-# -- init ----------------------------------------------------------------------------
 def _split(spec: str, mark: str) -> tuple[str, str | None]:
-    """What stands before the mark and after it: None when there is no mark, which
-    leaves that part as it is, and "" when there is nothing after it."""
     name, marked, rest = spec.partition(mark)
     return name.strip(), rest.strip() if marked else None
 
 
 def _extended(config: Config, args: _Args) -> Config:
-    """`config` with what the flags add to it. A repeated name replaces."""
     errors: list[str] = []
     fields = dict(config.fields)
     for spec in args.fields:
         name, help_text = _split(spec, ":")
         if not name:
             errors.append(f"--field {spec!r}: want NAME[:HELP]")
-        old = fields.pop(name, "")  # a replaced field moves to the end
+        old = fields.pop(name, "")
         fields[name] = old if help_text is None else help_text
     facets = dict(config.facets)
     for spec in args.facets:
@@ -140,7 +129,7 @@ def _extended(config: Config, args: _Args) -> Config:
     for spec in args.threads:
         tid, rest = _split(spec, ":")
         name, sub = _split(rest or "", ":")
-        # An ID goes into lines where a space, '#' and '-' have a meaning.
+        # In the lines that triage and note-set read, ' ', '#' and '-' have a meaning.
         if not re.fullmatch(r"\w[\w.-]*", tid):
             form = "ID:NAME[:SUBTITLE], ID of letters and digits"
             errors.append(f"--thread {spec!r}: want {form}")
@@ -202,7 +191,6 @@ def _init(args: _Args, world: World) -> int:
     return 0
 
 
-# -- the other commands --------------------------------------------------------------
 def _seed(args: _Args, world: World) -> int:
     if not (args.queries or args.ids or args.titles or args.terms or args.narrow):
         args.usage.error("give at least one --query, --terms, --id or --title")
@@ -276,7 +264,6 @@ def _open(args: _Args, world: World) -> Survey:
 
 
 def parser() -> argparse.ArgumentParser:
-    """The whole command line. What it returns has the function to run as `run`."""
     ap = argparse.ArgumentParser(
         prog="survey.py",
         usage="survey.py COMMAND DIR ...",
@@ -738,7 +725,6 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str], world: World) -> int:
-    """Run one command. Returns the exit code."""
     args = cast("_Args", cast("object", parser().parse_args(argv)))
     try:
         return args.run(args, world)
@@ -751,13 +737,12 @@ def main(argv: list[str], world: World) -> int:
 
 
 def _run() -> int:
-    """Run the command that was typed. When what reads its output stops early, as `head`
-    does, it ends without a traceback, and with 1, as it may not have been done."""
     try:
         code = main(sys.argv[1:], World())
         _ = sys.stdout.flush()
     except BrokenPipeError:
-        # Python flushes once more as it ends, so give it a place to write to.
+        # What read the output stopped early, as `head` does. Python flushes once more
+        # as it ends, which would fail again.
         _ = os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
     return code
