@@ -32,9 +32,12 @@ and undone alone.
 - Look for edge cases and ways to misuse an interface, and refine it until they
   cannot arise. A guard, option, message or paragraph for each is the last resort.
 - Everything needed to work on the code is in the code and tests. What must stay
-  true is a test. A comment says only what neither can show, such as what an
-  interface promises or why something looks odd. What was tried and rejected is in
-  the commit message.
+  true is a test. A comment or docstring says only what neither can show: what an
+  interface promises, or a cause outside the repo, with a link. What was tried and
+  rejected is in the commit message.
+- Reread each new or changed one in the finished file, without the diff. It says what
+  is, not what was: delete it if it repeats the code, tells history, or depends on
+  knowing what changed. If it excuses a workaround, fix the code.
 - Prose is a cost too. A doc or comment is not a requirement: challenge it, and
   delete what is stale, repeated, or explains a case that a better design would not
   have. If an interface takes long to explain, change the interface.
