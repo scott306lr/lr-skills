@@ -1,0 +1,6 @@
+{
+  "name": "prior-art",
+  "description": "Survey how widely adopted systems solve a design problem before you build it: the convention, who departs from it and why, and what your plan lacks.",
+  "author": { "name": "scott306lr" },
+  "license": "MIT"
+}
