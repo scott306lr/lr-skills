@@ -11,6 +11,4 @@ The tests of the plugins must keep passing.
 - Which other skills belong here, if any? All of this repo is public.
 
 # Next
-- Use `next` and `paper-survey` from here, and drop `next` from the setup repo (waiting for the survey
-  that runs on the installed copy).
 - A survey that the user judges: see `plugins/paper-survey/PLAN.md`.
