@@ -21,7 +21,6 @@ ROUTING = record("k2", "Second keep paper about routing")
 
 
 def rewrite(note: Path, *changes: tuple[str, str]) -> None:
-    """Edit a note as a reader does."""
     text = note.read_text(encoding="utf-8")
     for old, new in changes:
         assert old in text
@@ -41,7 +40,6 @@ def fill(note: Path, *but: str) -> None:
 
 @pytest.fixture
 def noted(folder: Folder) -> Folder:
-    """Two papers in the survey with an empty note each."""
     folder.enter(EXPERTS, ROUTING, grade=4)
     _ = folder.run("note")
     return folder
@@ -49,14 +47,12 @@ def noted(folder: Folder) -> Folder:
 
 @pytest.fixture
 def read(noted: Folder) -> Folder:
-    """The same, and the first note is filled in but for its main result."""
     note = noted.note("k1")
     _ = noted.edit(note.stem, "pass=2", "thread=A", "guarantee=lossy")
     fill(note, "Main result")
     return noted
 
 
-# -- scaffolding ---------------------------------------------------------------------
 def test_a_note_asks_what_the_survey_asks(noted: Folder) -> None:
     text = noted.note("k1").read_text(encoding="utf-8")
     assert "## Survey fields\n- **Setting** (models): \n- **Main result**: \n" in text
@@ -202,7 +198,7 @@ def test_a_note_that_names_no_paper_is_taken_for_the_one_it_is_called_after(
 ) -> None:
     rewrite(noted.note("k1"), ("s2id: k1", "s2id:"))
     assert "0 note(s) created, 2 skipped" in noted.run("note").out
-    # It is the note of one paper only.
+    # k3 would have the same name, and gets a note of its own.
     noted.enter(record("k3", "Keep another paper"), grade=4)
     assert "1 note(s) created, 2 skipped" in noted.run("note").out
     assert noted.note("k3").stem == "@lovelace2025keepb"
@@ -283,7 +279,6 @@ def test_notes_can_be_asked_for_by_the_start_of_an_id_all_or_none(
     assert len(list(notes.glob("@*.md"))) == 2
 
 
-# -- check ---------------------------------------------------------------------------
 QUESTIONS = """'Category', 'Context', 'Correctness', 'Contribution', 'Clarity', \
 'Grade rationale', 'Summary', 'Figures/tables', 'References', 'Problem', 'Claim', \
 'Evidence', 'Limitations', 'Verdict', 'Setting', 'Main result', 'Code'"""
@@ -346,7 +341,6 @@ def test_check_asks_an_old_note_only_what_it_asked(folder: Folder) -> None:
     _ = note.write_text(OLD_NOTE, encoding="utf-8")
     blank = "no answer to 'Correctness', 'Clarity', 'Decision rationale'\n"
     assert f"{note.stem}: {blank}" in folder.run("check-notes", code=1).out
-    # When nobody has begun to read it, it is only named.
     untouched = OLD_NOTE.replace(" Said.", "").replace("**Partly.**\n", "")
     unread = untouched.replace("pass: 2", "pass: 1", 1)
     _ = note.write_text(unread, encoding="utf-8")
@@ -364,7 +358,6 @@ def test_check_fails_when_there_is_no_note(folder: Folder) -> None:
 
 
 def complete(folder: Folder) -> None:
-    """Answer the last question of the first note."""
     fill(folder.note("k1"), "nothing else")
 
 
@@ -384,7 +377,6 @@ def test_check_fails_while_a_note_is_unread_and_records_the_others(
         (2, "A"),
         (1, "B"),
     ]
-    # Of a note that a reader left half-way it says what is missing.
     fill(unread, "Setting")
     assert f"  {unread.stem}: no answer to 'Setting'\n" in (
         read.run("check-notes", code=1).out
@@ -446,20 +438,18 @@ def test_a_text_by_hand_is_kept_and_its_paper_gets_a_note(
 ) -> None:
     folder.enter(EXPERTS, grade=4)
     _ = folder.run("note")
-    own = folder.note("k1")  # the name that a note of this paper would have
+    own = folder.note("k1")
     text = f"{start}# My own write-up\n\n## Claim\n\nIt holds.\n"
     _ = own.write_text(text, encoding="utf-8")
     out = folder.run("check-notes", code=1).out
     assert f"{own.stem}: no frontmatter. Move its text into the note that" in out
     assert "not read yet" not in out
-    # The note to move the text to is made beside it, and is the only one to be read.
     out = folder.run("note").out
     assert "1 note(s) created, 0 skipped" in out
     assert folder.note("k1").stem == f"{own.stem}b"
     assert own.read_text(encoding="utf-8") == text
     assert f"in no brief: {own.stem.removeprefix('@')}b\n" in out
     assert "0 note(s) created, 1 skipped" in folder.run("note").out
-    # Once the text is moved and the file deleted, as the check says, all is well.
     moved = folder.note("k1")
     _ = folder.edit(moved.stem, "pass=2", "thread=A", "guarantee=lossy")
     fill(moved)
@@ -657,7 +647,6 @@ def test_a_brief_has_the_notes_of_papers_merged_away(noted: Folder) -> None:
     assert f"\n- thread A: {noted.note('k1').name}, " in noted.run("brief", "A").out
 
 
-# -- set -----------------------------------------------------------------------------
 def test_set_changes_only_the_frontmatter(noted: Folder) -> None:
     note = noted.note("k1")
     before, body = note.read_text(encoding="utf-8").split("\n---\n", 1)
@@ -675,7 +664,7 @@ def test_set_changes_only_the_frontmatter(noted: Folder) -> None:
 
 def test_set_knows_the_fields_a_note_has_and_those_it_may_lack(noted: Folder) -> None:
     note = noted.note("k1")
-    # An old note has no line for `short`, and someone gave this one a field of theirs.
+    # Not every note has a line for `short`, and people add fields of their own.
     rewrite(note, ("short: ", "mine: a\nshirt: "))
     _ = noted.edit(note.stem, "short=MoE", "mine=b")
     text = note.read_text(encoding="utf-8")
@@ -771,10 +760,8 @@ def test_set_writes_nothing_when_a_line_is_wrong(noted: Folder) -> None:
     assert noted.files() == before
 
 
-# -- the brief for a reader ----------------------------------------------------------
 @pytest.fixture
 def assigned(folder: Folder) -> Folder:
-    """Three papers on two threads, each with a note."""
     rule = "guarantee=lossless,lossy:Lossless iff the output distribution is exact."
     aims = ("--scope", "LLMs only", "--target", "Qwen3.5-35B-A3B")
     _ = folder.run("init", *aims, "--criterion", "Has code", "--facet", rule)
@@ -902,7 +889,6 @@ def test_there_is_no_brief_without_something_to_read(assigned: Folder) -> None:
     assert "no note on thread B is left to fill in" in done.err
 
 
-# -- find ----------------------------------------------------------------------------
 def test_a_note_is_found_by_short_name_or_title(folder: Folder) -> None:
     folder.enter(
         record("k1", "VIA-SD: Verification via Intra-Model Routing"),

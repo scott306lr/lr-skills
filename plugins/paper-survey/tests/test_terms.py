@@ -18,7 +18,6 @@ TERMS = ("--terms", "code smell, bad smell")
 
 
 def field(count: int) -> list[Record]:
-    """So many papers, each of a day of its own. The older one is cited more."""
     days = [
         f"{y}-{m:02}-{d:02}"
         for y in range(2010, 2030)
@@ -32,7 +31,6 @@ def field(count: int) -> list[Record]:
 
 
 def asked_for(outside: Outside) -> list[str]:
-    """The query of each request for papers with some terms."""
     bulk = (address.partition("?") for address in outside.asked)
     return [parse_qs(q)["query"][0] for path, _, q in bulk if path.endswith("/bulk")]
 
@@ -99,7 +97,6 @@ def test_terms_that_are_too_wide_can_be_narrowed(
     assert held in folder.run("status").out
     assert "&year=1990-" in outside.asked[-1]
 
-    # Later it is made again.
     _ = folder.judge("p0 1", "q0 1", "q1 1", "q2 1")
     outside.clock += DAY
     again = commands_in(folder.run("status").out)[-1][2:]
@@ -114,7 +111,7 @@ def test_a_survey_that_was_narrowed_for_nothing_is_mended(
     outside.hits["smells"] = papers[:3]
     outside.holding[SMELLS], outside.holding[NARROWED] = papers, papers[:1]
     _ = folder.run("seed", "--query", "smells", *TERMS)
-    # As a version did that took a second thing without a look at what it keeps out.
+    # As some surveys on disk have it: the second thing keeps out what the query found.
     (query, wide) = folder.meta()["searches"]
     both = {"terms": [["code smell", "bad smell"], ["data set", "corpus"]]}
     told = {**cast("Record", wide["wide"]), **both}
@@ -266,7 +263,6 @@ def test_what_the_queries_found_shows_whether_the_terms_fit(
     out = folder.run("seed", "--query", "smells", *TERMS).out
     assert "  3 of the 4 papers that the queries found are among these\n" in out
     assert "the terms are too wide: leave out the name that most have" in out
-    # So they do when the terms were mended.
     outside.holding['("code smell")'] = papers[:2]
     out = folder.run("seed", "--terms", "code smell").out
     assert "  2 of the 4 papers that the queries found are among these\n" in out
@@ -296,7 +292,6 @@ def test_what_a_query_found_counts_whatever_brought_it_first(
     told = "  2 of the 2 papers that the queries found are among these\n"
     assert told in folder.run("seed", *TERMS).out
     assert told in folder.run("seed", *TERMS).out
-    # A merge keeps it, whichever record the query returned.
     _ = folder.run("merge", "p2", "p0")
     assert told in folder.run("seed", *TERMS).out
 
@@ -304,7 +299,7 @@ def test_what_a_query_found_counts_whatever_brought_it_first(
 def test_the_name_that_brings_too_much_stands_out(
     folder: Folder, outside: Outside
 ) -> None:
-    # S2 goes by the stems of words.
+    # S2 goes by the stems of words, so it finds these for `drafter`.
     law = {"title": "Drafting law", "abstract": None}
     drafts = [{**paper, **law, "citationCount": 1} for paper in field(1001)]
     ours = [record(f"o{n}", f"Speculative-decoding {n}", cites=11) for n in range(3)]
@@ -325,14 +320,14 @@ def test_other_terms_take_back_what_nobody_needed(
     outside.citations["p0"] = [other[4]]
     asked_for_by_title = ("--title", "Off topic 5")
     _ = folder.run("seed", "--terms", "drafter")
-    # A slip finds nothing, and costs nothing.
-    assert "are out" not in folder.run("seed", "--terms", "darfter").out
+    slip = "darfter"
+    assert "are out" not in folder.run("seed", "--terms", slip).out
     assert len(folder.papers()) == 9
     _ = folder.run("seed", "--query", "speculation", "--id", "10.1/x1")
     _ = folder.run("seed", *asked_for_by_title)
     _ = folder.judge("x3 1", "p0 4", "x0 - A")
     _ = folder.run("trace")
-    # The same terms later may leave papers out that wait to be judged.
+    # S2 may have fewer papers for the same terms later.
     outside.clock += DAY
     outside.holding['("drafter")'] = [*other[:6], *field(2)]
     assert "are out" not in folder.run("seed", "--terms", "drafter").out
@@ -384,7 +379,6 @@ def test_a_wide_search_may_find_nothing(folder: Folder, outside: Outside) -> Non
     out = folder.run("seed", *again[2:]).out
     none = 'no paper has "code smell" or "bad smell"'
     assert f"key terms: {none} (years 1990-). Each is looked for as a phrase." in out
-    # It does not ask for what was just done.
     assert "--terms" not in folder.run("status").out
     looked = f"looked for up to 2027-01-15, from the years 1990-, but {none}\n"
     assert looked in folder.run("status").out
@@ -424,7 +418,6 @@ def test_before_the_first_grade_the_frontier_goes_by_the_terms_too(
     assert folder.listed("frontier") == ["a2", "a1"]
 
 
-# -- S2 does not always answer --------------------------------------------------------
 def test_a_stop_costs_only_what_was_not_answered(
     folder: Folder, outside: Outside
 ) -> None:
@@ -450,10 +443,7 @@ def test_a_wide_search_that_s2_refuses_does_not_undo_the_queries(
     assert set(folder.papers()) == {"p0"}
 
 
-# -- what is new since ----------------------------------------------------------------
 def finished(folder: Folder) -> list[Record]:
-    """A survey whose search is done: twenty traced papers of grade 4, which its wide
-    search returned and then a query."""
     papers = [record(f"on{n}", f"On code smells {n}") for n in range(20)]
     folder.outside.holding[SMELLS] = papers
     folder.outside.hits["smells"] = papers
@@ -504,7 +494,6 @@ def test_a_later_search_without_news_moves_the_day(
     assert len(commands_in(out)) == 1
 
 
-# -- the end of the search ------------------------------------------------------------
 def test_a_survey_that_a_human_ended_can_be_brought_up_to_date(folder: Folder) -> None:
     folder.outside.holding[SMELLS] = field(1)
     folder.enter(*field(1), grade=4, **TRACED)

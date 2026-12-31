@@ -1,5 +1,5 @@
-"""The answers of S2 and arXiv that the folders people have already hold. They are from
-before S2 was asked for dates."""
+"""Pins the names of the files in `.cache`: surveys on disk hold their answers under
+them, and those lack the dates."""
 
 from __future__ import annotations
 
@@ -42,6 +42,6 @@ def test_a_survey_goes_on_from_the_answers_it_holds(folder: Folder) -> None:
     folder.cache(MATCH, {"data": [undated("me", MEDUSA)]})
     _ = folder.run("trace")
     assert folder.edges() == [("c1", "p1"), ("p1", "hy"), ("p1", "me")]
-    # But for the dates, which came later: once for what each command brought.
+    # For the dates alone, once for what each command brought.
     assert len(folder.outside.asked) == 2
     assert all("?fields=publicationDate" in each for each in folder.outside.asked)

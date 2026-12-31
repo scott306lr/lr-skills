@@ -15,8 +15,6 @@ if TYPE_CHECKING:
 
 
 class Map:
-    """A survey of two mapped papers, k2 citing k1, and the atlas made from it."""
-
     def __init__(self, folder: Folder) -> None:
         self.folder: Folder = folder
         folder.enter(
@@ -35,7 +33,6 @@ class Map:
         _ = folder.run("note-set", stdin=lines)
 
     def build(self, code: int = 0, **config: object) -> Result:
-        """Build the page with this atlas.json."""
         text = json.dumps(config, ensure_ascii=False)
         _ = (self.folder.dir / "atlas.json").write_text(text, encoding="utf-8")
         return self.folder.run("atlas", code=code)
@@ -50,7 +47,6 @@ class Map:
         return {work["key"]: work for work in self.data()["papers"]}
 
     def know_authors(self) -> None:
-        """Let S2 have said who wrote the two papers: Ada both, each with another."""
         ada = {"authorId": "1", "name": "Ada Lovelace"}
         alan = {"authorId": "2", "name": "Alan Turing"}
         grace = {"authorId": "3", "name": "Grace Hopper"}
@@ -66,7 +62,6 @@ def two(folder: Folder) -> Map:
     return Map(folder)
 
 
-# -- what the page holds -------------------------------------------------------------
 def test_works_are_placed_by_thread_and_date(two: Map) -> None:
     done = two.build(shape={"facet": "guarantee", "map": {"lossy": "diamond"}})
     assert "2 works in 2 lanes, 1 citation links" in done.out
@@ -86,7 +81,7 @@ def test_works_are_placed_by_thread_and_date(two: Map) -> None:
 def test_a_page_knows_its_survey_and_the_day(two: Map) -> None:
     _ = two.build()
     data = two.data()
-    assert data["id"] == "survey"  # what a browser keeps the reader's place under
+    assert data["id"] == "survey"  # the page keeps what a reader chose under it
     assert data["today"] == pytest.approx(2027 + 14.5 / 31 / 12)
 
 
@@ -102,8 +97,8 @@ def test_the_answers_in_a_note_are_on_the_page(two: Map) -> None:
     prompt = " — what must hold, strongest objection:"
     assert prompt in text
     text = text.replace(prompt, " — it needs a draft model")
-    # A field of the survey counts before a bullet of that name elsewhere.
-    text = text.replace("- **Claim**", "- **Setting**: elsewhere\n- **Claim**")
+    outside_the_survey_fields = "- **Setting**: elsewhere\n"
+    text = text.replace("- **Claim**", f"{outside_the_survey_fields}- **Claim**")
     _ = note.write_text(text, encoding="utf-8")
     _ = two.build()
     (work,) = [p for p in two.data()["papers"] if p["key"] == two.k1]
@@ -292,11 +287,11 @@ def test_a_note_without_a_paper_is_shown_as_it_is(two: Map) -> None:
     assert f"@{two.k1}: no paper of the survey has its s2id" in done.err
     work = two.works()[two.k1]
     assert work["title"] == "Keep paper about speculative experts"
-    assert work["date"] == "2024-02-05"  # as the note says
+    assert work["date"] == "2024-02-05"
     assert work["venue"] == "Preprint"
     assert work["authors"] == ["Ada Lovelace", "Alan Turing"]
     assert (work["grade"], work["read"]) == (0, True)
-    assert two.data()["papers"][-1] == work  # behind all that the program can rank
+    assert two.data()["papers"][-1] == work  # unranked, so last
     assert two.data()["edges"] == []
 
 
@@ -362,7 +357,7 @@ def test_a_paper_that_nobody_read_is_on_the_map_with_what_is_known(two: Map) -> 
     assert (works["k4"]["abstract"], works["k4"]["tldr"]) == ("", "A model's words.")
     assert work["fields"] == work["facets"] == {}
     assert ["k3", two.k1] in two.data()["edges"]
-    # Nothing is amiss with a paper for having no note.
+    # k3 and k4 have no note, which is no mistake.
     assert "no detail fields: @lovelace2024keep, @lovelace2024second\n" in done.err
 
 
@@ -392,7 +387,6 @@ def test_a_work_on_no_thread_has_a_lane_and_a_thread_without_works_has_none(
     assert two.works()[key]["thread"] == "A"
 
 
-# -- importance ----------------------------------------------------------------------
 def test_every_work_has_its_place_in_each_order_of_the_program(two: Map) -> None:
     old, new = record("k3", "Old", 2020), record("k4", "New", 2026)
     two.folder.enter(old, new, grade=4, thread="A")
@@ -413,7 +407,6 @@ def test_every_work_has_its_place_in_each_order_of_the_program(two: Map) -> None
         works = sorted(page["papers"], key=lambda work: work["rank"][order["id"]])
         assert [w["key"] for w in works] == [key_of.get(pid, pid) for pid in listed]
         assert [w["rank"][order["id"]] for w in works] == [1, 2, 3, 4, 5]
-    # What matters most comes first, and is open at first.
     assert page["papers"][0]["key"] == page["initial"] == "k5"
 
 
@@ -424,7 +417,7 @@ def test_every_work_has_its_place_in_each_order_of_the_program(two: Map) -> None
         ([5], 4, "All (3+)"),
         ([3, 3], 0, "All (3+)"),
         ([], 0, "All (3+)"),
-        ([2, 3], 0, "All"),  # there is a note on the 2
+        ([2, 3], 0, "All"),
     ],
 )
 def test_the_map_opens_at_the_papers_that_matter_most(
@@ -516,7 +509,7 @@ def test_a_page_needs_no_config(two: Map) -> None:
     _ = two.folder.run("atlas")
     data = two.data()
     assert (data["title"], data["eyebrow"]) == ("Survey atlas", "Q?")
-    assert data["initial"] == two.k2  # the newer of two that are equal
+    assert data["initial"] == two.k2  # newer than k1, and equal to it otherwise
     asked = ["Problem", "Setting", "Main result", "Claim", "Limitations"]
     assert data["detail"] == asked
 
@@ -551,7 +544,6 @@ STYLE_KEYS = "allowed: facet, label"
 @pytest.mark.parametrize(
     ("config", "mistakes"),
     [
-        # What the survey does not have.
         ({"initial": "no2026"}, [f"initial: {NO_WORK}"]),
         ({"shorts": {"no2026": "x"}}, ["shorts: 'no2026' is no note of the survey"]),
         ({"roles": {"no2026": "x"}}, ["roles: 'no2026' is no note of the survey"]),
@@ -600,7 +592,6 @@ STYLE_KEYS = "allowed: facet, label"
             {"ring": {**GUARANTEE, "solid": ["exact"], "dashed": ["exact"]}},
             [f"ring.solid[0]: {NO_VALUE}", f"ring.dashed[0]: {NO_VALUE}"],
         ),
-        # A key that the format does not have, or lacks.
         ({"titel": "x"}, ["atlas.json: no key 'titel' here (allowed: title, eyebrow,"]),
         (
             {"cards": {"insight": []}},
@@ -618,7 +609,6 @@ STYLE_KEYS = "allowed: facet, label"
             {"filters": [{"label": "x"}]},
             ["filters[0]: needs 'facet'"],
         ),
-        # A value of another kind.
         (
             {"title": ["x"], "cards": {"insights": "text"}},
             [
@@ -694,7 +684,6 @@ def test_what_is_written_of_a_paper_without_a_note_goes_by_its_id(two: Map) -> N
         "The third",
         "2023-11",
     )
-    # It holds when somebody reads the paper after all.
     _ = folder.run("note", whole)
     _ = two.build(shorts=short)
     assert two.works()[folder.note(whole).stem.removeprefix("@")]["short"] == "Mine"
@@ -754,7 +743,7 @@ def test_a_card_can_name_only_a_work_that_has_a_note(two: Map) -> None:
         {"shape": None, "filters": None, "cards": {"insights": None}},
         {"cards": {"open": [{**CARD, "refs": None}], "table": None}},
         {"cards": {"table": {"columns": ["n"], "rows": [{"cells": [12]}, {}]}}},
-        {"detail": ["setting", "Limit"]},  # found as an answer is, by how it starts
+        {"detail": ["setting", "Limit"]},  # by its start, in any case
     ],
 )
 def test_a_config_may_leave_things_out(two: Map, config: dict[str, object]) -> None:
@@ -847,10 +836,9 @@ def test_missing_views_are_named(two: Map) -> None:
         "Research groups: none found",
     ):
         assert title in out
-    assert "Possibilities" not in out  # only older summaries have them
+    assert "Possibilities" not in out  # only some summaries on disk have them
 
 
-# -- what the web says ---------------------------------------------------------------
 def test_the_page_has_what_the_web_says_as_it_was_written(two: Map) -> None:
     text = "# Web\n\n- [Docs](https://x.org), 2026-01-02. Reliability: high </script>\n"
     path = two.folder.dir / "web-sources.md"
@@ -858,7 +846,6 @@ def test_the_page_has_what_the_web_says_as_it_was_written(two: Map) -> None:
     done = two.build()
     assert two.data()["web"] == text.splitlines()[1:]  # the tab has the title
     assert "</script" not in data_block(two.page())
-    # Its sources are none of the works, nor is it a view that every survey has.
     assert "2 works in 2 lanes" in done.out
     assert "web" not in done.out.partition("standard views missing:")[2].lower()
 
@@ -880,14 +867,14 @@ def test_without_a_word_from_the_web_the_page_has_none(
     assert two.data()["web"] is None
 
 
-# -- the page itself -----------------------------------------------------------------
 def test_no_text_can_end_the_script_of_the_page_or_keep_it_open(two: Map) -> None:
     _ = two.build(lede="<!-- <script>")
     page = two.page()
-    assert "<" not in data_block(page)  # though the title of k2 has "</script>"
+    assert "<" not in data_block(page)
     assert two.works()[two.k2]["title"].endswith("routing</script>")
     assert two.data()["lede"] == "<!-- <script>"
-    assert "/*ATLAS_" not in page  # every placeholder is filled
+    placeholder = "/*ATLAS_"
+    assert placeholder not in page
 
 
 def test_a_page_holds_every_style_and_module(two: Map) -> None:
@@ -901,17 +888,15 @@ def test_a_page_holds_every_style_and_module(two: Map) -> None:
     }
     styles = [name for name in places if name.endswith(".css")]
     modules = [name for name in places if name.endswith(".js")]
-    # The other styles add to the base. All but the first four, which know
-    # nothing of the page, use what the core defines, and boot.js starts it.
+    # base.css is what the other styles add to. Only four modules do without core.js.
     assert min(styles, key=places.__getitem__) == "base.css"
     in_order = sorted(modules, key=places.__getitem__)
     assert in_order[4] == "core.js"
     assert in_order[-1] == "boot.js"
 
 
-def test_every_page_credits_semantic_scholar(two: Map) -> None:
+def test_every_page_credits_semantic_scholar_without_its_script(two: Map) -> None:
     _ = two.build(footer="Mine")
-    # In the markup itself, so that nobody has to write it and no script to run.
     markup, _, _ = two.page().partition("<script>")
     credit = '<a href="https://www.semanticscholar.org/">Semantic Scholar</a>'
     assert f"Paper data from {credit}" in markup
@@ -955,7 +940,7 @@ def test_a_published_page_can_be_compared(two: Map, tmp_path: Path) -> None:
     publish()
     assert changes() == "no data changes\n"
     now = published.read_text(encoding="utf-8")
-    assert '"tables":{},' in now  # which a page from before these does not have
+    assert '"tables":{},' in now  # a page on disk may lack it
     _ = published.write_text(now.replace('"tables":{},', ""), encoding="utf-8")
     assert changes() == "no data changes\n"
     card = {"title": "t", "body": "b"}
@@ -988,7 +973,7 @@ def test_cards_and_tables_are_compared_with_a_page_that_has_them_or_not(
         return Path(shutil.copy(two.folder.dir / "atlas.html", tmp_path / name))
 
     none = published("none.html", 0, "")
-    # As a page from before these has it.
+    # A page on disk may lack both.
     text = none.read_text(encoding="utf-8")
     for name in ("cards", "tables"):
         text = text.replace(f'"{name}":{{}},', "")
@@ -1023,7 +1008,6 @@ def test_only_atlas_pages_can_be_compared(two: Map, tmp_path: Path) -> None:
         assert done.err == f"{page} is no page that atlas built\n"
 
 
-# -- cards from the summary ----------------------------------------------------------
 SUMMARY = """# Survey
 
 ## Possibilities the survey opens
@@ -1051,7 +1035,6 @@ A remark right after the list.
 
 
 def summarized(two: Map, **cards: object) -> Result:
-    """Build the atlas of a survey with this summary and these cards by hand."""
     _ = (two.folder.dir / "SUMMARY.md").write_text(SUMMARY, encoding="utf-8")
     return two.build(cards=cards)
 
@@ -1146,11 +1129,10 @@ def test_cards_written_by_hand_count_before_the_summary(two: Map) -> None:
     assert cards["open"] == cards["insights"] == [mine]
     assert len(cards["possibilities"]) == 2
     assert "cards.open in atlas.json is shown, not the list in SUMMARY.md" in done.err
-    # As from a list that an older version copied into atlas.json.
-    older = [
+    copied = [
         {"title": "Divergence on one harness", "body": "Nobody has done it."},
         {"title": "Batch regime", "body": "untested above 16.", "refs": [two.k1]},
     ]
-    assert "atlas.json is shown" not in summarized(two, open=older).err
-    older[1]["body"] = "tested up to 32 by now."
-    assert "atlas.json is shown" in summarized(two, open=older).err
+    assert "atlas.json is shown" not in summarized(two, open=copied).err
+    copied[1]["body"] = "tested up to 32 by now."
+    assert "atlas.json is shown" in summarized(two, open=copied).err

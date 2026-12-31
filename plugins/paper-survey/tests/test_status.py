@@ -12,15 +12,15 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def folder(folder: Folder) -> Folder:
-    """A survey with its wide search made, the first on record."""
     folder.looked_wide()
     return folder
 
 
 KEEP = record("k1", "Keep paper number one with title")
+# With so many links it is asked for by itself, after the paper before it.
+LARGE = {**record("k2", "Keep two"), "referenceCount": 1500, "citationCount": 1500}
 
 
-# -- papers the user named -----------------------------------------------------------
 def test_status_names_a_paper_s2_does_not_have(frontier: Folder) -> None:
     named = {"2606.13705": "aaaa1111", "arXiv:2606.13705": "aaaa1111"}
     frontier.set_meta(must_include={**named, "2601.22484": None})
@@ -41,30 +41,26 @@ def test_a_named_paper_is_followed_through_a_merge(frontier: Folder) -> None:
     assert "1 paper(s) named by id; left out: 2606.13705." in out
 
 
-# -- where the search stands ----------------------------------------------------------
 def status_after(folder: Folder, *sources: int) -> str:
-    """What status says when these many sources were traced round by round."""
     rounds = [{"round": n, "sources": traced} for n, traced in enumerate(sources, 1)]
     folder.set_meta(traces=rounds)
     return folder.run("status").out
 
 
 def search(folder: Folder, query: str, *found: Record, limit: int = 100) -> str:
-    """What `seed` says of a search for up to `limit` of these papers."""
     folder.outside.hits[query] = list(found)
     return folder.run("seed", "--query", query, "--limit", limit).out
 
 
 def known(folder: Folder) -> list[Record]:
-    """Twenty papers worth tracing, all of them traced. When new searches return 10 of
-    them and no other, the search is done."""
+    """Twenty traced papers. The search is done once new searches return ten of them and
+    no other."""
     papers = [record(f"on{n}", f"On the question {n}") for n in range(20)]
     folder.enter(*papers, grade=4, **TRACED)
     return papers
 
 
 def off_topic(folder: Folder, count: int) -> list[Record]:
-    """So many papers that someone read and left out."""
     papers = [record(f"off{n}", f"Cucumbers {n}") for n in range(count)]
     folder.enter(*papers, grade=1)
     return papers
@@ -84,7 +80,6 @@ def test_status_counts_the_papers_of_each_thread(folder: Folder) -> None:
     folder.enter(record("k2", "One more case"), grade=3, thread="A")
     folder.enter(record("d1", "Left out"), grade=2, thread="B")
     folder.enter(record("k3", "Without a thread"), grade=3)
-    # The thread that nobody found a paper for is the one to see.
     rows = """\
   threads, each with its papers in the survey:
     A Alpha: 2, of them 1 of grade 4 and up
@@ -113,7 +108,6 @@ def test_a_search_is_saturated_once_new_searches_find_only_what_is_known(
     assert f"{stands}, and it takes 10\n" in out
     assert f"next: survey.py seed {folder.dir} --query ... " in out
     assert "found 9 of the 20" in search(folder, "one", *papers[:9])
-    # A paper counts once, however many searches return it.
     assert "found 9 of the 20" in search(folder, "two", *papers[:5])
     out = search(folder, "three", *papers[5:10])
     done = "SATURATED: none is left to trace, and since the last new paper of grade 4"
@@ -159,7 +153,7 @@ def test_a_search_made_again_is_no_new_one(folder: Folder) -> None:
     round 1, from 5 paper(s): 0
     """
     assert f"{steps}2 search(es): 0\n" in folder.run("status").out
-    # It is told all the same when it brings a paper, and only where it was made.
+    # One that is made again is told once it brings a new paper.
     _ = search(folder, "One", record("n1", "Came out since"), *papers[:9])
     assert f"{steps}3 search(es): 0\n" in folder.run("status").out
 
@@ -188,7 +182,7 @@ def test_a_paper_to_trace_takes_new_searches_after_it(folder: Folder) -> None:
     assert commands_in(out) == [["trace", str(folder.dir)]]
     assert "found 0 of the 21" in folder.run("trace").out
     assert "SATURATED: " in search(folder, "two", *papers)
-    # One of an older paper changes nothing but that it has to be traced.
+    # A paper found before these searches asks for no new ones.
     assert "not saturated: 1 paper(s)" in folder.judge("off1 4").out
     assert "SATURATED: " in folder.run("trace").out
 
@@ -255,7 +249,7 @@ def test_searches_for_another_question_prove_nothing(folder: Folder) -> None:
     again = folder.judge(*(f"{pid} 4" for pid in folder.papers())).out
     assert "new searches found 0 of the 20" in again
     assert "SATURATED" in search(folder, "two", *papers)
-    # In other words it is the question from before.
+    # --grades-hold: it is the same question in other words.
     _ = folder.run("init", "--question", "One more?", "--grades-hold")
     assert "SATURATED" in folder.run("status").out
 
@@ -342,8 +336,7 @@ def test_a_merge_changes_nothing_of_what_the_search_showed(
 
 def test_a_round_goes_the_ways_of_all_its_runs(folder: Folder) -> None:
     outside = folder.outside
-    large = {**record("k2", "Keep two"), "referenceCount": 1500, "citationCount": 1500}
-    folder.enter(KEEP, large, grade=4)
+    folder.enter(KEEP, LARGE, grade=4)
     outside.goes_down_for("k2")
     _ = folder.run("trace", "--direction", "forward", code=1)
     assert "round 1, cut short, forward only, from 1" in folder.run("status").out
@@ -354,9 +347,7 @@ def test_a_round_goes_the_ways_of_all_its_runs(folder: Folder) -> None:
 
 def test_a_round_that_was_cut_short_is_told_as_one(folder: Folder) -> None:
     outside = folder.outside
-    # With so many links it is asked for by itself, after the paper before it.
-    large = {**record("k2", "Keep two"), "referenceCount": 1500, "citationCount": 1500}
-    folder.enter(KEEP, large, grade=4)
+    folder.enter(KEEP, LARGE, grade=4)
     outside.references["k1"] = [record("r1", "A reference")]
     outside.goes_down_for("k2")
     _ = folder.run("trace", code=1)
@@ -368,8 +359,7 @@ def test_a_round_says_how_many_of_its_papers_were_named_however_it_ends(
     folder: Folder,
 ) -> None:
     outside = folder.outside
-    large = {**record("k2", "Keep two"), "referenceCount": 1500, "citationCount": 1500}
-    folder.enter(KEEP, large, grade=4)
+    folder.enter(KEEP, LARGE, grade=4)
     outside.references["k1"] = [record("r1", "A reference")]
     outside.goes_down_for("k2")
     _ = folder.run("trace", "--from", "k1", "k2", code=1)
@@ -438,12 +428,11 @@ def test_nothing_is_saturated_over_papers_that_were_left_unread_early(
     said = "again and no other, but papers were left unread without leave of the stop "
     said += "rule"
     assert f"{said}\n" in out
-    # The human chose that, so the survey goes on to its reading.
+    # The human chose that, so the reading comes next.
     assert commands_in(out) == [["show", str(frontier.dir), "survey", "--to-read"]]
     coverage = frontier.run("status", "--provenance").out
     assert "- **Saturation:** not saturated: none is left to trace" in coverage
     assert f"{said}.\n" in coverage
-    # Whoever reads them after all has the claim back.
     out = frontier.judge("aaaa1111 1", "aaaa2222 1", "bbbb3333 1").out
     assert "SATURATED" in out
 
@@ -453,7 +442,7 @@ def test_nothing_is_saturated_over_papers_that_were_left_unread_early(
     [
         ({"read_in_a_row": 96, "enough_in_a_row": 96}, "SATURATED"),
         ({"read_in_a_row": 95, "enough_in_a_row": 96}, "not saturated"),
-        # From before the stop rule, by the ties to the survey.
+        # a rule by the ties to the survey, which has no row
         ({"max_conn": 1}, "not saturated"),
     ],
 )
@@ -481,7 +470,6 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
     traced = "1 of 2 papers of grade 4 and up traced both ways"
     assert f"  tracing: {traced}\n" in folder.run("status").out
     folder.enter(record("k3", "A hub"), grade=4, hub_skipped=9000)
-    # One that was traced and has a lower grade by now is not told of.
     folder.enter(record("d1", "Near it"), grade=2, reference_list="none", **TRACED)
     assert "reference list" not in folder.run("status").out
     # A hub that was named after all is traced like any other.
@@ -492,7 +480,7 @@ def test_status_says_how_many_papers_were_traced(folder: Folder) -> None:
 
 
 def test_status_says_how_many_papers_have_no_reference_list(folder: Folder) -> None:
-    # These rounds only counted them.
+    # Rounds on disk may have only the number of such papers.
     traced = [KEEP, *(record(f"m{n}", f"More {n}") for n in range(9))]
     folder.enter(*traced, grade=4, **TRACED)
     folder.enter(record("k2", "Never traced"), grade=4)

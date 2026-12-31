@@ -1,6 +1,3 @@
-"""What the tests stand on: a fake of everything outside, and a survey folder that is
-used the way a person uses it, by running survey.py and reading the files."""
-
 from __future__ import annotations
 
 import io
@@ -29,12 +26,13 @@ SCRIPTS = SKILL / "scripts"
 SURVEY_PY = SCRIPTS / "survey.py"
 KEY = "k" * 40
 NOT_FOUND = 404
-# What Semantic Scholar returns at most to one request for the links of many papers.
+# https://api.semanticscholar.org/api-docs/graph: the first two hold for one batch
+# request, the third for a page of a bulk search.
 MOST_BYTES = 10_000_000
 MOST_CITATIONS = 9999
 BULK_PAGE = 1000
 CROSSREF = "api.crossref.org/works"
-TRACED = {"traced_back": True, "traced_fwd": True}  # of a paper, for `Folder.enter`
+TRACED = {"traced_back": True, "traced_fwd": True}
 
 
 def record(
@@ -47,7 +45,7 @@ def record(
     date: str | None = None,
     by: str = "Ada Lovelace",
 ) -> Record:
-    """A paper as Semantic Scholar sends it. A `date` goes before the year."""
+    """A paper as Semantic Scholar sends it."""
     ids = {"ArXiv": arxiv, "DOI": doi}
     return {
         "paperId": pid,
@@ -65,7 +63,6 @@ def record(
 
 
 def undated(pid: str, title: str, year: int = 2025, arxiv: str = "") -> Record:
-    """A paper as the program held it before it asked for dates."""
     paper = record(pid, title, year, arxiv)
     del paper["publicationDate"]
     return paper
@@ -76,28 +73,26 @@ class Outside:
     in what they hold, hand `world` to a command, then look at what it did."""
 
     def __init__(self, home: Path) -> None:
-        self.papers: dict[str, Record] = {}  # by any id S2 is asked for
+        self.papers: dict[str, Record] = {}  # by any id that S2 takes
         self.hits: dict[str, list[Record]] = {}  # by search query
-        # What holds some terms, by the query that has them.
-        self.holding: dict[str, list[Record]] = {}
-        self.totals: dict[str, int] = {}  # what S2 says of how many, when it is off
+        self.holding: dict[str, list[Record]] = {}  # by bulk query
+        self.totals: dict[str, int] = {}  # by bulk query, when S2's count is off
         self.titles: dict[str, Record] = {}  # S2's best match, by title asked for
         self.references: dict[str, list[Record]] = {}  # by paperId
         self.citations: dict[str, list[Record]] = {}
         self.withheld: set[str] = set()  # papers whose links it counts and keeps back
         self.overcounted: set[str] = set()  # those with one link less than it counts
         self.authors: dict[str, Record] = {}  # by authorId
-        # What Crossref has: by DOI in lower case, the entries of the reference list, or
-        # None when the publisher sent none.
+        # By DOI in lower case: its reference list, None when the publisher sent none.
         self.deposited: dict[str, list[dict[str, str]] | None] = {}
         self.pages: dict[str, str] = {}  # arXiv HTML, by arXiv id
-        self.sites: dict[str, Mapping[str, object]] = {}  # any other address
+        self.sites: dict[str, Mapping[str, object]] = {}  # by any other address
         self.garbled: set[str] = set()  # addresses that answer with something else
         self._broken: dict[str, Iterator[Callable[[], Exception]]] = {}
         self._meanwhile: dict[str, Callable[[], object]] = {}
-        self.asked: list[str] = []  # every address, in order
-        self.posted: list[str] = []  # the ids of the last request for many
-        self.sent: Mapping[str, str] = {}  # the headers of the last request
+        self.asked: list[str] = []
+        self.last_batch: list[str] = []
+        self.last_headers: Mapping[str, str] = {}
         self.waits: list[float] = []
         self.clock: float = 1_800_000_000.0
         self.env: dict[str, str] = {}
@@ -148,7 +143,7 @@ class Outside:
         self, address: str, data: bytes | None, headers: Mapping[str, str]
     ) -> bytes:
         self.asked.append(address)
-        self.sent = headers
+        self.last_headers = headers
         path, _, query = address.partition("?")
         self._check(path)
         if path.startswith("arxiv.org/html/"):
@@ -168,7 +163,7 @@ class Outside:
         return json.dumps(self._s2(s2_path, asked, data)).encode()
 
     def _crossref(self, asked: dict[str, str]) -> Record:
-        """The works of a request with so many filters, in an order of its own."""
+        """Crossref answers in an order and a letter case of its own."""
         filters = [each.partition(":") for each in asked["filter"].split(",")]
         if any(kind != "doi" or doi[:3] != "10." for kind, _, doi in filters):
             raise refusal(400)
@@ -180,8 +175,7 @@ class Outside:
         return {"status": "ok", "message": {"items": items[: int(asked["rows"])]}}
 
     def _linked(self, ids: list[str], ways: Collection[str]) -> list[Record | None]:
-        """Papers with their links, as S2 sends them: at most so many citations in all,
-        and it says nothing when it leaves some out."""
+        """At most so many citations in all. S2 does not say when it leaves some out."""
         room = MOST_CITATIONS
         records: list[Record | None] = []
         for pid in ids:
@@ -211,7 +205,7 @@ class Outside:
     def _s2(self, path: str, asked: dict[str, str], data: bytes | None) -> object:
         if data:
             ids = cast("dict[str, list[str]]", json.loads(data))["ids"]
-            self.posted = ids
+            self.last_batch = ids
             if path == "/author/batch":
                 return [self.authors.get(i) for i in ids]
             fields = asked["fields"].split(",")
@@ -256,7 +250,7 @@ def _part(
 
 
 def _bulk(papers: list[Record], sort: str) -> Record:
-    """The first page of a bulk search. A paper without what it is sorted by is last."""
+    """S2 puts papers without the field that it sorts by at the end."""
     field, _, way = sort.partition(":")
     if way != "desc":
         raise refusal(400)
@@ -291,7 +285,6 @@ def commands_in(text: str) -> list[list[str]]:
 
 
 def check_command(argv: list[str]) -> None:
-    """Fail the test when survey.py does not take these arguments."""
     try:
         _ = cli.parser().parse_args(argv)
     except SystemExit:
@@ -317,11 +310,10 @@ class Runner:
         self._pytester: pytest.Pytester = pytester
 
     def run(self, *argv: object, stdin: str = "", code: int = 0) -> Result:
-        """`survey.py ARGV...`"""
         _ = self._capsys.readouterr()
         try:
             ended = cli.main([str(a) for a in argv], self.outside.world(stdin))
-        except SystemExit as e:  # argparse refusing the arguments, or helping
+        except SystemExit as e:  # argparse, on a wrong argument or --help
             ended = int(e.code or 0)
         said = self._capsys.readouterr()
         done = Result(said.out, said.err)
@@ -334,9 +326,7 @@ class Runner:
     def run_apart(
         self, *argv: object, stdin: str = "", code: int = 0, **env: object
     ) -> Result:
-        """`python3 ARGV...` in a process of its own, with these settings."""
-        # pytest's own process runner: the lint rules refuse subprocess.run for a
-        # command that is not a literal.
+        """Run `python3 ARGV...` in a process of its own, with `env` set."""
         command = [f"{name}={value}" for name, value in env.items()]
         command += [sys.executable, *map(str, argv)]
         done = self._pytester.run("/usr/bin/env", *command, stdin=stdin.encode())
@@ -346,13 +336,11 @@ class Runner:
         return result
 
     def exit_code(self, *argv: object) -> int:
-        """How `python3 ARGV...` ends in a process of its own."""
         done = self._pytester.run(sys.executable, *map(str, argv))
         return int(done.ret)
 
 
-# A line of papers.jsonl, of what the tests look at. Not a class, since `pass` is
-# a keyword.
+# Not a class, as `pass` is a keyword.
 Node = TypedDict(
     "Node",
     {
@@ -387,8 +375,6 @@ class Partial(TypedDict):
 
 
 class Meta(TypedDict):
-    """meta.json, of what the tests look at."""
-
     created: str
     scope: str
     target: str
@@ -436,7 +422,7 @@ class Group(TypedDict):
 
 
 class Person(TypedDict):
-    """Of which the page leaves out what nobody knows."""
+    """A key is left out when nobody knows its value."""
 
     name: str
     works: list[str]
@@ -452,8 +438,6 @@ class Person(TypedDict):
 
 
 class Page(TypedDict):
-    """What a built atlas holds, of what the tests look at."""
-
     id: str
     today: float
     papers: list[Work]
@@ -484,8 +468,8 @@ def data_block(page: str) -> str:
 
 
 class Folder:
-    """A survey folder. `run` runs a command on it; the rest reads and writes the
-    files directly, because the folders people already have hold them just so."""
+    """A survey folder. `run` runs a command on it. The rest goes past the program, to
+    pin the form of the files that people already have."""
 
     def __init__(self, path: Path, runner: Runner) -> None:
         self.dir: Path = path
@@ -495,11 +479,10 @@ class Folder:
     def run(
         self, command: object, *argv: object, stdin: str = "", code: int = 0
     ) -> Result:
-        """`survey.py COMMAND DIR ARGV...`"""
         return self._runner.run(command, self.dir, *argv, stdin=stdin, code=code)
 
     def listed(self, view: str, *flags: object) -> list[str]:
-        """The papers a view lists, by the ids it shows and in its order."""
+        """The ids that a view shows, in its order."""
         out = self.run("show", view, *flags).out
         return re.findall(r"^(\w+)\|", out, re.MULTILINE)
 
@@ -531,7 +514,6 @@ class Folder:
                 _ = f.write(json.dumps({"src": src, "dst": dst, "rel": "cites"}) + "\n")
 
     def cache(self, name: str, answer: object) -> None:
-        """Leave an answer of S2 where a run that got it would have."""
         text = json.dumps(answer, ensure_ascii=False)
         _ = (self.dir / ".cache" / name).write_text(text, encoding="utf-8")
 
@@ -556,10 +538,8 @@ class Folder:
         _ = (self.dir / "meta.json").write_text(text, encoding="utf-8")
 
     def looked_wide(self) -> None:
-        """Put a wide search on record, today's for "thing". It is for tests of what
-        comes after one: no paper is here from it, and unlike a real first one it counts
-        for nothing in the rule that ends the search (`is_again`), which would shift
-        every number that they are about."""
+        """Put a wide search for "thing" on record. Unlike a real first one it counts
+        for nothing in the rule that ends the search, so a test of it counts from 0."""
         today = self.outside.world().today()
         wide = {"terms": [["thing"], []], "date": today, "total": 9}
         wide |= {"is_all": True, "back_to": ""}
@@ -568,19 +548,16 @@ class Folder:
         self.set_meta(searches=[row])
 
     def page(self) -> Page:
-        """What the atlas shows."""
         data = data_block((self.dir / "atlas.html").read_text(encoding="utf-8"))
         return cast("Page", json.loads(data))
 
     def files(self) -> dict[str, str]:
-        """The text of every file a command may change."""
         return {
             path.name: path.read_text(encoding="utf-8")
             for path in [*self.dir.glob("*.json*"), *(self.dir / "notes").glob("*")]
         }
 
     def note(self, pid: str) -> Path:
-        """The note about a paper."""
         (path,) = [
             path
             for path in (self.dir / "notes").glob("@*.md")

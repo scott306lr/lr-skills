@@ -1,5 +1,3 @@
-"""How a service is asked. What S2 does with it is in test_s2.py."""
-
 from __future__ import annotations
 
 import email.utils
@@ -36,14 +34,13 @@ def test_a_retry_waits_two_seconds_at_least(odd: str) -> None:
 def test_a_service_may_be_asked_for_one_thing_at_a_time(
     outside: Outside, *, alone: bool
 ) -> None:
-    """The gate stays shut for every process while the request is under way."""
     outside.sites["example.org/x"] = {"a": 1}
     shut: list[bool] = []
 
     def look() -> None:
         gate = outside.home / ".cache" / "some" / "next_request"
         with gate.open() as f:
-            try:
+            try:  # flock treats this open file like one of another process
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 shut.append(True)
@@ -65,7 +62,7 @@ def test_who_waits_for_a_request_that_is_refused_finds_the_gate_held(
 
     def look() -> None:
         with (outside.home / ".cache" / "some" / "next_request").open() as f:
-            fcntl.flock(f, fcntl.LOCK_EX)  # until the request is over
+            fcntl.flock(f, fcntl.LOCK_EX)  # blocks until the request is over
             held.append(float(f.read()) - outside.clock)
 
     waiting = Thread(target=look)

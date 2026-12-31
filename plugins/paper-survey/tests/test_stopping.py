@@ -18,7 +18,7 @@ def test_a_row_is_enough_when_it_would_surprise_if_too_much_were_left(
     missed = next(n for n in range(unread) if found < 0.8 * (found + n))
 
     def chance(drawn: int) -> float:
-        """Of none of them among so many (hypergeometric)."""
+        """That none of them is among so many (hypergeometric)."""
         return comb(unread - missed, drawn) / comb(unread, drawn)
 
     assert chance(row) < 0.05
@@ -41,7 +41,7 @@ def test_known_papers_found_again_are_enough_when_missing_ones_would_have_shown(
     missed = next(n for n in range(known) if known < 0.8 * (known + n))
 
     def chance(drawn: int) -> float:
-        """Of none of the missed ones among so many (hypergeometric)."""
+        """That none of the missed ones is among so many (hypergeometric)."""
         return comb(known, drawn) / comb(known + missed, drawn)
 
     assert chance(again) < 0.05 <= chance(again - 1)

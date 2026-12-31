@@ -29,7 +29,6 @@ def grades(folder: Folder) -> dict[str, int | None]:
     return {pid: p["grade"] for pid, p in folder.papers().items()}
 
 
-# -- what a view lists ----------------------------------------------------------------
 VIEWS = ["frontier", "survey", "left-out", "hubs"]
 
 
@@ -73,7 +72,6 @@ def test_a_paper_without_a_date_is_marked_when_the_survey_has_years(
 
 
 def test_a_paper_with_only_a_title_is_marked(folder: Folder) -> None:
-    """So that nobody asks for an abstract that is not there."""
     folder.enter({**record("a1", "Only a title"), "abstract": None})
     folder.enter(
         {**record("a2", "In short"), "abstract": None, "tldr": {"text": "It."}}
@@ -86,7 +84,6 @@ def test_a_paper_with_only_a_title_is_marked(folder: Folder) -> None:
 def test_the_ids_of_a_view_go_back_into_triage(folder: Folder) -> None:
     ids = ["0123456789", "0123456799", "2222222222"]
     folder.enter(*(record(pid, f"Candidate {pid}") for pid in ids))
-    # As short as can be, but for two that begin alike.
     shown = folder.listed("frontier")
     assert sorted(shown) == ["0123456789", "0123456799", "22222222"]
     _ = folder.judge(*(f"{pid} 3" for pid in shown))
@@ -122,7 +119,6 @@ next: survey.py triage {linked.dir}  # takes 'ID GRADE [THREAD]' lines
 
 
 def name_of_rest(listing: str) -> str:
-    """What stands for the rest of a list, as the list itself says."""
     found = re.search(r"^(rest-[\w-]+)\|all of the above", listing, re.MULTILINE)
     assert found
     return found[1]
@@ -145,10 +141,9 @@ def test_the_frontier_lists_no_more_than_fits_in_one_output(folder: Folder) -> N
     assert 20_000 < len(out) < 30_000
     shown = re.findall(r"^(p\d+)\|", out, re.MULTILINE)
     assert f"(400, {len(shown)} shown, as more do not fit in one output)" in out
-    # The rest is of these, and not of all that were asked for.
     _ = folder.judge(f"{name_of_rest(out)} 1")
     assert {pid for pid, grade in grades(folder).items() if grade} == set(shown)
-    # A list that no line grades as a whole may go to a file.
+    # This view is not cut, as no line grades all of it.
     assert len(folder.listed("left-out", "--top", 300)) == len(shown)
     _ = folder.run("set-aside", "--early")
     assert len(folder.listed("left-out", "--top", 300)) == 300
@@ -190,7 +185,6 @@ def test_papers_that_do_not_fit_in_one_output_come_in_the_next(folder: Folder) -
         shown.append(re.findall(r"^### (\w+)", out, re.MULTILINE))
         (asked,) = commands_in(out)
     assert shown == [ids[:3], ids[3:6], ids[6:]]
-    # One that is too long by itself is shown all the same.
     folder.enter({**record("big", "Longer"), "abstract": "x" * 40_000})
     assert "### big" in folder.run("show", "big", "p1").out
 
@@ -201,11 +195,8 @@ def test_what_is_neither_a_view_nor_an_id_is_told_both(linked: Folder) -> None:
     assert "takes one view: frontier, survey, left-out, hubs, regrade" in done.err
 
 
-# -- what the views list -------------------------------------------------------------
 @pytest.fixture
 def linked(folder: Folder) -> Folder:
-    """Three papers in the survey, one of them deep-read. All cite a famous paper, two a
-    niche one."""
     folder.enter(record("k1", "Keep one", cites=50), grade=3)
     folder.enter(record("k2", "Keep two", cites=50), grade=5)
     read = {"grade": 4, "pass": 2}
@@ -313,14 +304,12 @@ def test_only_the_survey_can_be_listed_in_several_orders(
     assert f"{view} has an order of its own" in done.err
 
 
-# -- the order of what waits to be judged ---------------------------------------------
 LOOPS = "Repetition loops in text generation"
 VISION = "Image segmentation in radiology"
 OTHER = "Crop yields under drought"
 
 
 def unjudged(folder: Folder, **titles: str) -> None:
-    """Candidates by id, each with its title and no abstract."""
     for pid, title in titles.items():
         folder.enter({**record(pid, title), "abstract": None})
 
@@ -389,7 +378,7 @@ def test_the_papers_left_out_come_in_the_order_of_the_frontier(folder: Folder) -
     unjudged(folder, vision=VISION, other=OTHER, loops=LOOPS)
     _ = folder.judge("vision 2", "other 2", "loops 1")
     folder.enter(record("unread", LOOPS), grade=1, **{"pass": 0})
-    # Whatever the grade is, and first the one that nobody has judged by its title.
+    # First the one that nobody judged, then by likeness, whatever the grade.
     assert folder.listed("left-out", "--top", 2) == ["unread", "loops"]
 
 
@@ -407,7 +396,6 @@ def test_ties_and_words_count_alike(folder: Folder) -> None:
     assert set(listed[2:]) == set(middle)
 
 
-# -- importance ----------------------------------------------------------------------
 @pytest.fixture
 def ranked(folder: Folder) -> Folder:
     """Three papers of one grade, each first in one of the orders, and one of a higher
@@ -467,26 +455,24 @@ def test_what_to_read_next_is_what_nobody_has_read_in_depth(linked: Folder) -> N
     assert linked.listed("survey", "--to-read") == ["k2", "k1"]
 
 
-# -- recording grades ----------------------------------------------------------------
 def test_triage_changes_what_it_is_given(frontier: Folder) -> None:
     _ = frontier.judge("aaaa1111 5 A")
     _ = frontier.judge("aaaa1111 3")
     _ = frontier.judge("aaaa1111 - B")
     paper = frontier.papers()["aaaa1111"]
     assert (paper["grade"], paper["thread"], paper["pass"]) == (3, "B", 1)
-    _ = frontier.judge("aaaa2222 - A")  # on a thread, and still to be judged
+    _ = frontier.judge("aaaa2222 - A")
     assert "aaaa2222" in frontier.listed("frontier")
 
 
-# What a paper and meta.json may hold beside what triage sets, "extra" being a key
-# that the program does not know.
+# "extra" is a key that the program does not know.
 KEPT = {
     "traced_back": True,
     "traced_fwd": True,
     "hub_skipped": 9000,
     "extra": ["kept"],
 }
-# What a grade changes of one that a list had at its top.
+# What a grade changes of the paper at the top of a list.
 GRADED = {"grade": 5, "graded_for": 0, "pass": 1, "drawn": 1, "drawn_for": 0}
 
 
@@ -520,7 +506,7 @@ def test_a_save_changes_nothing_else(
     papers, meta = folder.papers(), folder.meta()
     _ = folder.run("show", "frontier")
     _ = folder.run(*command, stdin=stdin)
-    _ = folder.judge("aaaa1111 -")  # reads what the first one wrote
+    _ = folder.judge("aaaa1111 -")  # reads back what the command wrote
     assert "Zoë Ångström" in folder.files()["papers.jsonl"]  # not as an escape
     assert folder.papers()["aaaa1111"] == {**papers["aaaa1111"], **changed}
     assert folder.papers()["bbbb2222"] == papers["bbbb2222"]
@@ -570,14 +556,13 @@ def test_the_rest_of_a_list_takes_one_line(folder: Folder) -> None:
     folder.enter(*(record(f"p{n}", f"Paper {n}") for n in range(9)))
     shown = folder.listed("frontier", "--top", 6)
     rest = name_of_rest(folder.run("show", "frontier", "--top", 6).out)
-    # Someone else grades one of them meanwhile.
+    # As when someone else grades one of them meanwhile.
     _ = folder.judge(f"{shown[1]} 3")
     _ = folder.run("init", "--thread", "A:Alpha")
     out = folder.judge(f"{rest} 1", f"{shown[0]} 5 A", f"{shown[2]} 2").out
     assert "recorded 5 paper(s): 1 of grade 5, 1 of grade 2, 3 of grade 1" in out
     given = grades(folder)
     assert [given[pid] for pid in shown] == [5, 3, 2, 1, 1, 1]
-    # Nobody has seen the others.
     others = given.keys() - set(shown)
     assert {given[pid] for pid in others} == {None}
 
@@ -630,7 +615,6 @@ def test_triage_records_nothing_when_a_line_is_wrong(
 
 
 def kept_lines(refusal: str) -> str:
-    """What stands for the lines without a mistake, as the refusal says."""
     found = re.search(r"takes the line '(lines-\w+)' for the", refusal)
     assert found
     return found[1]
@@ -643,7 +627,6 @@ def test_a_mistake_costs_no_more_than_its_own_line(long: Folder) -> None:
     why = f"takes the line '{kept}' for the 3 without a mistake, and the 1 above once"
     assert done.err.endswith(f" triage {long.dir}  # {why} mended\n")
     assert set(grades(long).values()) == {4, None}  # of the one that was there before
-    # It is as if the whole had come at once, in another mistake too.
     again = long.judge(kept, "c020 9", code=1)
     out = long.judge("c020 4", kept_lines(again.err)).out
     assert "recorded 50 paper(s): 2 of grade 4, 47 of grade 1, 1 " in out
@@ -716,7 +699,6 @@ def test_a_thread_may_have_the_name_of_an_old_decision(frontier: Folder) -> None
     assert frontier.papers()["bbbb3333"]["thread"] == "keep"
 
 
-# -- leaving the rest unread ---------------------------------------------------------
 @pytest.fixture
 def long(folder: Folder) -> Folder:
     """A paper in the survey and 100 candidates, each newer than the next, that nothing
@@ -736,7 +718,6 @@ def grade(folder: Folder, *numbers: int, to: int = 2) -> Result:
 
 
 def to_leave_the_rest(folder: Folder) -> list[list[str]]:
-    """The commands named once enough was read: a look at the rest by words first."""
     look = ["show", str(folder.dir), "frontier", "--title", "WORDS"]
     return [look, ["set-aside", str(folder.dir)]]
 
@@ -770,7 +751,6 @@ def test_the_rest_goes_unread_once_enough_in_a_row_held_nothing(long: Folder) ->
 
 
 def read_in_a_row(folder: Folder) -> int:
-    """As the refusal to set the rest aside has it."""
     found = re.search(
         r"as (\d+) titles in a row from", folder.run("set-aside", code=1).err
     )
@@ -783,7 +763,7 @@ def test_a_paper_worth_tracing_starts_the_row_again(long: Folder) -> None:
     # One batch holds papers from before and after it, in whatever order they are told.
     _ = long.judge("c022 2", "c023 1", "c021 4", "c020 2")
     assert read_in_a_row(long) == 2
-    _ = grade(long, 23, to=5)  # on second thoughts
+    _ = grade(long, 23, to=5)
     assert read_in_a_row(long) == 0
     _ = grade(long, 23)
     assert read_in_a_row(long) == 2
@@ -812,7 +792,6 @@ def test_with_few_to_trace_the_row_without_any_of_the_survey_is_enough(
 
 def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
     _ = grade(long, *range(65))
-    # Judged out of turn.
     out = long.judge("c090 1", "c091 4", "c092 2").out
     assert "65 titles in a row from the top are below grade 4, and it takes 93" in out
 
@@ -824,7 +803,7 @@ def test_a_find_from_elsewhere_does_not_end_the_row(long: Folder) -> None:
 def test_what_a_part_of_the_list_showed_was_not_read_from_the_top(
     folder: Folder, flags: list[str], row: int
 ) -> None:
-    """Even when it is the next one there."""
+    """Though it is also the next one of the whole list."""
     folder.enter(KEEP, grade=4)
     folder.enter(*(record(f"r{n:03}", "Rice", year=2020 - n) for n in range(65)))
     folder.enter(*(record(f"w{n:03}", "Wheat", year=1950 - n) for n in range(35)))
@@ -839,11 +818,11 @@ def test_what_a_part_of_the_list_showed_was_not_read_from_the_top(
 
 
 def test_only_papers_from_the_top_count_as_read_in_a_row(long: Folder) -> None:
-    _ = grade(long, *range(60, 80))  # sixty are passed over
+    _ = grade(long, *range(60, 80))
     assert read_in_a_row(long) == 0
-    _ = grade(long, *range(10), *range(12, 40))  # two are passed over
+    _ = grade(long, *range(10), *range(12, 40))
     assert read_in_a_row(long) == 10
-    _ = grade(long, *range(40, 60))  # and still are
+    _ = grade(long, *range(40, 60))
     assert read_in_a_row(long) == 10
     _ = grade(long, 0, 2)  # they have a grade, so they are not read again
     _ = long.judge("c010 - A")
@@ -1008,8 +987,9 @@ def test_the_human_may_leave_the_rest_early_and_the_coverage_says_so(
     assert "not allowed with" in done.err
 
 
-def test_a_row_from_before_is_told_by_the_grade_that_ended_it(long: Folder) -> None:
-    """Which was that of a paper in the survey."""
+def test_a_row_on_record_without_its_grade_ended_at_a_paper_of_the_survey(
+    long: Folder,
+) -> None:
     row = {"read_in_a_row": 96, "enough_in_a_row": 96}
     left = {"date": "2026-01-02", "count": 4, "reviewed": False, **row}
     long.set_meta(auto_rules=[left])
@@ -1084,10 +1064,9 @@ def test_a_hint_can_be_typed_as_it_is(tmp_path: Path, runner: Runner) -> None:
     assert (command, place, view) == ("show", str(there.dir), "frontier")
 
 
-# -- duplicates ----------------------------------------------------------------------
 @pytest.fixture
 def doubled(folder: Folder) -> Folder:
-    """A paper entered twice, as folders from before S2 records were matched have."""
+    """A paper entered twice, as some folders on disk have it."""
     title = "Same Paper Under Two Ids For Testing"
     folder.enter(record("keep1", title, arxiv="2401.1"), grade=1)
     again = record("dup22", title.lower(), arxiv="2401.1")
@@ -1172,7 +1151,7 @@ def test_the_grade_of_a_rule_ends_when_a_merge_shows_that_someone_read_the_work(
     folder: Folder, into: str
 ) -> None:
     folder.enter(record("a1", "One"), record("b2", "Two"), **UNREAD)
-    folder.enter(record("c3", "Three"), **{"pass": 1})  # and left without a grade
+    folder.enter(record("c3", "Three"), **{"pass": 1})
     _ = folder.run("merge", into, "a1", "b2", "c3")
     assert folder.listed("frontier") == [into]
     assert passes(folder) == {into: 1}
@@ -1338,7 +1317,6 @@ def test_groups_of_duplicates_that_overlap_become_one_paper(folder: Folder) -> N
     folder.enter(record("one", "One", arxiv="2401.1"), grade=4)
     folder.enter({**record("two", "Two"), "externalIds": both})
     folder.enter({**record("six", "Six"), "externalIds": {"DOI": "10.1/x"}})
-    # `two` has the DOI that ties `six` to `one`.
     done = folder.run("merge")
     assert set(folder.papers()) == {"one"}
     assert "folded 2 into one (One)" in done.out
@@ -1510,12 +1488,10 @@ def test_papers_that_were_found_to_be_two_works_are_not_reported_again(
     )
     apart = ["dupes", str(folder.dir), "--apart", "a1", "a2", "a3"]
     assert apart in commands_in(folder.run("dupes").out)
-    # Two of the group are one work, and the other is not.
     _ = folder.run("merge", "a1", "a2")
     noted = "noted that these 2 are works of their own\n"
     assert folder.run("dupes", "--apart", "a2", "a3").out == noted
     assert "# 0 group(s) that may be" in folder.run("dupes").out
-    # A record that nobody has compared with them is.
     folder.enter(named("a4", "AdaServe: Extended Version"))
     out = folder.run("dupes").out
     assert ["merge", str(folder.dir), "a1", "a3", "a4"] in commands_in(out)
@@ -1546,7 +1522,6 @@ def test_a_merge_needs_two_papers(doubled: Folder) -> None:
     assert doubled.files() == before
 
 
-# -- folders from before a field existed ---------------------------------------------
 @pytest.mark.parametrize(
     ("view", "shown"),
     [

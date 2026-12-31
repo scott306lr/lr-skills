@@ -1,7 +1,3 @@
-"""What holds for a survey folder whichever command works on it: the folders people
-already have open and keep all that is in them, a change is made whole or not at all,
-and none undoes another."""
-
 from __future__ import annotations
 
 import json
@@ -27,8 +23,8 @@ if TYPE_CHECKING:
 
     from tests.support import Outside, Record, Runner
 
-# What the program writes today, with "ours" for a key that it does not know. The
-# second paper and the first round are as the first versions left them.
+# "ours" is a key that the program does not know. The second paper and the first round
+# lack the keys that not every folder has.
 PAPERS = """\
 {"paperId": "aaaa1111", "title": "Zoë\u2019s Experts: Routing at Scale, a Study", \
 "year": 2025, "authors": ["Zoë Ångström", "Alan Turing"], "venue": "ICML", \
@@ -130,7 +126,6 @@ def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     _ = old.judge("dddd4444 - B")
     _ = old.run("init", "--thread", "C:Gamma", "--field", "Cost")
     papers["dddd4444"]["thread"] = "B"
-    # What it says of the judgement is in another form, and all else as it was.
     for pid, grade in (
         ("aaaa1111", 5),
         ("bbbb2222", 4),
@@ -139,7 +134,6 @@ def test_a_change_keeps_what_an_old_folder_holds(old: Folder) -> None:
     ):
         del papers[pid]["relevance"], papers[pid]["decision"]
         papers[pid]["grade"] = grade
-        # And S2 is still to be asked for the dates of its records.
         papers[pid]["undated"] = [
             pid,
             *cast("list[str]", papers[pid].get("aliases", [])),
@@ -206,11 +200,10 @@ def test_a_folder_nobody_may_write_to_can_be_read(old: Folder) -> None:
         old.dir.chmod(0o755)
 
 
-# -- the verdicts of older folders ----------------------------------------------------
 BY_TITLE = "discard-rest all (title-reviewed)"
 UNREAD = "discard-rest max_conn=1000"
-# What a folder may say of a paper: its decision, its relevance, and the rule that made
-# the decision, which a later one by a reader left in place.
+# Decision, relevance, and the rule that set the paper aside. The rule stays on record
+# when a reader judges the paper later.
 VERDICTS: dict[str, tuple[str | None, int | None, str]] = {
     "keep5": ("keep", 5, ""),
     "keep4": ("keep", 4, UNREAD),
@@ -234,7 +227,6 @@ VERDICTS: dict[str, tuple[str | None, int | None, str]] = {
 
 @pytest.fixture
 def verdicts(folder: Folder) -> Folder:
-    """An older folder with a paper for each verdict there may be."""
     lines: list[str] = []
     for pid, (decision, relevance, rule) in VERDICTS.items():
         paper = {
@@ -271,10 +263,9 @@ def test_every_paper_of_an_older_folder_has_the_grade_its_verdict_says(
     out = verdicts.run("status").out
     many = "1 of grade 5, 1 of grade 4, 7 of grade 3, 2 of grade 2, 4 of grade 1"
     assert f"grades: {many}, 2 without a grade\n" in out
-    # The rule once left its name on papers that someone judged after it.
     assert "never read, even by title: 1 of 17 papers" in out
     assert "|1 p0|Paper unread1\n" in verdicts.run("show", "left-out").out
-    assert verdicts.files() == before  # to look is not to change
+    assert verdicts.files() == before
 
 
 def test_a_change_writes_grades_in_place_of_the_verdicts(verdicts: Folder) -> None:
@@ -295,9 +286,8 @@ def test_a_paper_read_after_a_rule_set_it_aside_is_not_unread(folder: Folder) ->
     assert "never read, even by title: 0 of 1" in folder.run("status").out
 
 
-# -- a change is made whole or not at all --------------------------------------------
-# Runs a program, and breaks it off: at the step on the files of a folder with the given
-# number, or when a file grows past a number of bytes.
+# Runs a program and ends it: at a change of the files in a folder, by its number, or
+# when a file grows past a number of bytes.
 BREAK_OFF = """\
 import os, resource, runpy, sys
 how, limit, folder, *sys.argv = sys.argv[1:]
@@ -329,14 +319,13 @@ def test_a_change_that_dies_at_any_step_is_made_whole_or_not_at_all(
         return Folder(shutil.copytree(old.dir, tmp_path / name), runner)
 
     def state(folder: Folder) -> tuple[str, dict[str, str]]:
-        """What a reader sees now, and the files after one more change."""
         seen = folder.run("status", "--provenance").out.replace(folder.dir.name, "")
         _ = folder.judge("aaaa1111 - B")
         assert not list(folder.dir.glob(".commit*"))
         return seen, folder.files()
 
     made = copied("whole")
-    # Dated today too.
+    # In a process of its own like the broken ones, so also dated by the real clock.
     _ = runner.run_apart(SURVEY_PY, "set-aside", made.dir, "--early")
     before, after = state(copied("before")), state(made)
     found: list[tuple[str, dict[str, str]]] = []
@@ -401,12 +390,10 @@ def test_a_work_that_two_answers_bring_under_two_ids_is_one_paper(old: Folder) -
     assert ("bbbb2222", "x1") in old.edges()
 
 
-# -- none undoes another -------------------------------------------------------------
 PER_WORKER = 20
 
 
 def judge_some(job: tuple[Path, int]) -> None:
-    """Judge some papers of its own, one change at a time."""
     path, worker = job
     for n in range(PER_WORKER):
         survey = Survey.open(path, World())

@@ -1,5 +1,5 @@
-"""What the page of the atlas works out for itself, run by node: the modules that need
-no browser. How the page then looks is for a person to see."""
+"""The modules of the atlas page that need no browser. How the page looks is for a
+person to see."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ class Script(Protocol):
 
 @pytest.fixture
 def script(pytester: pytest.Pytester) -> Script:
-    """Calls a JavaScript function with these arguments."""
     node = shutil.which("node")
     if not node:
         pytest.skip("needs node, to run JavaScript")
@@ -42,8 +41,6 @@ def script(pytester: pytest.Pytester) -> Script:
     return call
 
 
-# -- text ----------------------------------------------------------------------------
-# A chip for the works k2024a and k2024b, and none for anything else.
 CHIP = '(key) => /^k2024[ab]$/.test(key) ? `<${key}>` : ""'
 
 
@@ -161,7 +158,7 @@ def test_a_table_stands_above_the_cards_of_its_section(script: Script) -> None:
     assert "<th>Leads</th>" in before
     assert "<td><k2024a></td>" in before
     assert "<h3>Beneath</h3>" in after
-    assert "of 1" not in after  # it is no setting of its own
+    assert "of 1" not in after  # the table is not counted as a setting
     assert "<table" in tabs(script, {}, {"sota": rows})["State of the art"]
 
 
@@ -173,7 +170,6 @@ def test_a_table_may_lack_columns_and_cells(script: Script) -> None:
 
 
 def table(*rows: str) -> str:
-    """The HTML of a table, its rows as HTML."""
     names, *cells = rows
     return (
         '<div class="tablewrap card scrolls"><table class="grid" style="--columns:2">'
@@ -209,7 +205,7 @@ def table(*rows: str) -> str:
             "3. a\n\n   more\n4. b",
             '<ol start="3"><li><p>a</p><p>more</p></li><li><p>b</p></li></ol>',
         ),
-        # The end of a sentence at the start of a line.
+        # `2026. ` looks like an item of a list.
         ("It came in\n2026. Then", "<p>It came in 2026. Then</p>"),
         ("```sh\n# a <b>\n\n- c\n```\nd", "<pre># a &lt;b&gt;\n\n- c</pre><p>d</p>"),
         ("```\nnever closed", "<pre>never closed</pre>"),
@@ -267,7 +263,6 @@ def test_several_dates_are_shown_by_their_years(script: Script) -> None:
     assert script("yearsOf", [""]) == ""
 
 
-# -- the filters ---------------------------------------------------------------------
 WORK = {
     "key": "k",
     "thread": "A",
@@ -290,7 +285,6 @@ def chosen(*values: str) -> dict[str, object]:
 
 
 def rule(script: Script, name: str, on: dict[str, object], **work: object) -> object:
-    """What a rule of filter.js says of the work when the user has chosen this."""
     call = f"""(p, on) => {name}(p, {{...on,
         threads: new Set(on.threads),
         facets: on.facets.map((f) => ({{...f, chosen: new Set(f.chosen)}})),
@@ -310,7 +304,7 @@ def rule(script: Script, name: str, on: dict[str, object], **work: object) -> ob
         (chosen("lossy"), False),
         *(({"q": q}, True) for q in ("fast dec", "fd", "draft", "love", "batches")),
         ({"q": "exact"}, False),
-        ({"sel": "k", "cut": 4}, False),  # it is there for another reason
+        ({"sel": "k", "cut": 4}, False),  # only the views let a selected work pass
     ],
 )
 def test_a_work_is_shown_when_it_passes_every_filter(
@@ -355,12 +349,9 @@ def test_the_timeline_fades_what_the_filters_leave_out(
         ({"cut": 4}, {}, False, False, False),
         ({"threads": ["B"]}, {}, True, False, False),
         (chosen("lossy"), {}, True, False, False),
-        # A search leaves the links of what it does not find.
         ({"q": "nothing"}, {}, True, False, True),
-        # What a link leads to, or a view marks, is there whatever the filters say.
         ({"cut": 4, "threads": [], "q": "nothing", "sel": "k"}, {}, True, True, True),
         ({"cut": 4, "threads": [], "highlight": ["k"]}, {}, True, True, True),
-        # But a work without a date has no place in time.
         ({}, {"date": ""}, False, True, True),
         ({"sel": "k"}, {"date": ""}, False, True, True),
     ],
@@ -396,8 +387,6 @@ def test_a_search_or_another_view_points_at_a_work(
     assert rule(script, "pointedOut", on) == points
 
 
-# -- the network of groups -----------------------------------------------------------
-# Two labs, with one work that both wrote.
 GROUPS = [
     {"id": 0, "works": ["a1", "a2", "both"]},
     {"id": 1, "works": ["b1", "both"]},
@@ -472,7 +461,7 @@ def test_the_network_counts_only_the_works_it_is_given(script: Script) -> None:
     assert found["groups"]["0"] == {"works": ["a1"], "threads": {"X": 1}, "thread": "X"}
     assert found["coauthored"] == []
     assert found["cited"] == [{"a": 0, "b": 1, "there": 1, "back": 0}]
-    assert recurring(found) == {"bob"}  # the others have one work left
+    assert recurring(found) == {"bob"}  # the others have one work left at most
     assert found["together"] == []
     assert ties(script)["groups"]["1"] == {"works": [], "threads": {}}
 
@@ -489,7 +478,6 @@ def test_two_authors_have_one_tie_in_whatever_order_works_name_them(
     assert found["together"] == [{"a": "x", "b": "y", "w": 2}]
 
 
-# -- the timeline --------------------------------------------------------------------
 class Place(TypedDict):
     x: float
     row: int
@@ -541,7 +529,6 @@ def hidden(script: Script, plot: Timeline, left: float, room: int) -> object:
 
 @pytest.mark.parametrize("room", [600, 776, 1200, 2000])
 def test_few_works_are_all_in_view(script: Script, room: int) -> None:
-    # The survey of the trial, whose two newest works were past the right edge.
     years = {"su": 2023.8, "liu": 2024.5, "magic": 2024.6, "vllm": 2026.04, "tune": NEW}
     plot = drawn(script, [work(key, year) for key, year in years.items()], room)
     assert plot["width"] == room
@@ -583,7 +570,7 @@ def test_a_crowded_lane_names_what_matters_most_and_stays_low(script: Script) ->
     plot = drawn(script, many(400), 776)
     assert max(plot["rows"].values()) <= 13  # the bare marks alone take 11
     named = [plot["place"][f"w{i}"]["named"] for i in range(400)]
-    assert all(named[:12])  # by rank, whatever their date
+    assert all(named[:12])
     assert 40 < sum(named) < 200
     assert all(p["named"] for p in drawn(script, many(40), 776)["place"].values())
 
@@ -591,7 +578,7 @@ def test_a_crowded_lane_names_what_matters_most_and_stays_low(script: Script) ->
 def test_a_month_with_too_many_works_still_names_the_first(script: Script) -> None:
     month = [work(f"w{i}", 2026.5, rank=i) for i in range(30)]
     plot = drawn(script, [work("old", 2025.0, rank=99), *month], 776)
-    assert plot["rows"]["A"] == 30  # one under the other
+    assert plot["rows"]["A"] == 30
     assert plot["place"]["w0"]["named"]
 
 
@@ -629,7 +616,6 @@ def test_a_survey_of_past_years_ends_at_its_newest_work(script: Script) -> None:
     assert drawn(script, [*works, work("new", NEW)], 776)["today"]
 
 
-# -- the network of groups -------------------------------------------------------------
 def test_nodes_gather_by_thread_and_along_links(script: Script) -> None:
     nodes = [
         {"id": name, "thread": thread, "r": 10, "reach": 10, "label": ""}

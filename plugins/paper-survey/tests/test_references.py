@@ -1,6 +1,3 @@
-"""The reference lists that S2 lacks: from Crossref, and what is left from arXiv. More
-about arXiv is in test_trace.py."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -27,7 +24,7 @@ WITHHELD = record("k1", "A paper whose publisher withholds", doi="10.1109/ABC.1"
 CITED = record("r1", "Some referenced work with a title", doi="10.1145/7")
 PREPRINT = record("p1", "A preprint that is cited as such", arxiv="2402.05109")
 ENTRY = '<li id="bib.bib1" class="ltx_bibitem"><span class="ltx_bibblock">'
-CITES_PREPRINT = f"{ENTRY}arXiv:2402.05109</span></li></html>"  # a page of arXiv
+CITES_PREPRINT = f"{ENTRY}arXiv:2402.05109</span></li></html>"
 
 
 def requests_to(outside: Outside, address: str) -> int:
@@ -35,7 +32,6 @@ def requests_to(outside: Outside, address: str) -> int:
 
 
 def know(outside: Outside, *records: Record) -> None:
-    """Let S2 have these papers by their DOI."""
     for each in records:
         ids = each["externalIds"]
         if isinstance(ids, dict):
@@ -64,7 +60,6 @@ def test_a_list_that_s2_lacks_comes_from_crossref(
     out = withheld.run("status", "--provenance").out
     assert out.count("; of the reference lists that S2 lacks Crossref had 1 and") == 2
     assert "have no reference list" not in out
-    # What it answered is kept.
     before = len(outside.asked)
     _ = withheld.run("trace")
     _ = withheld.run("trace", "--from", "k1")
@@ -75,7 +70,7 @@ def test_crossref_is_told_what_asks_and_not_who(
     withheld: Folder, outside: Outside
 ) -> None:
     headers: list[str] = []
-    outside.meanwhile(CROSSREF, lambda: headers.extend(outside.sent.values()))
+    outside.meanwhile(CROSSREF, lambda: headers.extend(outside.last_headers.values()))
     _ = withheld.run("trace")
     assert headers == ["paper-survey (https://github.com/scott306lr/paper-survey)"]
     (address,) = [each for each in outside.asked if each.startswith(CROSSREF)]
@@ -136,7 +131,6 @@ def test_one_list_may_give_the_doi_of_what_another_names_by_its_title(
     outside.deposited["10.1109/0"] = [{"article-title": str(CITED["title"])}]
     _ = withheld.run("trace")
     assert withheld.edges() == [("k0", "r1"), ("k1", "r1")]
-    # So the same lists bring nothing more the next time.
     assert "No round recorded" in withheld.run("trace", "--from", "k0", "k1").out
 
 
@@ -189,7 +183,7 @@ def test_arxiv_is_asked_for_what_crossref_does_not_have(
         (lambda: refusal(429), 4),
         (lambda: refusal(500), 4),
         (lambda: URLError("down"), 4),
-        (lambda: refusal(403), 1),  # it has blocked us
+        (lambda: refusal(403), 1),  # what Crossref says to those it has blocked
     ],
 )
 def test_a_trace_goes_on_without_crossref_and_the_same_command_asks_again(
@@ -201,7 +195,7 @@ def test_a_trace_goes_on_without_crossref_and_the_same_command_asks_again(
     outside.citations["k1"] = [record("c1", "A citing work")]
     outside.fails(CROSSREF, error)
     done = withheld.run("trace")
-    # It is not asked for the second forty when it did not answer for the first.
+    # Not for the second forty, once it did not answer for the first.
     assert requests_to(outside, CROSSREF) == times
     assert "Crossref or arXiv did not answer for 49 paper(s) without S2" in done.out
     assert withheld.edges() == [("c1", "k1")]
@@ -290,9 +284,8 @@ def test_arxiv_is_left_alone_when_it_does_not_answer(
     ids = [f"2607.0000{n}" for n in range(5)]
     folder.enter(*(record(f"k{i}", f"Paper {i}", arxiv=i) for i in ids), grade=4)
     outside.goes_down_for(*(f"arxiv.org/html/{i}" for i in ids))
-    # A page that is in the folder is read all the same.
-    page = folder.dir / ".cache" / f"arxiv-html-{ids[4]}.html"
-    _ = page.write_text(CITES_PREPRINT)
+    kept_page = folder.dir / ".cache" / f"arxiv-html-{ids[4]}.html"
+    _ = kept_page.write_text(CITES_PREPRINT)
     outside.papers["ARXIV:2402.05109"] = PREPRINT
     done = folder.run("trace")
     assert requests_to(outside, "arxiv.org") == 3
@@ -300,10 +293,9 @@ def test_arxiv_is_left_alone_when_it_does_not_answer(
     assert folder.edges() == [(f"k{ids[4]}", "p1")]
 
 
-# -- surveys from before Crossref was asked ------------------------------------------
 @pytest.fixture
 def old(folder: Folder, outside: Outside) -> Folder:
-    """A survey whose rounds only counted what S2 has no list for."""
+    """A survey whose rounds only have the number of papers without a list."""
     outside.deposited["10.1109/abc.1"] = [{"DOI": "10.1145/7"}]
     know(outside, CITED)
     folder.enter(
@@ -336,7 +328,6 @@ def test_an_old_survey_is_not_done_until_crossref_was_asked(
 
     done = old.run("trace")
     assert old.edges() == [("k1", "r1"), ("k2", "k3")]
-    # A round of what is new: the paper with a list, and not those read again.
     assert "round 2: 1 paper(s) traced, 2 already traced" in done.out
     assert "Crossref had 1 and arXiv had 0\n" in done.out
     assert "nobody looked at what 1 cite (Neither has a list for it)" in done.out

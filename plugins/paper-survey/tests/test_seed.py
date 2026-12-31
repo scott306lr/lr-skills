@@ -258,7 +258,6 @@ def test_a_query_or_an_id_is_needed(folder: Folder) -> None:
     assert "give at least one --query, --terms, --id or --title" in done.err
 
 
-# -- S2 stops answering part-way: what is done is kept, and the same again goes on ---
 def test_a_stopped_run_goes_on_when_it_is_started_again(
     folder: Folder, outside: Outside
 ) -> None:
@@ -278,7 +277,6 @@ def test_a_stopped_run_goes_on_when_it_is_started_again(
     assert (command, survey) == ("seed", str(folder.dir))
     before = len(outside.asked)
     assert "+2 new papers, 4 found so far" in folder.run("seed", *again).out
-    # What was done is not asked for again.
     assert ["q2" in outside.asked[before], len(outside.asked)] == [True, before + 2]
     assert folder.meta()["seed_queries"] == ["q1", "q2", "q3"]
 
@@ -337,7 +335,7 @@ def test_many_ids_are_one_request_and_each_is_asked_for_once(
     outside.papers[f"ARXIV:{ids[3]}"] = record("p3", "Paper that came late")
     assert "seeded: +2 new papers" in folder.run("seed", *flags).out
     assert set(folder.papers()) == {"p0", "p1", "p2", "p3", "p4"}
-    assert outside.posted == [f"ARXIV:{i}" for i in ids[3:]]
+    assert outside.last_batch == [f"ARXIV:{i}" for i in ids[3:]]
 
 
 def test_a_paper_that_another_names_is_looked_up_by_its_title(
@@ -368,7 +366,6 @@ def test_a_named_paper_that_was_left_out_is_told_with_its_grade(
     title = str(NEURON["title"])
     folder.enter(NEURON)
     outside.titles = {f"{title}s": NEURON}
-    # S2 knows it by a title that differs a little.
     named = ("seed", "--title", title, "--title", f"{title}s")
     before = "found before, m1 without a grade\n"
     assert folder.run(*named).err.count(before) == 2

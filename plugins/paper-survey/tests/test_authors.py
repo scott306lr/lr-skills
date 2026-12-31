@@ -21,7 +21,6 @@ NAMES = {
     "y": "Why Not",
     "z": "Zed Zero",
 }
-# Who wrote the four papers with a note, and the five without.
 MAPPED = {"p1": "a b x1", "p2": "a b", "p3": "c d", "p4": "c e"}
 OTHERS = {"o1": "c d", "o2": "a z", "o3": "e y", "o4": "e y", "o5": "c e"}
 THREADS = {"p1": "A", "p2": "A", "p3": "B", "p4": "B"}
@@ -50,7 +49,6 @@ def paper(pid: str, authors: str) -> dict[str, object]:
 
 @pytest.fixture
 def field(folder: Folder) -> Folder:
-    """A survey of nine papers, of which the notes put four on the map."""
     folder.enter(*(paper(p, who) for p, who in MAPPED.items()), grade=4)
     folder.enter(*(paper(p, who) for p, who in OTHERS.items()), grade=1)
     _ = folder.run("note")
@@ -68,7 +66,6 @@ def key(folder: Folder, pid: str) -> str:
     return folder.note(pid).stem.removeprefix("@")
 
 
-# -- groups ------------------------------------------------------------------------
 def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     everything = {p: paper(p, who) for p, who in (MAPPED | OTHERS).items()}
     p1, p2, p3, *rest = everything.values()
@@ -84,7 +81,7 @@ def test_groups_come_from_every_answer_s2_ever_gave(field: Folder) -> None:
     assert group["extended"] == ["x1"]  # a one-paper author joins their co-authors
     assert data["people"]["x1"]["group"] == group["id"]
     assert data["people"]["c"]["core"]
-    assert set(data["people"]["x1"]) == {"name", "works", "group"}  # wrote one paper
+    assert set(data["people"]["x1"]) == {"name", "works", "group"}
 
 
 @pytest.mark.parametrize("files", [("a", "b"), ("b", "a")])
@@ -120,7 +117,6 @@ def test_another_record_tells_the_authors_only_when_s2_does_not(
 
 
 def test_the_other_papers_of_a_group_come_by_importance(field: Folder) -> None:
-    # The world cites o6 most. o7 has a lower grade than o1, and no tie to the survey.
     famous, near = paper("o6", "c d"), paper("o7", "c d")
     field.enter({**famous, "citationCount": 9_000}, grade=1)
     field.enter(near, grade=2)
@@ -156,7 +152,7 @@ def test_s2_is_asked_for_the_authors_the_cache_does_not_have(
     field: Folder, outside: Outside
 ) -> None:
     field.cache("others.json", [paper(p, who) for p, who in OTHERS.items()])
-    # An older answer, for one author. It is the first that a build comes across.
+    # Read first, being the first by name.
     field.cache("0.json", [{"authorId": "b", "affiliations": ["Bletchley"]}])
     outside.papers = {p: paper(p, who) for p, who in MAPPED.items()}
     outside.authors = {
@@ -185,8 +181,8 @@ def test_without_an_answer_of_s2_the_groups_are_what_the_cache_says(
     done = field.run("atlas")
     assert "warning: the research groups lack what S2 did not answer (" in done.err
     assert "build again later" in done.err
-    assert sum(outside.waits) < 10  # nobody waits minutes for a map
-    assert len(outside.asked) == 2  # and once S2 is silent it is left alone
+    assert sum(outside.waits) < 10  # or people wait too long for a map
+    assert len(outside.asked) == 2  # two tries for one request, and none for the next
     page = field.page()
     assert len(page["papers"]) == 4
     assert len(page["groups"]) == (2 if known else 0)

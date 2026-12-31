@@ -70,7 +70,7 @@ def test_what_a_site_leaves_out_is_left_open(outside: Outside, runner: Runner) -
     outside.sites["api.github.com/repos/a/b"] = {"full_name": "a/b", "pushed_at": None}
     outside.sites["huggingface.co/api/models/a/b"] = {"gated": "auto"}
     out = runner.run("repos", "https://huggingface.co/a/b", "a/b").out
-    repo, model = out.splitlines()  # repos first, whatever the order given
+    repo, model = out.splitlines()
     assert repo == "[a/b](https://github.com/a/b): found (checked 2027-01-15)"
     name = "[HF a/b](https://huggingface.co/a/b)"
     assert model == f"{name}: gated (checked 2027-01-15)"
@@ -135,13 +135,13 @@ def test_github_is_asked_with_the_token_there_is(
     outside: Outside, runner: Runner
 ) -> None:
     _ = runner.run("repos", "a/b")
-    assert "Authorization" not in outside.sent
+    assert "Authorization" not in outside.last_headers
     outside.gh_login = "from-gh"
     _ = runner.run("repos", "a/b")
-    assert outside.sent["Authorization"] == "Bearer from-gh"
+    assert outside.last_headers["Authorization"] == "Bearer from-gh"
     outside.env = {"GITHUB_TOKEN": " from-env\n"}
     _ = runner.run("repos", "a/b")
-    assert outside.sent["Authorization"] == "Bearer from-env"
+    assert outside.last_headers["Authorization"] == "Bearer from-env"
 
 
 def test_a_token_github_rejects_is_named_and_done_without(
@@ -154,7 +154,7 @@ def test_a_token_github_rejects_is_named_and_done_without(
     assert "[a-b/c.d](https://github.com/a-b/c.d): 1,234 stars" in done.out
     assert "GitHub rejected the token from gh: renew it" in done.err
     assert "expired" not in done.err
-    assert "Authorization" not in outside.sent
+    assert "Authorization" not in outside.last_headers
     assert len(outside.asked) == 3  # the rejected token is tried once
 
 

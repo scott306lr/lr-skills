@@ -1,5 +1,3 @@
-"""The years of a survey, which say of a paper that it is none of its business."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -19,7 +17,6 @@ UNDATED = {**record("undated", "A paper without a year"), "year": None}
 
 @pytest.fixture
 def dated(folder: Folder) -> Folder:
-    """Four papers without a grade, in a survey of papers from 2018 to 2022."""
     folder.enter(OLD, NEW, NOW, UNDATED)
     _ = folder.run("init", "--years", "2018-2022")
     return folder
@@ -54,7 +51,6 @@ def test_the_years_can_be_open_and_can_change(
     out = dated.run("init", "--years", years).out
     assert set(dated.listed("frontier")) == waiting
     assert ("  years: " in out) == bool(years)
-    # What is not given stays.
     _ = dated.run("init", "--target", "A server")
     assert set(dated.listed("frontier")) == waiting
 
@@ -108,7 +104,6 @@ def test_a_grade_outlives_a_change_of_the_years(folder: Folder) -> None:
     assert folder.listed("survey") == ["now"]
     assert "1 of 1 papers of grade 4 and up" in folder.run("status").out
     assert folder.listed("left-out") == []
-    # The years are no question of how much a paper matters.
     assert folder.listed("regrade") == []
     _ = folder.run("init", "--years", "")
     assert set(folder.listed("survey")) == {"new", "now"}
@@ -235,7 +230,7 @@ def test_searches_from_before_the_record_are_made_again_for_other_years(
     out = folder.run("seed", *again[2:]).out
     assert "found 9 of the 20" in out
     assert commands_in(out) == [["seed", str(folder.dir), "--query", "..."]]
-    # Without years it is a search of before again. The last wide one was for others.
+    # The last wide search was for other years, so another one is due.
     _ = folder.run("init", "--years", "")
     (wide,) = commands_in(folder.run("status").out)
     assert wide == ["seed", str(folder.dir), "--terms", "thing"]

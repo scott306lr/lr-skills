@@ -24,7 +24,6 @@ def runner(
 
 @pytest.fixture
 def folder(tmp_path: Path, runner: Runner) -> Folder:
-    """A new survey with two threads, two note fields and one facet."""
     folder = Folder(tmp_path / "survey", runner)
     _ = folder.run(
         "init",
@@ -38,7 +37,6 @@ def folder(tmp_path: Path, runner: Runner) -> Folder:
 
 @pytest.fixture
 def frontier(folder: Folder) -> Folder:
-    """Three papers nobody has looked at."""
     folder.enter(
         record("aaaa1111", "First candidate paper title here"),
         record("aaaa2222", "Second candidate paper title here"),

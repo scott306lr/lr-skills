@@ -24,8 +24,6 @@ if TYPE_CHECKING:
 
 
 class Site(urllib.request.BaseHandler):
-    """Answers every https request itself, and remembers it."""
-
     handler_order: ClassVar[int] = 100  # before the one that would open a connection
 
     def __init__(self) -> None:
@@ -68,7 +66,7 @@ def test_a_refusal_is_an_error_with_its_code_and_reason(site: Site) -> None:
 
 
 def test_the_program_starts_with_the_real_world(runner: Runner, tmp_path: Path) -> None:
-    # A key of this shape is never sent.
+    # No key of this shape is ever sent.
     done = runner.run_apart(SURVEY_PY, "check", code=1, S2_API_KEY="short")
     assert "FAIL: key from $S2_API_KEY has length 5" in done.err
     survey = tmp_path / "survey"

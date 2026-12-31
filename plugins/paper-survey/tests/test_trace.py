@@ -126,7 +126,6 @@ def test_edges_name_the_paper_a_duplicate_record_folded_into(
     assert "x2" not in folder.papers()
 
 
-# -- the arXiv bibliography, for papers S2 has no references for yet -----------------
 SPECLA = record(
     "k1", "SpecLA: speculative decoding for linear attention", arxiv="2607.1"
 )
@@ -235,10 +234,8 @@ def test_a_source_with_references_needs_no_arxiv_page(
     assert "S2 has no reference list" not in done.out
 
 
-# -- many papers at once -------------------------------------------------------------
 @pytest.fixture
 def field(folder: Folder, outside: Outside) -> Folder:
-    """Papers to trace of every kind there is."""
     folder.enter(
         record("k1", "Paper number one, cited by few"),
         record("k2", "Paper number two, tied to the first"),
@@ -325,7 +322,6 @@ def test_tracing_some_of_the_papers_again_asks_nothing(
     assert len(outside.asked) == before
 
 
-# -- what counts as a round ----------------------------------------------------------
 def test_a_run_that_traces_nothing_records_no_round(
     folder: Folder, outside: Outside
 ) -> None:
@@ -345,7 +341,6 @@ def test_tracing_a_paper_again_is_a_round_only_when_it_finds_something(
     outside.references["k1"] = [REFERENCE1]
     _ = folder.run("trace")
     _ = folder.judge("r1 1")
-    # S2 is not even asked: the answers are in the folder.
     done = folder.run("trace", "--from", "k1")
     assert "1 paper(s) traced before, 0 hub(s) skipped" in done.out
     assert "No round recorded" in done.out
@@ -397,10 +392,8 @@ def test_a_hub_can_be_traced_all_the_same(
     assert folder.edges() == [("k1", "r1")]
 
 
-# -- S2 stops answering part-way: the next run goes on with the same round -----------
 @pytest.fixture
 def interrupted(folder: Folder, outside: Outside) -> Folder:
-    """Two papers to trace, and S2 answering for the first only."""
     folder.enter(KEEP1, LARGE2, grade=4)
     outside.references = {"k1": [REFERENCE1], "k2": [REFERENCE2]}
     outside.goes_down_for("k2")
@@ -598,7 +591,6 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     )
     assert "have no reference list" not in status
     assert "SpecLA" in done.out
-    # Nothing is left to trace, whether or not arXiv is up.
     assert "none is left to trace" in folder.run("status").out
 
     command, *_ = commands_in(done.out)
@@ -615,7 +607,6 @@ def test_a_source_arxiv_does_not_answer_for_is_traced_and_can_be_asked_again(
     done = folder.run("trace", *flags)
     assert "arXiv did not answer" not in done.out
     assert folder.edges() == [("k1", "me")]
-    # What was looked at in the end does not count as lost.
     status = folder.run("status").out
     assert "have no reference list" not in status
     assert "arXiv did not answer" not in status
@@ -798,7 +789,7 @@ def test_a_resumed_round_in_which_nobody_answered_tells_so_until_someone_does(
     assert "arXiv did not answer for 1 paper(s)" in done.out
     status = folder.run("status").out
     assert "no reference list for 1, and Crossref or arXiv did not answer" in status
-    outside.recovers()  # and k1 can be asked for at once
+    outside.recovers()
     outside.pages["2607.16673"] = "<html>no bibliography</html>"
     _ = folder.run("trace", "--direction", "backward", "--from", "k1")
     status = folder.run("status").out

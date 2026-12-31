@@ -29,7 +29,7 @@ def test_the_scores_are_those_of_a_reference_implementation() -> None:
 
 
 def test_an_example_that_is_clear_already_teaches_no_more() -> None:
-    # From the same. "cat dog" is past the edge of the gap, so it has no share.
+    # From the same reference. "cat dog" is past the edge of the gap: it has no share.
     like = ["cat", "dog", "cat dog"]
     unlike = [f"train {n}00" for n in range(200)]
     texts = [*like, "cat train", "ship", *unlike]

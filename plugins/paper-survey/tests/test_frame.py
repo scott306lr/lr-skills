@@ -1,6 +1,3 @@
-"""What becomes of the grades when the question, scope, target or criteria that they
-were given for change."""
-
 from __future__ import annotations
 
 import re
@@ -18,8 +15,7 @@ NEW = ("--criterion", "Measured on one GPU")
 
 @pytest.fixture
 def graded(folder: Folder) -> Folder:
-    """Two papers in the survey and two left out, one of each kind on the topic. The
-    grades came through the program, so it can know when."""
+    """Graded by command, so that the survey knows what the grades were given for."""
     titles = {"in_on": LOOPS, "in_off": VISION, "out_on": DECODING, "out_off": CROPS}
     for pid, title in titles.items():
         folder.enter({**record(pid, title), "abstract": None})
@@ -30,12 +26,10 @@ def graded(folder: Folder) -> Folder:
 
 
 def to_regrade(folder: Folder) -> int:
-    """How many grades status says are in doubt."""
     found = re.search(r"(\d+) grade\(s\) are from before", folder.run("status").out)
     return int(found[1]) if found else 0
 
 
-# -- which grades are in doubt -------------------------------------------------------
 @pytest.mark.parametrize(
     ("flag", "part"),
     [
@@ -103,7 +97,6 @@ def test_the_other_grades_can_be_said_to_hold(graded: Folder) -> None:
     (_, hold) = commands_in(graded.run("show", "regrade").out)
     assert "from before" not in graded.run(hold[0], *hold[2:]).out
     assert to_regrade(graded) == 0
-    # Only until the next change.
     _ = graded.run("init", "--target", "Qwen")
     assert to_regrade(graded) == 4
 
@@ -122,7 +115,6 @@ def test_new_words_do_not_end_the_doubt_from_an_earlier_change(
         _ = graded.judge(*again)
     out = graded.run("init", "--question", "Why does it repeat?", "--grades-hold").out
     assert f"{left} grade(s) are from before the " in out
-    # The same command once more says nothing new.
     _ = graded.run("init", "--question", "Why does it repeat?", "--grades-hold")
     _ = graded.run("init", "--thread", "C:New")
     assert to_regrade(graded) == left
@@ -137,7 +129,7 @@ def test_a_mistake_that_is_put_right_leaves_no_trace(folder: Folder) -> None:
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 60)))
     before = folder.run("status", "--provenance").out
     assert "60 titles in a row from the top" in before
-    _ = folder.run("init", *NEW)  # which forgets the other one
+    _ = folder.run("init", *NEW)  # without the other criterion
     assert to_regrade(folder) == 60
     assert "from the top" not in folder.run("status").out
     _ = folder.run("init", *both)
@@ -188,7 +180,6 @@ def test_a_survey_that_cannot_know_when_it_was_graded_is_not_in_doubt(
     folder.enter(record("d1", CROPS), grade=1)
     assert to_regrade(folder) == 0
     assert folder.listed("regrade") == []
-    # From then on it does know.
     _ = folder.run("init", *NEW)
     assert to_regrade(folder) == 2
 
@@ -220,11 +211,10 @@ def test_a_merge_goes_by_the_grade_of_a_question_that_came_back(
     assert to_regrade(folder) == 0
 
 
-# -- looking at them again ------------------------------------------------------------
 def test_the_grades_likeliest_to_change_come_first(graded: Folder) -> None:
     _ = graded.run("init", *NEW)
-    # The one of the survey that reads least like it, the one left out that reads most
-    # like it, and so on.
+    # In turn: of the survey the one that reads least like it, and of those left out the
+    # one that reads most like it.
     assert graded.listed("regrade") == ["in_off", "out_on", "in_on", "out_off"]
     assert graded.listed("regrade", "--min-grade", 3) == ["in_off", "in_on"]
     out = graded.run("show", "regrade", "--top", 1).out
@@ -246,7 +236,6 @@ def test_a_grade_in_doubt_teaches_the_order_nothing(graded: Folder) -> None:
 def test_what_only_the_new_criterion_asks_for_comes_near_the_top(
     folder: Folder,
 ) -> None:
-    # Many papers and searches from before, all for the old question.
     kept = [record(f"k{n}", f"{LOOPS}, part {n}") for n in range(20)]
     near = [record(f"n{n}", f"{DECODING}, part {n}") for n in range(20)]
     far = [record(f"f{n}", f"{CROPS}, part {n}") for n in range(20)]
@@ -264,7 +253,6 @@ def test_what_only_the_new_criterion_asks_for_comes_near_the_top(
     out = folder.run("show", "left-out").out
     assert "read or not, by their words alone, as there are papers to regrade\n" in out
     assert folder.listed("regrade")[1] == "fits"
-    # The grades given since teach it more of the same.
     folder.enter(record("more", "Energy, and what it costs"), grade=2)
     folder.enter(record("new", "Energy in joules, and what it costs"))
     before = folder.listed("regrade").index("more")
@@ -292,7 +280,6 @@ def test_triage_says_what_a_second_look_moved(graded: Folder) -> None:
 def test_papers_read_in_a_row_count_as_long_as_their_grades_hold(
     folder: Folder,
 ) -> None:
-    # A new question counts them anew, which the tests of triage look at.
     folder.enter(*(record(f"c{n:03}", f"Candidate {n}") for n in range(100)))
     _ = folder.judge(*(f"{pid} 1" for pid in folder.listed("frontier", "--top", 60)))
     row = "60 titles in a row from the top"
@@ -319,7 +306,6 @@ def test_papers_read_for_another_question_never_count_for_a_third(
     assert "from the top" not in folder.run("status").out
 
 
-# -- what a reader of the summary is told ----------------------------------------------
 def test_the_coverage_says_when_the_frame_changed(graded: Folder) -> None:
     graded.outside.clock = 1_800_000_000.0
     _ = graded.run("init", *NEW)

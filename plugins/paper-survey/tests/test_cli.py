@@ -1,6 +1,3 @@
-"""The command line itself: every command there is, and every one that the skill, the
-readers' prompts and the program's own hints name."""
-
 from __future__ import annotations
 
 import ast
@@ -17,7 +14,7 @@ if TYPE_CHECKING:
 
     from tests.support import Outside, Runner
 
-# Every command that works on a survey there is, with what else it must be given.
+# Each command that works on a survey, with the arguments it cannot do without.
 ON_A_SURVEY = {
     "seed": ("--query", "q"),
     "show": ("frontier",),
@@ -47,7 +44,6 @@ def test_help_names_every_command(runner: Runner) -> None:
 @pytest.mark.parametrize("command", COMMANDS)
 def test_every_command_explains_itself(runner: Runner, command: str) -> None:
     out = runner.run(command, "--help").out
-    # The folder comes first, whatever else a command takes.
     first = "" if command == "check" else "REPO" if command == "repos" else "DIR"
     assert out.startswith(f"usage: survey.py {command} {first}".rstrip())
 
@@ -68,13 +64,13 @@ def test_a_folder_that_is_no_survey_is_refused(
         (),
         ("survey",),
         ("stats", "DIR"),  # no such command
-        ("status",),  # no DIR
+        ("status",),
         ("show", "DIR"),
-        ("show", "DIR", "aaaa1111", "--top", 3),  # a flag that is for a view
+        ("show", "DIR", "aaaa1111", "--top", 3),  # --top is for a view
         ("show", "DIR", "aaaa1111", "--by", "recent"),
         ("show", "DIR", "survey", "--top", 0),
         ("show", "DIR", "survey", "--min-grade", 9),
-        ("status", "DIR", "--prov"),  # a flag is written out
+        ("status", "DIR", "--prov"),  # no short form of --provenance
         ("brief", "DIR"),
         ("brief", "DIR", "A", "--web"),
         ("brief", "DIR", "--web", "--check"),
@@ -86,30 +82,28 @@ def test_a_command_line_it_does_not_take_ends_with_2(
     assert runner.run(*argv, code=2).err.startswith("usage: survey.py")
 
 
-# -- what the texts say to run -------------------------------------------------------
-def spans(text: str) -> list[str]:
-    """What stands between backticks, on one line or across two."""
+def code_spans(text: str) -> list[str]:
     return [" ".join(m[1].split()) for m in re.finditer(r"(?<!`)`([^`]+)`(?!`)", text)]
 
 
 def test_the_skill_names_commands_that_exist(runner: Runner) -> None:
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    named = [s for s in spans(text) if re.match(r"\S+ DIR\b", s)]
+    named = [s for s in code_spans(text) if re.match(r"\S+ DIR\b", s)]
     named += re.findall(r"survey\.py (\S+ DIR.*?) <<", text)
     for command in named:
         # N stands for a number. Any other word may stand for itself.
         check_command(shlex.split(re.sub(r"\bN\b", "1", command)))
     # What neither the skill nor the prompts for its readers name, no one would run.
     used = {command.split()[0] for command in named}
-    used |= {span for span in spans(text) if span in COMMANDS}
+    used |= {span for span in code_spans(text) if span in COMMANDS}
     prompts = (SKILL / "reader-prompt.md").read_text(encoding="utf-8")
     used |= set(re.findall(r"\{\{SURVEY_PY\}\} (\S+)", prompts))
     assert used == set(COMMANDS)
     # A flag that is named alone is one of the command its paragraph is about.
     for paragraph in text.split("\n\n"):
-        about = [s.split()[0] for s in spans(paragraph)]
+        about = [s.split()[0] for s in code_spans(paragraph)]
         helps = "".join(runner.run(c, "--help").out for c in about if c in COMMANDS)
-        for flag in (s for s in spans(paragraph) if re.fullmatch(r"--[\w-]+", s)):
+        for flag in (s for s in code_spans(paragraph) if re.fullmatch(r"--[\w-]+", s)):
             assert f"{flag} " in helps or flag == "--help", (flag, about)
 
 
@@ -130,14 +124,13 @@ def test_a_prompt_names_commands_that_exist(folder: Folder) -> None:
     for given in (("A",), ("--web",), ("--check",)):
         text = folder.run("brief", *given).out
         assert "{{" not in text
-        typed = [shlex.split(s) for s in spans(text) if "survey.py" in s]
+        typed = [shlex.split(s) for s in code_spans(text) if "survey.py" in s]
         assert typed
         for _, program, *argv in typed:
             assert program == str(SURVEY_PY)
             check_command(argv)
 
 
-# -- starting it ---------------------------------------------------------------------
 def test_an_old_python_is_told_what_is_needed(runner: Runner) -> None:
     pretend = (
         "import runpy, sys; sys.version_info = (3, 9, 6); "

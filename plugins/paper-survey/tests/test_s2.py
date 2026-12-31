@@ -64,7 +64,6 @@ def test_a_title_brings_the_paper_that_has_it(
     assert found == (there if is_it else None)
 
 
-# -- the turns every process takes ---------------------------------------------------
 def test_clients_share_one_request_a_second(outside: Outside) -> None:
     ours, theirs = S2(outside.world()), S2(outside.world())
     _ = ours.search("x", limit=1)
@@ -90,7 +89,7 @@ def test_a_refusal_that_will_pass_holds_back_every_client(
         _ = S2(outside.world()).search("x", limit=1)
     assert stop.value.code is None
     assert f"in 8 tries, the last one [{code}] {what}" in str(stop.value)
-    assert outside.waits == [pytest.approx(7)] * 7  # between eight tries
+    assert outside.waits == [pytest.approx(7)] * 7
     assert f"[{code}] {what}, next request in 7s (1/8)" in capsys.readouterr().err
     _ = S2(outside.world()).search("y", limit=1)
     assert outside.waits[7:] == [pytest.approx(7)]
@@ -107,7 +106,6 @@ def test_a_turn_that_makes_no_sense_is_not_waited_for(
     assert outside.waits == []
 
 
-# -- answers -------------------------------------------------------------------------
 def test_an_answer_is_asked_for_once(outside: Outside, tmp_path: Path) -> None:
     outside.hits["x"] = [record("p1", "A paper")]
     first = S2(outside.world(), tmp_path / "cache").search("x", limit=5)
@@ -141,10 +139,10 @@ def test_an_id_that_nobody_typed_is_asked_for_once(
     assert client.known(both) == {"DOI:10.1/there": there}
     assert client.known(both[::-1]) == {"DOI:10.1/there": there}
     assert len(outside.asked) == 1
-    # Who types it may know that S2 has it by now.
+    # Unlike `known` it asks again, as S2 may have it by now.
     outside.papers["DOI:10.1/lost"] = found = record("p2", "Another paper")
     assert client.lookup(both) == [there, found]
-    assert outside.posted == ["DOI:10.1/lost"]
+    assert outside.last_batch == ["DOI:10.1/lost"]
 
 
 def test_a_request_for_too_much_is_made_in_parts(
@@ -168,7 +166,7 @@ def test_a_refusal_says_why(outside: Outside) -> None:
     assert stop.value.code == 400
     with pytest.raises(S2Error, match=r"rejected the API key from \$S2_") as stop:
         _ = client.search("y", limit=1)
-    assert stop.value.code is None  # as any other request would fare
+    assert stop.value.code is None  # any other request would fare the same
 
 
 def test_what_s2_does_not_know_is_nothing_and_no_failure(
@@ -192,11 +190,9 @@ def test_any_other_refusal_of_a_paper_is_a_failure(outside: Outside, code: int) 
     assert stop.value.code == code
 
 
-# -- the links of many papers --------------------------------------------------------
 def _links(
     client: S2, counts: dict[str, int], limit: int = 1000
 ) -> dict[str, list[str]]:
-    """The ids of what cites each paper, asked for with these counts."""
     asked = [Links(pid, "citations", count) for pid, count in counts.items()]
     found = [each for some in client.links(asked, limit) for each in some]
     assert [links for links, _ in found] == asked
@@ -204,7 +200,6 @@ def _links(
 
 
 def _cite(outside: Outside, size: int = 0, **counts: int) -> dict[str, list[str]]:
-    """Let so many papers cite each of these, with an abstract of this size."""
     for pid, count in counts.items():
         outside.citations[pid] = [
             {"paperId": f"{pid}-{i}", "abstract": "x" * size} for i in range(count)
@@ -254,7 +249,7 @@ def test_links_are_handed_over_before_a_paper_takes_more_pages(
 @pytest.mark.parametrize("limit", [1, 3, 1200, 3000])
 def test_the_limit_holds_for_each_paper(outside: Outside, limit: int) -> None:
     all_of_them = _cite(outside, p1=3, p2=1500, p3=5)
-    # That so many cite the second now is not known yet.
+    # The count for p2 is out of date.
     found = _links(S2(outside.world()), {"p1": 3, "p2": 9, "p3": 5}, limit)
     assert found == {pid: ids[:limit] for pid, ids in all_of_them.items()}
 
@@ -298,13 +293,12 @@ def test_the_links_of_a_paper_are_asked_for_once_whatever_it_was_asked_with(
     assert "/paper/p3/citations?" in outside.asked[1]
 
 
-# -- the key -------------------------------------------------------------------------
 def test_check_passes_with_a_key_s2_accepts(outside: Outside, runner: Runner) -> None:
     outside.env["S2_API_KEY"] = KEY
     outside.hits[PROBE] = [record("p1", "Attention Is All You Need", 2017)]
     done = runner.run("check")
     assert done.out == "OK: S2 accepts the key\n"
-    assert outside.sent["x-api-key"] == KEY
+    assert outside.last_headers["x-api-key"] == KEY
 
 
 @pytest.mark.parametrize(
@@ -323,7 +317,7 @@ def test_the_key_file_may_be_one_a_shell_could_source(
     path.parent.mkdir(parents=True)
     _ = path.write_text(text.format(key=KEY))
     _ = runner.run("check")
-    assert outside.sent["x-api-key"] == KEY
+    assert outside.last_headers["x-api-key"] == KEY
 
 
 @pytest.mark.parametrize(
@@ -345,7 +339,7 @@ def test_check_says_what_is_wrong_with_a_key_without_asking_s2(
     assert KEY not in done.err
     assert outside.asked == []
     place = re.search(r"is under '(.+)' in\n  (/.+\.md)$", done.err)
-    assert place  # The README is installed with the skill, and has that heading.
+    assert place
     heading, readme = place.groups()
     assert re.search(
         rf"^#+ .*{heading}$", Path(readme).read_text("utf-8"), re.MULTILINE
