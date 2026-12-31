@@ -468,9 +468,6 @@ def data_block(page: str) -> str:
 
 
 class Folder:
-    """A survey folder. `run` runs a command on it. The rest goes past the program, to
-    pin the form of the files that people already have."""
-
     def __init__(self, path: Path, runner: Runner) -> None:
         self.dir: Path = path
         self.outside: Outside = runner.outside
@@ -496,7 +493,8 @@ class Folder:
 
     def enter(self, *records: Record, **triage: object) -> None:
         """Put papers in the folder as if a search had found them and they had then
-        been triaged so."""
+        been triaged so. It writes the file itself, in the form that folders on disk
+        have."""
         if "grade" in triage:
             triage = {"pass": 1, **triage}
         with (self.dir / "papers.jsonl").open("a", encoding="utf-8") as f:
