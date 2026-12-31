@@ -1,11 +1,7 @@
-"""Bring papers into the survey: by queries, by a wide search for the key terms, by the
-ids of must-includes, by titles.
-And bring the dates into one that an older version made.
+"""Bring papers into the survey.
 
-Each paper and each query is saved as soon as S2 has answered it, and the answers are
-kept. So a run that S2 stops goes on when it is started again: what is done costs
-nothing and adds nothing.
-"""
+What S2 answers is saved at once, so a run that S2 stops can be started again: what is
+done costs nothing and adds nothing."""
 
 from __future__ import annotations
 
@@ -31,9 +27,6 @@ if TYPE_CHECKING:
 
 
 def _add_titles(client: S2, survey: Survey, titles: Sequence[str]) -> int:
-    """Look papers up by title and enter them. Returns the number of new papers. One
-    that was found before is told with its grade, as it may deserve a better one: a
-    paper that builds on it was read since."""
     known = {normal_title(p.title): p for p in survey.papers.values()}
     added = 0
     for title in titles:
@@ -65,7 +58,6 @@ def _grade_of(paper: Paper) -> str:
 
 
 def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int:
-    """Look papers up and enter them. Returns the number of new papers."""
     if not idents:
         return 0
     records = dict(zip(idents, client.lookup(idents), strict=True))
@@ -77,7 +69,6 @@ def _add_must_includes(client: S2, survey: Survey, idents: Sequence[str]) -> int
 
 
 def _run_query(client: S2, survey: Survey, query: str, limit: int) -> int:
-    """One relevance search into the survey. Returns the number of new papers."""
     years = survey.config.years
     warn(f"searching: {query!r}, limit {limit}{_in_years(years)}")
     hits = client.search(query, limit=limit, year=years.text or None)
@@ -99,11 +90,8 @@ def _narrow(
     client: S2, survey: Survey, terms: Terms, years: Years
 ) -> tuple[Terms, Holding]:
     """The better one of two searches: for these terms, and for them without `narrow`.
-
-    That keeps papers out, which helps when a name is common in other fields and harms
-    when it is only one side of the question. How many papers match does not tell these
-    apart. How many of the papers that the queries found each search returns does, for
-    all eight questions on which it was measured (evals/README.md)."""
+    How many papers match does not tell which it is. How many of the papers that the
+    queries found each one returns does (evals/README.md)."""
     alone = Terms(terms.thing)
     wide = _holding(client, alone, years)
     if wide.is_all:
@@ -127,9 +115,7 @@ def _narrow(
 
 
 def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
-    """One search for all that holds the key terms. Returns the number of new papers."""
     years = survey.config.years
-    # Also when it is made again: an older version took a second thing without a look.
     if asked_to_narrow := bool(terms.narrow):
         terms, found = _narrow(client, survey, terms, years)
     else:
@@ -147,8 +133,7 @@ def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
     if not found.is_all:
         papers = {p["paperId"]: p for p in (*found.most_cited, *found.newest)}
         texts = [
-            f"{p.get('title') or ''} {p.get('abstract') or ''}".lower()
-            for p in papers.values()
+            f"{p.get('title') or ''} {p.get('abstract') or ''}" for p in papers.values()
         ]
         counts = ", ".join(f'"{name}" {n}' for name, n in terms.in_texts(texts))
         say(f"  how many of these show each name: {counts}")
@@ -175,9 +160,9 @@ def _run_wide_search(client: S2, survey: Survey, terms: Terms) -> int:
 
 
 def complete_dates(survey: Survey, world: World) -> None:
-    """Ask S2 for the dates of the papers that an older version entered, which knew only
-    their years. For the commands that ask S2 for something anyway: they do not fail
-    when it does not answer, and the next one asks for the rest."""
+    """Ask S2 for the dates of the records that it was not asked about yet, of which
+    only the year is known. When it does not answer this does not fail, and the next
+    call asks for the rest."""
     if not (to_ask := undated(survey)):
         return
     warn(f"asking S2 for the dates of {len(to_ask)} record(s), once")
@@ -198,9 +183,8 @@ def seed(
     limit: int,
     terms: Terms | None,
 ) -> int:
-    """Enter papers. The wide search comes after the queries, as what these found shows
-    whether its terms fit. A search S2 refuses is reported and does not keep the others
-    from being asked for; when S2 stops answering, its S2Error goes to the caller."""
+    """A search that S2 refuses is reported and does not keep the others from being
+    asked for. When S2 stops answering, its S2Error goes to the caller."""
     new = _add_must_includes(client, survey, ids)
     new += _add_titles(client, survey, titles)
     refused: list[str] = []
@@ -208,6 +192,7 @@ def seed(
         (repr(query), partial(_run_query, client, survey, query, limit))
         for query in queries
     ]
+    # Last, as what the queries found shows whether the terms fit.
     if terms:
         asked_for.append((terms.text, partial(_run_wide_search, client, survey, terms)))
     for sought, search in asked_for:

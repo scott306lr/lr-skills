@@ -17,7 +17,7 @@ from evals.run import measure
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# The runs of a review, each from other known papers, and which reviews there are.
+# How many starts for each review, and which reviews, or () for all.
 _RUNS = {"quick": (3, synergy.QUICK), "full": (5, ())}
 
 
@@ -58,14 +58,13 @@ def _read(path: Path) -> Results:
 
 
 def _screen(which: str, records: synergy.Records, cache: Path) -> str:
-    """Measure the order of the program on reviews, and keep the results."""
     starts, only = _RUNS[which]
     reviews = synergy.Synergy(cache).reviews(records, only)
-    # Files with another name for the same data would not compare.
+    # `compare` refuses files that call the same data something else.
     some = "quick" if only else "train"
     data = f"SYNERGY+ {synergy.VERSION} {some}, {records} records"
     results = measure(data, reviews, starts)
-    # The time keeps apart what the rest does not, such as two changes not committed.
+    # Two changes that are not committed have the same version.
     when = time.strftime("%Y%m%d-%H%M%S")
     label = f"{data}-{results['program']}-{when}"
     slug = "-".join(label.replace("+", " plus ").replace(",", "").split()).lower()
@@ -83,7 +82,7 @@ def _draw(name: str, cache: Path) -> str:
 
 
 def main(argv: Sequence[str], cache: Path = synergy.CACHE) -> int:
-    """Run a command. The data, the grades and the results are in the folder `cache`."""
+    """The data, the grades and the results are in the folder `cache`."""
     args = cast("_Args", cast("object", parser().parse_args(argv)))
     match args.command:
         case "compare":

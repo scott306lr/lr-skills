@@ -1,5 +1,3 @@
-"""Measure the order of the program on reviews, side by side in processes."""
-
 from __future__ import annotations
 
 import logging
@@ -16,7 +14,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 _WORKERS = 16  # the machine is shared
-_NEWS = 100  # runs between two lines of progress
+_RUNS_PER_LOG_LINE = 100
 
 
 def _screen(review: Review, start: int) -> Run:
@@ -24,7 +22,6 @@ def _screen(review: Review, start: int) -> Run:
 
 
 def measure(data: str, reviews: Sequence[Review], starts: int) -> Results:
-    """Screen every review from every start."""
     version = program.version()
     with ProcessPoolExecutor(_WORKERS) as pool:
         jobs = {
@@ -36,7 +33,7 @@ def measure(data: str, reviews: Sequence[Review], starts: int) -> Results:
         try:
             for n, job in enumerate(as_completed(jobs.values()), 1):
                 _ = job.result()
-                if n % _NEWS == 0:
+                if n % _RUNS_PER_LOG_LINE == 0:
                     _log.info("%d of %d runs", n, len(jobs))
         finally:
             pool.shutdown(cancel_futures=True)  # when one failed, the rest is no use

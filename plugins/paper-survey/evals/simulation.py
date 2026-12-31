@@ -2,8 +2,7 @@
 
 A few papers are known at the start. Then the most promising papers of an order are
 read, a batch at a time, and each batch is told to the order before it is asked for the
-next one. What comes out is when each included paper was found.
-"""
+next one."""
 
 from __future__ import annotations
 
@@ -15,15 +14,15 @@ from typing import TYPE_CHECKING, Protocol, TypedDict
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    # What orders papers by chance: a paper with a lower lot comes first.
+    # From the id of a paper. The lower lot comes first.
     Lots = Callable[[str], bytes]
     # The folder is empty, and is there for as long as the order is used.
     MakeOrder = Callable[["Corpus", Lots, str], "Order"]
 
 KNOWN = 3  # papers of either label that a run starts from
-BATCHES = 100  # a review is read in batches of a hundredth of it
-# The version of how a review is screened, here and in `program`. Raise it when that
-# changes, so that `compare` does not take the change for one of the order.
+BATCHES = 100  # a review is read in so many
+# Raise this when the way a review is screened changes, here or in `program`, so that
+# `compare` does not take that for a change of the order.
 SIMULATION = 1
 
 
@@ -38,7 +37,7 @@ class Paper:
 
 @dataclass(frozen=True)
 class Corpus:
-    """What an order may know. The labels are not in it, so none can leak."""
+    """What an order may know: the labels are not in it, so none can leak."""
 
     papers: tuple[Paper, ...]
     citations: tuple[tuple[str, str], ...]  # (citing, cited), both among the papers
@@ -76,8 +75,7 @@ class Review:
 
 class Order(Protocol):
     """An order of the unread papers that may learn from what was read. It puts papers
-    that it holds for equal in the order of their lots. Its corpus is in that order too.
-    """
+    that it holds for equal in the order of their lots."""
 
     def judge(self, answers: Mapping[str, bool]) -> None:
         """Take in which of these papers, by id, are included."""
@@ -90,11 +88,8 @@ class Order(Protocol):
 
 
 class Run(TypedDict):
-    """One screening: how many papers there were to read, without the known ones, and
-    after how many each included one was found."""
-
-    unread: int
-    found_at: list[int]
+    unread: int  # at the start, so without the known ones
+    found_at: list[int]  # after how many papers read, for each included one
 
 
 def lots_for(purpose: str, review: Review, start: int) -> Lots:
@@ -105,9 +100,9 @@ def lots_for(purpose: str, review: Review, start: int) -> Lots:
 
 
 def _by_lot(corpus: Corpus, lots: Lots) -> Corpus:
-    """The corpus in the order of the lots of its papers. What an order takes from where
-    papers stand, such as the record that names a work or how a sum is rounded, is then
-    up to chance and not to the file."""
+    """The corpus in the order of its lots, so that what an order takes from where
+    papers stand, such as the record that names a work or how a sum is rounded, is up to
+    chance and not to the file."""
     papers = sorted(corpus.papers, key=lambda p: lots(p.id))
     place = {p.id: n for n, p in enumerate(papers)}
     citations = sorted(corpus.citations, key=lambda c: (place[c[0]], place[c[1]]))
@@ -115,8 +110,6 @@ def _by_lot(corpus: Corpus, lots: Lots) -> Corpus:
 
 
 def _known(review: Review, start: int) -> dict[str, bool]:
-    """What a run starts from: some included papers, and as many of the others. Of a
-    small review at most half of the included ones, so that there are some to find."""
     others = {p.id for p in review.corpus.papers} - review.included
     count = min(KNOWN, len(review.included) // 2, len(others))
     if not count:
@@ -131,7 +124,6 @@ def _known(review: Review, start: int) -> dict[str, bool]:
 
 
 def screen(review: Review, make: MakeOrder, start: int) -> Run:
-    """Screen a review from the start of this number, the same one for every order."""
     answers = _known(review, start)
     unread = {p.id for p in review.corpus.papers} - answers.keys()
     to_find = len(review.included - answers.keys())
@@ -140,7 +132,6 @@ def screen(review: Review, make: MakeOrder, start: int) -> Run:
     lots = lots_for("ties", review, start)
     with TemporaryDirectory(prefix="paper-survey-evals-") as folder:
         order = make(_by_lot(review.corpus, lots), lots, folder)
-        # What comes after the last included paper changes no measure.
         while len(run["found_at"]) < to_find:
             order.judge(answers)
             turn = order.next(batch)

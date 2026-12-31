@@ -108,7 +108,7 @@ class _Search(TypedDict):
 
     query: str
     limit: int
-    years: str  # missing in some folders, and then nobody knows them
+    years: str  # missing in older folders, and then nobody knows them
     made_for: int  # the place in `Frames`, as in `graded_for`
     after_round: int  # how many rounds were on record
     # It looked nowhere new, and is here for the papers that it brought all the same.
@@ -122,7 +122,7 @@ class _WideSearch(_Search):
 class _Meta(TypedDict, total=False):
     seed_queries: list[str]
     searches: list[_Search]
-    unrecorded_searches: list[str]
+    unrecorded_searches: list[str]  # queries of older folders that are in no search
     must_include: dict[str, str | None]  # as `Contents.named`
     looked_up: list[str]  # ids of papers that someone asked for by title
 

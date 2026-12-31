@@ -1,9 +1,7 @@
-"""What a review asks, as a user of the skill would put it.
-
-frames.json has a set to grade papers by, and one to run whole surveys on. Write a
-frame from the title and the abstract of a review, never from what it included. That of
-a whole survey says until when papers count, and leaves out literature reviews, as the
-references of the review itself would hand over the list that is to be found."""
+"""What a review asks, as a user of the skill would put it. Write a frame from the title
+and the abstract of a review, never from what it included. One in `surveys` says until
+when papers count, and leaves out literature reviews, as the references of the review
+itself would hand over the list that is to be found."""
 
 from __future__ import annotations
 

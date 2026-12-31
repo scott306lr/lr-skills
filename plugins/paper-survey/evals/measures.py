@@ -1,8 +1,4 @@
-"""How good one screening was, and how sure we are of a median over reviews.
-
-All measures are shares of the papers there were to read, in percent, and leave out the
-known ones, as ASReview does.
-"""
+"""Every measure is in percent and leaves out the known papers, as ASReview does."""
 
 from __future__ import annotations
 
@@ -35,18 +31,18 @@ def found_after(run: Run, read: int) -> float:
 
 
 def time_to_discovery(run: Run) -> float:
-    """How much is read, on average over the included papers, until one is found: the
-    ATD of Ferdinands et al. 2023 (doi 10.1186/s13643-023-02257-7), for one run."""
+    """The ATD of Ferdinands et al. 2023 (doi 10.1186/s13643-023-02257-7), for one
+    run."""
     return 100 * fmean(run["found_at"]) / run["unread"]
 
 
 def stopped(
     run: Run, known: int, enough: Callable[[int, int], int]
 ) -> tuple[float, float]:
-    """How much was read, and how much was found, by who stops early. That is after
-    `enough` papers in a row that are not included, given how many included ones were
-    found by then, with the `known` ones, and how many papers were left after the last
-    one of these."""
+    """How much was read, and how much was found, by who stops after `enough` papers in
+    a row that are not included. That is given how many included ones were found by
+    then, with the `known` ones, and how many papers were left after the last one of
+    these."""
     places = run["found_at"]
     at = 0
     for found, place in enumerate([*places, run["unread"] + 1]):
@@ -76,8 +72,8 @@ MEASURES = (
 
 
 def median_interval(values: Sequence[float]) -> tuple[float, float]:
-    """The 95% interval of the median, from drawing the values again (percentile
-    bootstrap). Always the same for the same values."""
+    """The 95% interval, by percentile bootstrap. Always the same for the same
+    values."""
     n = len(values)
     drawn = np.random.default_rng(0).integers(0, n, (_RESAMPLES, n))
     rows = drawn.tolist()

@@ -1,5 +1,3 @@
-"""What a survey has of what experts included."""
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -87,7 +85,6 @@ def test_the_core_is_the_ten_most_cited() -> None:
 
 
 def fate(one: Listed, *papers: Held) -> list[str]:
-    """What the report says of one paper that is missed; nothing when it is not."""
     return missed(report(Experts(REVIEW, (one,)), papers))
 
 

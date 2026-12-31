@@ -1,9 +1,8 @@
 """Reading the papers that wait for a grade, from the top of their list.
 
 The stop rule needs to know how many were read in a row, from the top and blindly. So
-this keeps what each list showed, notes which of the papers on one got their grades in
-its order, and says when the rest may go unread.
-"""
+this keeps what each list showed, and which of its papers got their grades in its
+order."""
 
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Triage:
-    """A judgement of one paper. None leaves that part as it is."""
+    """None leaves that part of the paper as it is."""
 
     grade: int | None = None  # brings the paper to pass 1 at least
     reading_pass: int | None = None
@@ -38,26 +37,23 @@ class Triage:
 @dataclass(frozen=True)
 class Stretch:
     """The papers read one after another, from the top of the frontier, since the last
-    one of this grade and up."""
+    one of grade `lowest` and up."""
 
-    lowest: int  # the grade
+    lowest: int
     read: int
     enough: int  # that many in a row, and the rest may go unread
     left: int  # the rest, but for papers that the user named or someone has read
 
     @property
     def is_enough(self) -> bool:
-        """Whether there is a rest, and it may go unread."""
         return self.left > 0 and self.read >= self.enough
 
     @property
     def takes_all(self) -> bool:
-        """Whether every paper that is left has to be read."""
         return self.enough >= self.read + self.left
 
     @property
     def so_far(self) -> str:
-        """How far that is, in words."""
         row = f"{self.read} titles in a row from the top are below grade {self.lowest}"
         if self.takes_all:
             return f"{row}, and none of the rest may go unread yet"
@@ -66,36 +62,35 @@ class Stretch:
 
 @dataclass(frozen=True)
 class SetAside:
-    """What was left of the frontier and got the lowest grade, as it is on record."""
+    """What was left of the frontier and got the lowest grade."""
 
     date: str
     count: int
     reviewed: bool  # someone had read the titles
-    stretch: Stretch | None  # before it; None when it went by the rule from before that
-    # That rule spared papers with more ties to the survey, and titles that fit a regex.
+    stretch: Stretch | None  # before it
+    # Only in older folders, in place of a stretch: papers with more ties to the survey
+    # were spared, and those with a title that fits this regex.
     max_conn: int | None
     unless_title: str
 
     @property
     def is_early(self) -> bool:
-        """Whether the papers were left unread without leave of the stop rule, as they
-        were by any rule from before it."""
+        """Whether papers were left unread without leave of the stop rule."""
         return not self.reviewed and not (self.stretch and self.stretch.is_enough)
 
 
-# -- lists that were shown, and lines to send again ----------------------------------
 # How the names of a list and of kept lines of `triage` begin. No id does so.
 REST = "rest-"
-_OF_A_PART = f"{REST}of-"  # as of the titles with some word, and not from the top
+_OF_A_PART = f"{REST}of-"  # a list that passes papers over
 KEPT = "lines-"
-_SHORT = 8  # so much of a hash tells the lists of a survey apart
+_HASH_LENGTH = 8
 
 
 def remember(survey: Survey, papers: Sequence[Paper], *, from_the_top: bool) -> str:
-    """Keep a list of the frontier that was shown. Returns the name that `listed`
-    takes, or "" in a folder that nobody may write to. The name comes from what is
-    on the list, so that only who saw its end can know it, and it means that list
-    for good. A list is not `from_the_top` when it passes papers over."""
+    """Keep a list of the frontier that was shown, which is not `from_the_top` when it
+    passes papers over. Returns the name that `listed` takes, or "" in a folder that
+    nobody may write to. The name comes from what is on the list, so only who saw its
+    end can know it, and it means that list for good."""
     try:
         kind = REST if from_the_top else _OF_A_PART
         return _keep(survey, kind, [p.id for p in papers])
@@ -104,8 +99,8 @@ def remember(survey: Survey, papers: Sequence[Paper], *, from_the_top: bool) -> 
 
 
 def listed(survey: Survey, name: str) -> list[Paper]:
-    """The papers of the list with this name that have no grade yet. Raises
-    SurveyError when no list had it."""
+    """The papers of that list that have no grade yet. Raises SurveyError when no list
+    had this name."""
     kept = _kept(survey, name)
     if kept is None:
         msg = f"no list ended with {name!r}: list again"
@@ -116,14 +111,14 @@ def listed(survey: Survey, name: str) -> list[Paper]:
 
 
 def keep_lines(survey: Survey, lines: Sequence[str], to_mend: int) -> str:
-    """Keep lines that came with some that are still `to_mend`. Returns the name
-    that `kept_lines` takes, which means these for good."""
+    """Keep these lines, which came with `to_mend` others that have mistakes. Returns
+    the name that `kept_lines` takes, which means these for good."""
     return _keep(survey, KEPT, [str(to_mend), *lines])
 
 
 def kept_lines(survey: Survey, name: str) -> tuple[list[str], int]:
-    """The lines with this name, and how many others were to mend. Raises
-    SurveyError when there are none."""
+    """The lines with this name, and how many others were to mend. Raises SurveyError
+    when there are none."""
     kept = _kept(survey, name)
     if kept is None:
         msg = f"no lines were kept as {name!r}: send them all"
@@ -134,7 +129,7 @@ def kept_lines(survey: Survey, name: str) -> tuple[list[str], int]:
 
 def _keep(survey: Survey, kind: str, texts: Sequence[str]) -> str:
     written = json.dumps(texts)
-    name = kind + hashlib.sha256(written.encode()).hexdigest()[:_SHORT]
+    name = kind + hashlib.sha256(written.encode()).hexdigest()[:_HASH_LENGTH]
     save_text(survey.files.cache / name, written)
     return name
 
@@ -146,10 +141,9 @@ def _kept(survey: Survey, name: str) -> list[str] | None:
     return cast("list[str] | None", saved_json(survey.files.cache / name))
 
 
-# -- grades --------------------------------------------------------------------------
 def judge(survey: Survey, judgements: Iterable[tuple[str, Triage]]) -> int:
-    """Record judgements of papers, by id, one after the other. Returns how many
-    papers changed."""
+    """Record judgements of papers, by id, one after the other. Returns how many papers
+    changed."""
     with survey.change() as c:
         judged: set[str] = set()
         for pid, t in judgements:
@@ -168,13 +162,9 @@ def judge(survey: Survey, judgements: Iterable[tuple[str, Triage]]) -> int:
 
 
 def _draw(survey: Survey, c: Contents, graded: Collection[str]) -> None:
-    """Note which of these papers were read from the top of the frontier: those up
-    to the first that was passed over. What lies below it says nothing of the rest,
-    when the rest holds one that looked better. Those that are never set aside may
-    be passed over, and are no part of the list that this is about.
-
-    One that no list showed from the top was found in another way, as by a word of
-    its title. So it was not drawn blindly, even if it is the next one."""
+    """Note which of these papers were read from the top of the frontier: those up to
+    the first that was passed over. What lies below it says nothing of the rest, which
+    holds one that looked better. Papers that are never set aside may be passed over."""
     rest = {p.id for p in survey.rest}
     if rest.isdisjoint(graded):
         return
@@ -183,29 +173,26 @@ def _draw(survey: Survey, c: Contents, graded: Collection[str]) -> None:
     for pid in (p.id for p in by_promise(survey, survey.frontier) if p.id in rest):
         if pid not in graded:
             break
+        # One that no list showed was found by its title or the like, so not blindly.
         if pid in shown:
             place += 1
             c.papers[pid]["drawn"], c.papers[pid]["drawn_for"] = place, c.frames.now
 
 
 def _listed_from_the_top(survey: Survey) -> set[str]:
-    """The papers on any list that `remember` was given as from the top."""
     names = (path.name for path in survey.files.cache.glob(f"{REST}*"))
     lists = (_kept(survey, n) or [] for n in names if not n.startswith(_OF_A_PART))
     return {p.id for pids in lists for pid in pids if (p := survey.get(pid))}
 
 
-# -- when the rest may go unread -----------------------------------------------------
 class _Rule(TypedDict, total=False):
     date: str
     count: int
     reviewed: bool
     read_in_a_row: int
     enough_in_a_row: int
-    # The grade from which papers ended the row. Missing when it was that of a paper in
-    # the survey, as it was for all rows once.
-    counted_from: int
-    # What the rule was before it went by papers read in a row.
+    counted_from: int  # the grade that ended the row; missing in older folders
+    # Only in older folders, in place of a row: see `SetAside`.
     max_conn: int | None
     unless_title: str | None
 
@@ -219,15 +206,16 @@ def _meta(c: Contents) -> _Meta:
 
 
 def stretch(survey: Survey) -> Stretch:
-    """How far the reading has come towards leaving the rest of the frontier
-    unread. It goes by the papers read from the top of the same list for the same
-    question. So those that were read before one of the rest came in do not count,
-    and a paper that was judged out of turn is none of them, whatever its grade.
+    """How far the reading has come towards leaving the rest of the frontier unread.
 
-    What the reading must not miss are the papers worth tracing, so a paper that is
-    only cited ends no row of these. But a survey with few of them can tell little
-    by them, and nearly all would have to be read. There the row without any paper
-    of the survey is enough sooner. This gives the row that is closer to its end."""
+    It goes by the papers read from the top of the same list for the same frame. So
+    those that were read before one of the rest came in do not count, nor does one that
+    was judged out of turn.
+
+    What the reading must not miss are the papers worth tracing, so a paper of a lower
+    grade ends no row of these. But a survey with few of them can tell little by them,
+    and there the row without any paper of the survey is enough sooner. This gives the
+    row that is closer to its end."""
     c, rest = survey.contents, survey.rest
     since = max((c.papers[p.id].get("after_drawn") or 0 for p in rest), default=0)
     drawn: list[tuple[int, Paper]] = []
@@ -253,11 +241,9 @@ def stretch(survey: Survey) -> Stretch:
 def set_aside(
     survey: Survey, *, reviewed: bool = False, early: bool = False
 ) -> SetAside:
-    """Give the lowest grade to what is left of the frontier, and put on record what
-    that rests on. The papers that the user named stay, and so do those that someone
-    has read. `reviewed` says that someone read the titles first, which is pass 1.
-    Else the papers stay at pass 0, and it takes a `stretch` that is enough, or it
-    raises SurveyError; `early` does not ask for one."""
+    """Give the lowest grade to `survey.rest`. `reviewed` says that someone read the
+    titles first, which is pass 1. Else the papers stay at pass 0, and without a
+    `stretch` that is enough it raises SurveyError, unless this is `early`."""
     with survey.change() as c:
         rest, row = survey.rest, stretch(survey)
         if rest and not (reviewed or early or row.is_enough):
@@ -301,12 +287,11 @@ def _as_set_aside(r: _Rule) -> SetAside:
 
 
 def set_asides(survey: Survey) -> list[SetAside]:
-    """What `set_aside` did so far."""
     return [_as_set_aside(r) for r in _meta(survey.contents).get("auto_rules") or []]
 
 
 def is_cut_short(survey: Survey) -> bool:
-    """Whether papers are unread that were set aside early. Which of several rules
-    left a paper unread is not on record, so in doubt it was that one."""
+    """Whether papers are unread that were set aside early. Which of several rules left
+    a paper unread is not on record, so in doubt it was that one."""
     is_early = any(rule.is_early for rule in set_asides(survey))
     return is_early and any(p.is_set_aside_unread for p in survey.inside)

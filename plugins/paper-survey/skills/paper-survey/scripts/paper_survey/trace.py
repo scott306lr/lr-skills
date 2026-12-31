@@ -1,23 +1,9 @@
-"""Trace the citations of papers: the step that widens the survey.
+"""Trace the citations of papers: backward to those that they cite, and forward to those
+that cite them.
 
-  backward: papers the sources CITE      (their references: foundations)
-  forward:  papers that CITE the sources (who built on them: latest progress)
-
-What it finds waits on the frontier for triage. Citations are recorded both ways, so
-that candidates can be ranked by how many papers in the survey they are tied to.
-
-S2 often has no references: publishers withhold them, or an arXiv preprint is fresh.
-What such sources cite comes from `references.bibliographies`, once all that S2 has is
-entered. The summary says how many lists that brought, and which sources have none.
-
-A source counts as traced also when a service that may have its list did not answer, so
-that the survey can converge on a machine that a service never answers. Each later run
-asks for such a list again, and for those that an older version did not ask everyone
-for.
-
-A run goes on record as a round if a source was traced for the first time, or a new
-citation came up.
-"""
+A source counts as traced also when a service that may have its reference list did not
+answer, so that the survey can converge on a machine that a service never answers. Each
+later run asks for such a list again."""
 
 from __future__ import annotations
 
@@ -42,14 +28,10 @@ if TYPE_CHECKING:
     from paper_survey.world import World
 
 
-# A paper that more papers cite is passed over unless the user says otherwise.
 MAX_CITE = 5000
 
 
 def _say_lists(survey: Survey, closed: OpenRound, max_cite: int) -> None:
-    """Say where the references were from that S2 does not have, which papers have none,
-    and how to ask again for those that nobody answered for."""
-
     def those(state: ListState) -> list[Paper]:
         return [p for p in closed.backward if p.reference_list == state]
 
@@ -103,11 +85,11 @@ def trace(
     limit: int,
     max_cite: int,
 ) -> int:
-    """Trace the papers `named`, or when none are those of grade TO_TRACE and up that
-    were not traced yet, or whose reference list may turn up now. A paper that is named
-    is traced even if it was before, or is a hub: cited by more than `max_cite`. At most
-    `limit` papers are entered per source and direction. When S2 stops answering its
-    S2Error goes to the caller, and the same call then goes on with the round."""
+    """Trace the papers `named`, or when none are, those of grade TO_TRACE and up that
+    are still to be traced. A paper that is named is traced even if it was before, or is
+    a hub: cited by more than `max_cite`. At most `limit` papers are entered per source
+    and direction. When S2 stops answering its S2Error goes to the caller, and the same
+    call then goes on with the round."""
     by_default = sorted(survey.graded(TO_TRACE), key=lambda p: p.id)
     sources = survey.find_all(named) or by_default
     if not sources:
@@ -116,9 +98,7 @@ def trace(
         raise SurveyError(msg)
 
     ways: list[Direction] = [w for w in DIRECTIONS if direction in (w, "both")]
-    # Hub guard: never expand FROM generic canon, whose huge citer pool is off-topic
-    # and pollutes the graph. Hubs still count in the ranking, for little. (Inciteful
-    # degree-cap idiom.)
+    # Most of the many papers around a hub are off-topic.
     hubs = [p.id for p in sources if p.cites > max_cite and not named]
     rounds.skip_hubs(survey, hubs)
     others = [p for p in sources if p.id not in hubs]
@@ -128,9 +108,8 @@ def trace(
         [_links(source, way) for source in others for way in todo[source.id]], limit
     )
     came: dict[Links, list[S2Paper]] = {}
-    # What came at once is entered at once, before anything is waited for.
     to_enter: list[Answer] = []
-    without: list[Paper] = []  # those that S2 has no references for
+    without_list: list[Paper] = []
 
     def enter() -> None:
         if to_enter:
@@ -148,7 +127,7 @@ def trace(
             if found or way == "forward":
                 to_enter.append(Answer(source.id, way, found))
             else:
-                without.append(source)
+                without_list.append(source)
 
     warn(f"tracing {direction} from {len(sources)} paper(s)")
     try:
@@ -166,7 +145,7 @@ def trace(
             warn(f"  [{i}/{len(sources)}] {title}  ({'+'.join(todo[source.id])})")
             trace_source(source)
         enter()
-        for some in bibliographies(without, survey, world, client):
+        for some in bibliographies(without_list, survey, world, client):
             rounds.add_traces(survey, some, picked=bool(named))
     except S2Error:
         so_far = rounds.open_round(survey)
@@ -176,7 +155,7 @@ def trace(
         )
         raise
 
-    # Those of an earlier round, of which nothing new came. Two may be one paper by now.
+    # Two of them may have become one paper.
     present = [survey.get(p.id) for p in others]
     skipped = len({p.id for p in present if p} - rounds.open_round(survey).sources)
     closed = rounds.close_round(survey, skipped=skipped, hubs=len(hubs))

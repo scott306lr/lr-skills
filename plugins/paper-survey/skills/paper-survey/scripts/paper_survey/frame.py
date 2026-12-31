@@ -1,11 +1,9 @@
-"""What a survey asks, and so what its papers are judged against: the part of meta.json
-that a person writes with `init`, and what became of it.
+"""What a survey asks: the part of meta.json that a person writes with `init`.
 
-A grade is given for the question, scope, target and criteria of the day, which together
-are the frame. When they change it stays, but it is in doubt, and so is all else that
-rests on them. So each frame that a grade was given for stays on record, and whatever
-rests on one keeps its place in `Frames`.
-"""
+Its question, scope, target and criteria together are the frame, which its papers are
+judged against. When that changes a grade stays, but it is in doubt. So each frame that
+a grade was given for stays on record, and whatever rests on one keeps its place in
+`Frames`."""
 
 from __future__ import annotations
 
@@ -34,15 +32,15 @@ class Facet:
 
 @dataclass(frozen=True)
 class Years:
-    """From when to when papers belong in the survey. None is no limit on that side."""
+    """Both years belong. None is no limit on that side."""
 
     first: int | None = None
     last: int | None = None
 
     @classmethod
     def read(cls, text: str) -> Years:
-        """Years as S2 has them: 2019-, -2022, 2018-2022 or 2020, and "" for no limit.
-        Raises ValueError for anything else."""
+        """From the form that S2 takes: 2019-, -2022, 2018-2022 or 2020, and "" for no
+        limit. Raises ValueError for anything else."""
         first, dash, last = (part.strip() for part in text.partition("-"))
         if odd := [year for year in (first, last) if not re.fullmatch(r"\d{4}|", year)]:
             msg = f"{odd[0]!r} is no year"
@@ -56,7 +54,6 @@ class Years:
 
     @property
     def text(self) -> str:
-        """What `read` takes for these."""
         if self.first and self.first == self.last:
             return str(self.first)
         if self == Years():
@@ -64,19 +61,16 @@ class Years:
         return f"{self.first or ''}-{self.last or ''}"
 
     def __contains__(self, year: int | None) -> bool:
-        """Whether a paper of this year may belong. One without a year may."""
         return year is None or (self.first or year) <= year <= (self.last or year)
 
     def take(self, dates: Iterable[str]) -> bool:
-        """Whether a work with these dates may belong. One of them is enough, as a
-        preprint and what came of it are often a year apart."""
+        """One of these dates is enough, as a preprint and what came of it are often a
+        year apart."""
         return any(year in self for year in years_in(dates) or (None,))
 
 
 @dataclass(frozen=True)
 class Config:
-    """What the survey is about and what its deep reads record."""
-
     question: str = ""
     scope: str = ""  # what belongs in the survey and what does not
     years: Years = Years()
@@ -89,15 +83,15 @@ class Config:
 
     @property
     def aims(self) -> list[tuple[str, str]]:
-        """What to judge a paper against, each line with its name. The years are none of
-        it: the program goes by them, and no grade is in doubt when they change."""
+        """What papers are judged against, each line with its name. The years are not
+        part of it, as no grade is in doubt when they change."""
         lines = [("question", self.question)]
         lines += [("scope", self.scope), ("target", self.target)]
         lines += [("criterion", criterion) for criterion in self.criteria]
         return [(name, " ".join(text.split())) for name, text in lines if text]
 
     def no_thread(self, tid: str) -> str:
-        """The problem with a thread the survey does not have; "" with one it has."""
+        """What is wrong with this id of a thread, or ""."""
         if tid in self.threads:
             return ""
         has = ", ".join(self.threads) or "none"
@@ -106,24 +100,18 @@ class Config:
 
 @dataclass(frozen=True)
 class FrameChange:
-    """A change of what papers are judged against, made after some had a grade."""
-
     date: str
     parts: tuple[str, ...]  # of question, scope, target and criteria
-    older_grades: int  # that are from before it, now
+    older_grades: int  # still from before it
     in_doubt: int  # how many of these are to be given again
 
 
-# -- as meta.json has it -------------------------------------------------------------
 class _Frame(TypedDict):
-    """What papers were judged against for a time."""
-
-    date: str  # since when, but for the first
+    date: str  # since when, or "" for the first
     aims: list[list[str]]  # as in `Config.aims`, sorted
-    # A number that it shares with those that mean the same: a grade given for one of
-    # them holds for all.
+    # The same number for all that mean the same: a grade given for one holds for all.
     means: int
-    is_used: bool  # someone or a rule gave a grade for it
+    is_used: bool  # a grade was given for it
 
 
 class _Thread(TypedDict, total=False):
@@ -141,8 +129,7 @@ class _Meta(TypedDict, total=False):
     facets: dict[str, list[str]]
     facet_rules: dict[str, str]
     threads: dict[str, _Thread]
-    # The last one is what counts now. There are none until the first change after a
-    # grade.
+    # The last one is what counts now. Missing until the first change after a grade.
     frames: list[_Frame]
 
 
@@ -151,7 +138,6 @@ def _part_of(meta: dict[str, object]) -> _Meta:
 
 
 def config_in(meta: dict[str, object]) -> Config:
-    """What this meta.json asks."""
     m = _part_of(meta)
     rules = m.get("facet_rules") or {}
     return Config(
@@ -173,8 +159,8 @@ def config_in(meta: dict[str, object]) -> Config:
 
 
 def put_config(meta: dict[str, object], config: Config) -> None:
-    """Record what `config` changes, and leave the rest as it is written: a key that
-    is not there, and one that nobody here knows."""
+    """What `config` does not change is left as it is written, and so is a key that
+    nobody here knows."""
     m, was = _part_of(meta), config_in(meta)
     if "question" not in m or config.question != was.question:
         m["question"] = config.question
@@ -213,12 +199,11 @@ def _thread_row(t: Thread, old: _Thread | None) -> _Thread:
 
 
 def _as_said(config: Config) -> list[list[str]]:
-    """What papers are judged against, the same in whatever order the criteria are."""
+    """The same in whatever order the criteria are."""
     return sorted([name, text] for name, text in config.aims)
 
 
-def _parts(was: _Frame, now: _Frame) -> tuple[str, ...]:
-    """What of question, scope, target and criteria is not the same in both."""
+def _changed_parts(was: _Frame, now: _Frame) -> tuple[str, ...]:
     old, new = was["aims"], now["aims"]
     lines = [line for line in old if line not in new]
     lines += [line for line in new if line not in old]
@@ -228,8 +213,8 @@ def _parts(was: _Frame, now: _Frame) -> tuple[str, ...]:
 
 
 class Frames:
-    """What papers were judged against, one after the other, in a meta.json. A place in
-    it is a number to note beside what goes by the frame of the day."""
+    """The frames of a survey, in its meta.json. The place `now` is noted beside what is
+    judged by the frame of the day."""
 
     def __init__(self, meta: dict[str, object]) -> None:
         self._meta: _Meta = _part_of(meta)
@@ -240,7 +225,6 @@ class Frames:
 
     @property
     def now(self) -> int:
-        """The place of what papers are judged against now."""
         return max(0, len(self._all) - 1)
 
     def holds(self, place: int) -> bool:
@@ -249,16 +233,14 @@ class Frames:
         return not frames or frames[place]["means"] == frames[-1]["means"]
 
     def note_grade(self) -> None:
-        """Note that someone or a rule gave a grade for the present one."""
         if frames := self._all:
             frames[-1]["is_used"] = True
 
     def note_change(
         self, was: Config, now: Config, date: str, *, reworded: bool
     ) -> None:
-        """Put on record that papers are judged against something else from now on, when
-        some have a grade already. What comes back means what it did before. `reworded`
-        says that it means the same as what it takes the place of."""
+        """Only for a survey that has a grade already. What comes back means what it did
+        before. `reworded` says that it means the same as what it takes the place of."""
         aims = _as_said(now)
         if aims == _as_said(was):
             return
@@ -279,7 +261,7 @@ class Frames:
         frames.append({"date": date, "aims": aims, "means": means, "is_used": False})
 
     def let_hold(self, places: Iterable[int]) -> None:
-        """Say that what was judged by the frames in these places counts again."""
+        """What was judged by the frames in these places counts again."""
         frames = self._all
         meant = {frames[place]["means"] for place in places}
         for frame in frames:
@@ -301,7 +283,7 @@ class Frames:
                     for f in frames[was + 1 : now + 1]
                     if f["aims"] == frames[now]["aims"]
                 ),
-                parts=_parts(frames[was], frames[now]),
+                parts=_changed_parts(frames[was], frames[now]),
                 older_grades=sum(place < now for place in graded_for),
                 in_doubt=sum(
                     place < now and not self.holds(place) for place in graded_for

@@ -1,16 +1,10 @@
 """SYNERGY+: systematic reviews with the experts' decision on every record.
 
-van der Kuil et al. 2026, doi 10.5281/zenodo.23687208. The data is version 4.0 of
-doi 10.34894/DDCVCV (CC0). It is fetched from there and not through the package
-`synergy-dataset`, as that one keeps its downloads as pickles, which run code when they
-are read. What makes the official benchmark is taken from version 2.3 of the package
-(github.com/asreview/synergy-dataset-py at commit 34375b68771f): which records count,
-how many included ones a review needs, and the split.
-
-What is downloaded is only ever parsed as JSON and CSV. What an order may use of it is
-kept in ~/.cache/paper-survey-evals, and so is what names the papers and the review,
-which is for `experts` alone.
-"""
+van der Kuil et al. 2026, doi 10.5281/zenodo.23687208. The data is version 4.0 of doi
+10.34894/DDCVCV (CC0). It is not fetched with the package `synergy-dataset`, which keeps
+its downloads as pickles, and these run code when they are read. The split and what
+counts in the official benchmark are from version 2.3 of that package
+(github.com/asreview/synergy-dataset-py at commit 34375b68771f)."""
 
 from __future__ import annotations
 
@@ -36,14 +30,13 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 VERSION = "4.0"
-# Of what is kept of it. Raise this when `_Kept` changes, or how `_fetch` fills it, and
-# the data is fetched anew.
+# Raise this when `_Kept` changes, or how `_fetch` fills it: the data is fetched anew.
 _FORMAT = 2
 CACHE = Path.home() / ".cache" / "paper-survey-evals"
 _DOWNLOADS = 4  # at a time, to be polite
 
-# Which records of a review: the open-access ones that have an abstract, which are the
-# official benchmark, or all that the experts saw. The rest have only a title here.
+# "open": the open-access records that have an abstract, which are the official
+# benchmark. "all": every one that the experts saw.
 Records = Literal["open", "all"]
 
 # synergy_dataset/splits.py. These are spent: README.md says on what.
@@ -76,10 +69,10 @@ _TEST = frozenset(
 )
 # synergy_dataset/base.py
 _MIN_INCLUDED = 3
-_MIN_WORDS, _MIN_CHARACTERS = 20, 100  # of an abstract; one of them is enough
+_MIN_WORDS, _MIN_CHARACTERS = 20, 100
 
-# Small train reviews from every domain, with many and with few links, for a quick look.
-# Chosen by those and their size, before any order was run.
+# Small train reviews from every domain, with many and with few links. Chosen by that
+# alone, before any order was run.
 QUICK = (
     "Bech_2019",
     "Cozim-Melges_2024",
@@ -99,7 +92,6 @@ QUICK = (
 )
 
 
-# -- what the site sends, and what is kept of it -------------------------------------
 class _File(TypedDict):
     id: int
     filename: str
@@ -121,8 +113,6 @@ class _Topic(TypedDict):
 
 
 class _Named(TypedDict):
-    """What OpenAlex says of any work, a review too."""
-
     title: str | None
     doi: str | None  # as a link
     publication_year: int | None
@@ -133,8 +123,6 @@ class _Publication(_Named):
 
 
 class _Work(_Named):
-    """A work that was screened, with the abstract as SYNERGY+ cleaned it."""
-
     id: str
     cited_by_count: int
     referenced_works: list[str] | None
@@ -166,19 +154,15 @@ class _Kept(TypedDict):
 
 @dataclass(frozen=True)
 class Listed:
-    """A paper as a list of references names it."""
-
     title: str
-    doi: str  # such as "10.1145/3530019.3530028", or "" when there is none
+    doi: str  # "10.1145/3530019.3530028", or "" when there is none
     year: int | None
 
 
 @dataclass(frozen=True)
 class Experts:
-    """A review, and what it included of all that the experts saw."""
-
     review: Listed
-    included: tuple[Listed, ...]  # the most cited first, by the counts in the data
+    included: tuple[Listed, ...]  # the most cited first
 
 
 def _get(path: str) -> bytes:
@@ -220,14 +204,14 @@ def _listed(name: _Name) -> Listed:
 
 
 def _is_open(work: _Work, abstract: str) -> bool:
-    """`Dataset.iter` in synergy_dataset/base.py."""
+    """As `Dataset.iter` in synergy_dataset/base.py."""
     enough = len(abstract.split()) >= _MIN_WORDS or len(abstract) >= _MIN_CHARACTERS
     return bool((work["open_access"] or {}).get("is_oa")) and enough
 
 
 def _records(works: Collection[_Work], labels: Mapping[str, bool]) -> list[_Record]:
-    """The records of a review. The labels say which are included, by the id of the work
-    in lower case, as SYNERGY+ writes it there. Every work must have one."""
+    """The labels go by the id of the work in lower case, as SYNERGY+ writes it
+    there."""
     ids = {work["id"] for work in works}
     out: list[_Record] = []
     for work in works:
@@ -247,8 +231,6 @@ def _records(works: Collection[_Work], labels: Mapping[str, bool]) -> list[_Reco
 
 
 class Synergy:
-    """The dataset, as far as it was used before in this folder, and the site."""
-
     def __init__(
         self, folder: Path = CACHE, get: Callable[[str], bytes] = _get
     ) -> None:
@@ -257,8 +239,7 @@ class Synergy:
 
     def reviews(self, which: Records, only: Collection[str] = ()) -> list[Review]:
         """The reviews of the train split, or `only` these of it, without those that
-        have too few included records. Downloads those that are not there yet, and
-        no others."""
+        have too few included records."""
         files = self._files()
         names = sorted(
             name for name in files if name not in _TEST and (not only or name in only)
@@ -279,7 +260,7 @@ class Synergy:
         return self._folder / f"{name}.json"
 
     def _files(self) -> dict[str, dict[str, _File]]:
-        """The files of every review, by their names."""
+        """By the name of the review, then by that of the file."""
         listing = self._path("files of the site")
         if not listing.is_file():
             doi = "persistentId=doi:10.34894/DDCVCV"
@@ -289,7 +270,7 @@ class Synergy:
         reviews: dict[str, dict[str, _File]] = {}
         for entry in entries:
             name = entry.get("directoryLabel", "").rpartition("/")[2]
-            # The name is to name a file here, so it must not be a path.
+            # It is to name a file here, so it must not be a path.
             if re.fullmatch(r"[\w-]+", name) and "dataFile" in entry:
                 file = entry["dataFile"]
                 reviews.setdefault(name, {})[file["filename"]] = file

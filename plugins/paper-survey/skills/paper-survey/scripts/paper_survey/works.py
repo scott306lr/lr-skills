@@ -1,10 +1,3 @@
-"""What is on the map: the works, each with what the survey has of it.
-
-Every paper of the survey is there, read or not. So is a note on one of its threads
-whose paper is out of the survey, by its grade or its year, or unknown: someone read
-that.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,13 +20,13 @@ NO_THREAD = ""
 
 @dataclass(frozen=True)
 class Work:
-    """A work on the map: a paper, a note, or a paper and its note."""
+    """A paper, a note, or a paper and its note."""
 
     key: str  # the name of the note, else the id of the paper
     thread: str  # id of a thread of the survey, or NO_THREAD
     note: Note | None
     paper: Paper | None
-    rank: Mapping[Order, int]  # its place among the works by importance, from 1
+    rank: Mapping[Order, int]  # its place by importance, from 1
 
     @property
     def grade(self) -> int:
@@ -42,14 +35,15 @@ class Work:
 
     @property
     def is_read(self) -> bool:
-        """Whether someone read it in depth. The note decides, if it says anything."""
         if self.note and (self.note.frontmatter.get("pass") or not self.paper):
             return self.note.reading_pass >= DEEP_READ
         return bool(self.paper) and self.paper.reading_pass >= DEEP_READ
 
 
 def mapped_works(survey: Survey) -> list[Work]:
-    """The works on the map, the one that matters most first."""
+    """The one that matters most first: every paper of the survey, read or not, and
+    every note on one of its threads, also when its paper is out of the survey or
+    unknown."""
     notes = read_notes(survey)
     noted = {paper.id for note in notes if (paper := survey.get(note.paper_id))}
     all_of_it: list[tuple[str, Note | None, Paper | None]] = [
@@ -72,15 +66,14 @@ def mapped_works(survey: Survey) -> list[Work]:
         }
         for order in ORDERS
     }
-    # A note on an unknown paper comes after all that the program can rank.
-    last = len(papers) + 1
+    after_all_ranked = len(papers) + 1
     works = [
         Work(
             key,
             thread,
             note,
             paper,
-            {o: places[o][paper.id] if paper else last for o in ORDERS},
+            {o: places[o][paper.id] if paper else after_all_ranked for o in ORDERS},
         )
         for key, thread, note, paper in found
     ]

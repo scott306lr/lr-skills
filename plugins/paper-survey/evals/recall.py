@@ -1,5 +1,3 @@
-"""How much of what experts included does a finished survey on their question have?"""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -20,10 +18,8 @@ def _is_in(paper: Held | None, lowest: int) -> bool:
     return (paper.grade or 0) >= lowest
 
 
-# How many of the most cited papers that the experts included stand for the core.
-_CORE = 10
+_CORE = 10  # of the most cited papers that the experts included
 
-# What can become of a paper that is not in the survey.
 _LOWER = f"read, and graded below {KEPT}"
 _UNREAD = "set aside unread"
 _WAITING = "found, and not judged yet"
@@ -33,7 +29,7 @@ _MISSED = (_LOWER, _UNREAD, _WAITING, _OUTSIDE, _NEVER)
 
 
 def _fate(paper: Held | None) -> str:
-    """Which of these became of a paper, or "" when it is in the survey."""
+    """One of `_MISSED`, or "" when the paper is in the survey."""
     if paper is None:
         return _NEVER
     if paper.is_outside:
@@ -46,29 +42,24 @@ def _fate(paper: Held | None) -> str:
 
 
 class _Index:
-    """The papers of a survey, by what a list of references says of them."""
-
     def __init__(self, papers: Sequence[Held]) -> None:
         self._by_doi: defaultdict[str, set[Held]] = defaultdict(set)
         self._by_title: defaultdict[str, set[Held]] = defaultdict(set)
         for paper in papers:
             self._by_doi[paper.doi.lower()].add(paper)
             self._by_title[telling_title(paper.title)].add(paper)
-        # That two papers lack a DOI, or have a title that says little, is nothing they
-        # have in common.
+        # Two papers without a DOI, or with a title that says little, are not one work.
         for index in (self._by_doi, self._by_title):
             _ = index.pop("", None)
 
     def records(self, listed: Listed) -> set[Held]:
-        """All that the survey has of this work: what has its DOI, and what has its
-        title, when that tells works apart. A title counts too when the DOIs differ, as
-        a preprint and the paper that came of it have one each."""
+        """All that the survey has of this work. A title counts also when the DOIs
+        differ, as a preprint and the paper that came of it have one each."""
         by_doi = self._by_doi.get(listed.doi.lower(), set[Held]())
         return by_doi | self._by_title.get(telling_title(listed.title), set())
 
 
 def _furthest(records: Iterable[Held]) -> Held | None:
-    """Of the records of one work, the one that says what became of it."""
     return max(
         records,
         key=lambda p: (not p.is_outside, p.grade or 0, not p.is_unread),
@@ -77,8 +68,6 @@ def _furthest(records: Iterable[Held]) -> Held | None:
 
 
 def report(experts: Experts, papers: Sequence[Held]) -> str:
-    """What became of the papers that the experts included, how large the survey is,
-    and which papers it lacks, in Markdown."""
     index, review = _Index(papers), experts.review
     itself = index.records(review)
     works = [(listed, index.records(listed)) for listed in experts.included]
@@ -87,8 +76,8 @@ def report(experts: Experts, papers: Sequence[Held]) -> str:
     known = {record for _, records in works for record in records}
 
     def is_later(paper: Held) -> bool:
-        """Whether the experts came too early for it. The two sources may differ on the
-        year of a paper that the experts did have."""
+        """The two sources may differ on the year of a paper that the experts did
+        have."""
         after = bool(paper.year and review.year and paper.year > review.year)
         return after and paper not in known
 
@@ -130,7 +119,6 @@ def report(experts: Experts, papers: Sequence[Held]) -> str:
 
 
 def _on_core(places: Sequence[Held | None]) -> str:
-    """What the survey has of the core, given what became of each paper of it."""
     seen = sum(paper is not None for paper in places)
     kept = sum(_is_in(paper, KEPT) for paper in places)
     return (
@@ -140,14 +128,12 @@ def _on_core(places: Sequence[Held | None]) -> str:
 
 
 def _detail(paper: Held | None) -> str:
-    """The grade that someone gave it, else what became of it."""
     fate = _fate(paper)
     return f"grade {paper.grade}" if paper and fate in {"", _LOWER} else fate
 
 
 def _about(review: Collection[Held]) -> str:
-    """Whether the survey has the review itself, which lists what is looked for, given
-    all records of it."""
+    """What became of the review itself, which lists what is looked for."""
     if not review:
         return "The review itself was not found."
     fate = _detail(_furthest(review))

@@ -1,8 +1,7 @@
 """Asking a web service for JSON without being a burden to it.
 
 Every request, from every process on this machine, takes its turn at one gate file of
-the service. A 429 or a server error (5xx) holds the gate shut for the backoff, so
-concurrent runs share the one budget and back off together."""
+the service. One that fails for now holds the gate shut for all of them."""
 
 from __future__ import annotations
 
@@ -22,12 +21,11 @@ if TYPE_CHECKING:
 
 LONGEST_BACKOFF = 60
 _BUSY = (429, 503)
-_SERVER_ERROR = 500  # and all above it
+_SERVER_ERROR = 500
 
 
 class UnansweredError(Exception):
-    """The service gave no answer that can be used. The message says what came of the
-    last try."""
+    """The message says what came of the last try."""
 
     def __init__(self, trouble: str, *, is_busy: bool) -> None:
         super().__init__(trouble)
@@ -35,8 +33,8 @@ class UnansweredError(Exception):
 
 
 def _seconds_asked(retry_after: str | None, now: float) -> float:
-    """What a Retry-After header asks for, in either of its forms (seconds or an
-    HTTP-date). NaN when it is absent or unreadable."""
+    """What a Retry-After header asks for, as seconds or as an HTTP-date. NaN when it is
+    absent or unreadable."""
     if not retry_after:
         return math.nan
     try:
@@ -50,9 +48,7 @@ def _seconds_asked(retry_after: str | None, now: float) -> float:
 
 
 def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
-    """Seconds to wait before retry `attempt` (0-based): what the server's
-    Retry-After asks, else exponential backoff; either way between 2 and 60, so
-    one request stays inside the retry budget."""
+    """Seconds to wait after try number `attempt`, which counts from 0."""
     asked = _seconds_asked(retry_after, now)
     if math.isnan(asked):
         asked = 2 * 2.0**attempt
@@ -60,10 +56,9 @@ def retry_wait(attempt: int, retry_after: str | None, now: float) -> float:
 
 
 class Service:
-    """One web service. `name` is that of its folder in ~/.cache, which holds the gate.
-    `turn` is how many seconds its requests are apart. `tries` is how often a request is
-    sent before it counts as unanswered; the wait doubles each time. With `alone` a
-    request also waits until the one before it has its answer."""
+    """One web service, with its gate in ~/.cache/`name`. Its requests start `turn`
+    seconds apart, and each is sent at most `tries` times. With `alone` a request also
+    waits until the one before it has its answer."""
 
     def __init__(
         self,
@@ -83,8 +78,8 @@ class Service:
     def ask(
         self, address: str, data: bytes | None, headers: Mapping[str, str]
     ) -> object:
-        """What it answers, as JSON. Raises the HTTPError of a refusal that no retry
-        will change, and UnansweredError."""
+        """Raises the HTTPError of a refusal that no retry will change, and
+        UnansweredError."""
         trouble, is_busy = "", False
         for attempt in range(self._tries):
             with self._turn_at_gate() as hold:
@@ -100,8 +95,7 @@ class Service:
                 except NO_ANSWER as e:
                     trouble, is_busy, asked = f"network error {e!r}", False, None
                 backoff = retry_wait(attempt, asked, self._world.now())
-                # even after the last attempt: whoever asks next, this process or
-                # another, starts no sooner
+                # after the last try too, for whoever asks next
                 hold(backoff)
             warn(
                 f"  {trouble}, next request in {backoff:g}s",
@@ -111,18 +105,17 @@ class Service:
 
     @contextmanager
     def _turn_at_gate(self) -> Generator[Callable[[float], None]]:
-        """Take this request's turn: wait until the time in the gate file, then move it
-        one turn on. Gives a function that holds the gate shut for so many seconds, as
-        after a 429, which every waiting process then sits through."""
+        """Wait until the time in the gate file, and move it one turn on. Gives a
+        function that holds the gate shut for so many seconds."""
         while True:
             with self._locked_gate() as gate:
                 now = self._world.now()
                 wait = _time_in(gate) - now
-                # a time far ahead is a stale or foreign value, not a wait to honour
+                # a time further ahead than any hold is stale or foreign
                 if not 0 < wait <= LONGEST_BACKOFF + self._turn:
                     _put_time(gate, now + self._turn)
                     if self._alone:
-                        # before anyone who waits for this one to end gets to the gate
+                        # still locked, so the next one waits for the answer to this
                         yield lambda seconds: self._put_off(gate, seconds)
                         return
                     break
@@ -135,12 +128,10 @@ class Service:
             self._put_off(gate, seconds)
 
     def _put_off(self, gate: TextIO, seconds: float) -> None:
-        """Push the time in the gate file at least so far out."""
         _put_time(gate, max(_time_in(gate), self._world.now() + seconds))
 
     @contextmanager
     def _locked_gate(self) -> Generator[TextIO]:
-        """The gate file, which no other process reads or writes meanwhile."""
         gate = self._world.home / ".cache" / self._name / "next_request"
         gate.parent.mkdir(parents=True, exist_ok=True)
         with gate.open("a+", encoding="utf-8") as f:
@@ -160,4 +151,4 @@ def _put_time(gate: TextIO, time: float) -> None:
     _ = gate.seek(0)
     _ = gate.truncate()
     _ = gate.write(repr(time))
-    gate.flush()  # so that it holds even if this run is killed while it has the lock
+    gate.flush()  # so that it holds even if this run is killed before it closes

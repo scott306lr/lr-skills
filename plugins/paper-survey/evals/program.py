@@ -1,10 +1,5 @@
 """The program under test: the only module here that knows its commands, its lines and
-its folder. When those change, change this.
-
-It is used as a person uses it. A survey folder holds the papers of the review as what
-one search brought in; `triage` takes the answers; the citations of a paper become known
-when it gets a grade to trace; and `show DIR frontier` gives the order.
-"""
+its folder."""
 
 from __future__ import annotations
 
@@ -39,19 +34,13 @@ if TYPE_CHECKING:
 
     from evals.simulation import Corpus, Lots, Paper
 
-# The grade of a paper by its label. The citations of an included one are followed.
-_GRADES = {True: TO_TRACE, False: IN_SURVEY - 1}
+_GRADE_BY_LABEL = {True: TO_TRACE, False: IN_SURVEY - 1}
 
-
-# After how many papers in a row that do not belong it lets the rest go unread.
 STOP_RULE = enough
-# The best grade, the one from which the citations of a paper are followed, and the one
-# from which it is in the survey.
 BEST, FOLLOWED, KEPT = GRADES[-1], TO_TRACE, IN_SURVEY
 
 
 def version() -> str:
-    """The last commit that changed the program, and whether it was changed since."""
     last = subprocess.run(
         ["/usr/bin/env", "git", "log", "-1", "--format=%h", "--", "skills"],
         cwd=ROOT,
@@ -89,12 +78,11 @@ def _world(typed: str = "") -> World:
 
 
 def _run(*argv: str, typed: str = "") -> None:
-    """Run a command, and raise what it says when it fails."""
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         try:
             code = cli.main(list(argv), _world(typed))
-        except SystemExit as e:  # it does not know the command or a flag
+        except SystemExit as e:  # argparse refuses the command line
             code = e.code
     if code:
         said = out.getvalue() + err.getvalue()
@@ -104,11 +92,9 @@ def _run(*argv: str, typed: str = "") -> None:
 
 
 class ProgramOrder:
-    """The frontier of a survey, as the program lists it."""
-
     def __init__(self, corpus: Corpus, lots: Lots, folder: str) -> None:
         self._dir: str = f"{folder}/survey"
-        # The program lists papers it holds for equal by id, so ids go by lot.
+        # The program lists papers that it holds for equal by id.
         by_lot = sorted((p.id for p in corpus.papers), key=lots)
         ids = {pid: f"{n:08x}" for n, pid in enumerate(by_lot)}
         self._sent: dict[str, S2Paper] = {
@@ -124,7 +110,7 @@ class ProgramOrder:
         survey = Survey.open(Path(self._dir), _world())
         found = list(self._sent.values())
         _ = add_search(survey, "", found, limit=len(found), years=Years())
-        # Records that the program takes for one work are one paper to it.
+        # The program may take several records for one paper.
         self._node: dict[str, str] = {pid: survey.find(ids[pid]).id for pid in ids}
         self._unread: dict[str, list[str]] = {}
         for pid, node in self._node.items():
@@ -134,12 +120,11 @@ class ProgramOrder:
     def judge(self, answers: Mapping[str, bool]) -> None:
         for pid in answers:
             self._unread[self._node[pid]].remove(pid)
-        # A work is included when one of its records is, whichever was read first.
         works: dict[str, bool] = {}
         for pid, yes in answers.items():
             node = self._node[pid]
             works[node] = yes or works.get(node, self._judged.get(node, False))
-        lines = [f"{node} {_GRADES[yes]}" for node, yes in works.items()]
+        lines = [f"{node} {_GRADE_BY_LABEL[yes]}" for node, yes in works.items()]
         _run("triage", self._dir, typed="\n".join(lines))
         self._judged |= works
         survey = Survey.open(Path(self._dir), _world())
@@ -163,7 +148,7 @@ class ProgramOrder:
 
 
 def _sent(pid: str, p: Paper) -> S2Paper:
-    """A paper as Semantic Scholar sends it, with what the data says of it."""
+    """A paper as Semantic Scholar sends it."""
     said = {
         "paperId": pid,
         "title": " ".join(p.title.split()),
@@ -177,20 +162,19 @@ def _sent(pid: str, p: Paper) -> S2Paper:
 def telling_title(title: str) -> str:
     """The same for titles that name one work, and "" for one too short to tell."""
     plain = normal_title(title)
-    # The program also asks for one year or one first author. That is left out here, as
-    # the data has no authors, and a preprint and what came of it often differ in years.
+    # The program also asks for one year or one first author. The data has no authors,
+    # and a preprint and what came of it often differ in years.
     return plain if len(plain) >= TELLING_TITLE else ""
 
 
 def grade_rules() -> str:
-    """What the skill tells Claude about the grades, word for word."""
     skill = ROOT / "skills" / "paper-survey" / "SKILL.md"
     return rules_in(skill.read_text(encoding="utf-8"))
 
 
 def rules_in(skill: str) -> str:
-    """The list of the grades, with the paragraphs before and after it. Without the
-    end of the last one when that leads on to something else, with a colon."""
+    """The list of the grades, with the paragraphs before and after it, but for a last
+    sentence that leads on to something else with a colon."""
     paragraphs = skill.split("\n\n")
     wanted = [str(grade) for grade in reversed(GRADES)]
     for n, paragraph in enumerate(paragraphs):
@@ -203,8 +187,6 @@ def rules_in(skill: str) -> str:
 
 @dataclass(frozen=True)
 class Held:
-    """A paper in a survey folder, and what became of it."""
-
     title: str
     doi: str  # "" when the survey has none
     year: int | None
@@ -215,8 +197,7 @@ class Held:
 
 
 def read_papers(folder: Path) -> list[Held]:
-    """All papers of a survey folder, which is only read: opening one leaves a lock in
-    it, so this opens a copy."""
+    """This opens a copy, as opening a survey leaves a lock in its folder."""
     with TemporaryDirectory(prefix="paper-survey-evals-") as copy:
         skip = shutil.ignore_patterns(".cache", "notes", "*.html")
         _ = shutil.copytree(folder, copy, ignore=skip, dirs_exist_ok=True)

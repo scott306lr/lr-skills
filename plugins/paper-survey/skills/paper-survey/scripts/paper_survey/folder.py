@@ -438,7 +438,7 @@ class Survey:
             meta=meta,
         )
         self._publish()
-        # Some folders cite a work under an id that was folded into another.
+        # Older folders cite a work under an id that was folded into another.
         self._contents.move_citations(self._owner)
         return text
 

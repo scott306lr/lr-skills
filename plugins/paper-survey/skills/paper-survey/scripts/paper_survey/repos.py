@@ -1,11 +1,5 @@
-"""Live facts about GitHub repos and Hugging Face models: stars or likes, last push or
-modification, archived, stale, renamed. Each comes as one line of markdown that can
-stand alone, as the answer in a note or in the list of a report, with the date of the
-check, because such facts change.
-
-Uses $GITHUB_TOKEN, else the token of a logged-in gh CLI. With neither, or when
-GitHub rejects the token, it allows 60 requests an hour.
-"""
+"""Live facts about GitHub repos and Hugging Face models, each as one line of markdown
+that can stand alone."""
 
 from __future__ import annotations
 
@@ -22,25 +16,21 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
 _NAME = r"[A-Za-z0-9_.-]+"
-_OWNER = r"[A-Za-z0-9_-]+"  # on GitHub, where a dot is a sign of another site's address
+_OWNER = r"[A-Za-z0-9_-]+"  # GitHub allows no dot, so arxiv.org/abs is no repo
 _GITHUB = r"(?:https?://)?(?:www\.)?github\.com/|git@github\.com:"
-# Hugging Face keeps other things than models under names that look like an owner.
 _NOT_MODELS = "datasets|spaces|papers|collections|docs|blog"
 _MODEL = re.compile(rf"huggingface\.co/(?!(?:{_NOT_MODELS})/)({_NAME}/{_NAME})")
 _TOKEN = re.compile(r"[!-~]+")
 _REPO = re.compile(rf"(?:{_GITHUB})?({_OWNER})/({_NAME}?)(?:\.git)?(?:[/#?].*)?")
 _NO_OWNERS = ("orgs", "topics", "search")
-# What each site answers for a name it does not have. From GitHub, 401 is about the
-# token.
 _UNAUTHORIZED, _NOT_FOUND = 401, 404
 _STALE_DAYS = 365
 _GITHUB_ABSENT = (_NOT_FOUND,)
+# Hugging Face says 401 for a name that it does not have. GitHub's is about the token.
 _HUGGING_FACE_ABSENT = (_UNAUTHORIZED, _NOT_FOUND)
 
 
 class _Answer(TypedDict, total=False):
-    """What GitHub and Hugging Face say, of what is used here."""
-
     full_name: str
     stargazers_count: int
     pushed_at: str | None
@@ -56,7 +46,6 @@ def _line(name: str, facts: Sequence[str], today: date) -> str:
 
 
 def _changed(event: str, updated: str, today: date) -> list[str]:
-    """When it last changed, and whether that is long ago."""
     if not updated:
         return []
     age = (today - date.fromisoformat(updated)).days
@@ -99,7 +88,7 @@ def named(text: str) -> tuple[str, str] | None:
 
 
 def github_token(world: World) -> tuple[str, str]:
-    """The token and where it came from. The token is "" when there is none."""
+    """The token, or "" when there is none, and where it came from."""
     token = world.env.get("GITHUB_TOKEN", "").strip()
     return (token, "$GITHUB_TOKEN") if token else (world.gh_token(), "gh")
 
@@ -130,8 +119,8 @@ def ask_github(world: World, token: str, source: str) -> Callable[[str], bytes]:
 def look_up(
     ask: Callable[[str], bytes], name: str, absent: Collection[int]
 ) -> tuple[_Answer, str]:
-    """What a site answers, and what went wrong ("" when nothing did). `absent`: the
-    status codes that mean it has no such name."""
+    """What a site answers, and what went wrong or "". `absent`: the status codes that
+    mean it has no such name."""
     try:
         answer = cast("_Answer", json.loads(ask(name)))
     except HTTPError as e:
@@ -142,9 +131,9 @@ def look_up(
 
 
 def repos(world: World, given: Iterable[str]) -> int:
-    """Print a line for each repo and model, given by link or as owner/name. What is
-    neither is reported and does not keep the others from being asked for."""
-    found: dict[tuple[str, str], str] = {}  # one line per name, however it is spelled
+    """Print a line for each repo and model, `given` by link or as owner/name. Returns
+    the exit code."""
+    found: dict[tuple[str, str], str] = {}
     refused: list[str] = []
     for text in given:
         name = named(text)

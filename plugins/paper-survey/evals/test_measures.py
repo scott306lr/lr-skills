@@ -13,7 +13,6 @@ from evals.simulation import Run
 
 
 def run(labels: list[int]) -> Run:
-    """A screening, by the label of each paper in the order they were read."""
     return Run(
         unread=len(labels), found_at=[n for n, yes in enumerate(labels, 1) if yes]
     )
@@ -28,7 +27,7 @@ def test_recall_is_what_asreview_computes() -> None:
 
 
 def test_time_to_discovery_is_the_mean_rank_that_asreview_computes() -> None:
-    labels = [1, 1, 0, 1]  # found at 1, 2 and 4
+    labels = [1, 1, 0, 1]
     assert time_to_discovery(run(labels)) == pytest.approx(100 * (1 + 2 + 4) / 3 / 4)
 
 
@@ -50,7 +49,6 @@ def test_reading_stops_when_so_many_in_a_row_are_not_included() -> None:
     assert stopped(run(one), 0, lambda _found, _left: 2) == (20, 0)
     assert stopped(run(one), 0, lambda _found, _left: 3) == (60, 50)
     assert stopped(run(one), 0, lambda _found, _left: 4) == (100, 100)
-    # A rule may go by what was found, here with one known before, and by what is left.
     assert stopped(run(one), 1, lambda found, _left: 5 - found) == (60, 50)
     assert stopped(run(one), 0, lambda _found, left: left // 3) == (50, 50)
 

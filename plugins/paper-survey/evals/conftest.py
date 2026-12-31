@@ -8,8 +8,6 @@ from evals.support import paper
 
 @pytest.fixture
 def review() -> Review:
-    """Ten included papers on frogs, each citing the one before it, and forty others on
-    trains, more cited but without links. The included ones stand last."""
     frogs = [paper(f"in{n}", "frogs and ponds", cites=3) for n in range(10)]
     trains = [paper(f"out{n}", "trains and rails", cites=99) for n in range(40)]
     return Review(

@@ -1,5 +1,3 @@
-"""What the tests share."""
-
 from __future__ import annotations
 
 import hashlib
@@ -14,7 +12,6 @@ def paper(pid: str, about: str, cites: int = 5) -> Paper:
     return Paper(pid, f"{about} {pid}", f"A study of {about}, {pid}.", 2020, cites)
 
 
-# Of the works 1 to 6.
 _WITHOUT_DOI, _REJECTED = 3, 4
 
 
@@ -27,7 +24,6 @@ def work(n: int, words: int, cites: list[int], *, is_oa: bool = True) -> object:
         "cited_by_count": n,
         "referenced_works": [f"https://openalex.org/W{c}" for c in cites],
         "open_access": {"is_oa": is_oa},
-        # "w1 w0 w1 w0 ...", by the places of each word
         "abstract_inverted_index_cleaned": {
             "w0": list(range(1, words, 2)),
             "w1": list(range(0, words, 2)),
@@ -37,7 +33,7 @@ def work(n: int, words: int, cites: list[int], *, is_oa: bool = True) -> object:
 
 WORKS = [
     work(1, 20, [2, 5, 99]),  # 99 is not in the review
-    work(2, 20, [2]),  # as if it cited itself
+    work(2, 20, [2]),  # cites itself
     work(3, 20, []),
     work(4, 20, []),
     work(5, 20, [], is_oa=False),
@@ -46,7 +42,7 @@ WORKS = [
 
 
 class Site:
-    """Answers like dataverse.nl, and remembers what it was asked for."""
+    """Answers like dataverse.nl."""
 
     def __init__(self, *more: str) -> None:
         self.asked: list[str] = []

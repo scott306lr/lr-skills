@@ -1,9 +1,8 @@
-"""The tables, against values worked out by hand.
+"""Checked against values worked out by hand.
 
 Of 100 papers to read two are included, so 95% of them is both. The interval of a median
-of three values reaches from the lowest to the highest: a value is drawn at least twice
-of three times, and so is the median, in 7 of 27 cases.
-"""
+of three values reaches from the lowest to the highest: of the 27 ways to draw three
+again, 7 have the lowest as their median, and 7 the highest."""
 
 from __future__ import annotations
 
@@ -59,7 +58,6 @@ def results(version: str, found_at: dict[str, Found]) -> Results:
 
 
 def tables(text: str) -> list[dict[str, list[str]]]:
-    """The cells of every table, by the first one of their row. Without the heads."""
     return [
         {first: cells for first, *cells in map(_cells, part.splitlines()[2:])}
         for part in text.split("\n\n")

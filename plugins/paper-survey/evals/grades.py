@@ -1,9 +1,6 @@
-"""Do the grades that Claude gives separate what experts included from the rest?
-
-`draw` writes a sheet of papers for a fresh Claude session to grade, and apart from it
-the key, which says what the experts included. `report` holds the grades against it.
-Nothing here asks a model.
-"""
+"""`draw` writes a sheet of papers for a fresh Claude session to grade, and apart from
+it the key, which says what the experts included. `report` holds the grades against
+it."""
 
 from __future__ import annotations
 
@@ -62,8 +59,8 @@ This is from the manual of a program. You do not have the commands that it names
 
 
 def sheet(review: Review, frame: Frame, rules: str) -> tuple[str, Key]:
-    """Papers that the experts included and papers that they did not, in one mixed
-    list, and its key. The same review and rules always give the same sheet."""
+    """Papers of both labels in one mixed list, and its key. The same review and rules
+    always give the same sheet."""
     drawn = lots_for("sheet", review, 0)
     included = [p for p in review.corpus.papers if p.id in review.included]
     others = [p for p in review.corpus.papers if p.id not in review.included]
@@ -72,8 +69,7 @@ def sheet(review: Review, frame: Frame, rules: str) -> tuple[str, Key]:
         for group in (included, others)
         for p in sorted(group, key=lambda p: drawn(p.id))[:_MOST]
     ]
-    # By other lots than those that drew them. The drawn ones of the larger group have
-    # the lower lots, so by the same lots they would come first.
+    # By the lots that drew them, those of the larger group would come first.
     place = lots_for("places on the sheet", review, 0)
     listed = {
         f"p{n:03}": p
@@ -93,9 +89,9 @@ def _line(text: str) -> str:
 
 
 def draw(review: Review, frame: Frame, folder: Path) -> Path:
-    """Write the sheet of a review and its key. The name of a sheet comes from what is
-    in it: it does not give the review away, and when the sheet changes, the grades of
-    the old one still go with the old key."""
+    """The name of a sheet comes from what is in it. So it does not give the review
+    away, and when the sheet changes, the grades of the old one still go with the old
+    key."""
     text, key = sheet(review, frame, grade_rules())
     name = hashlib.sha256(text.encode()).hexdigest()[:8]
     path = folder / "sheets" / f"{name}.md"
@@ -113,8 +109,6 @@ def _key_of(folder: Path, name: str) -> Path:
 
 
 class Graded(NamedTuple):
-    """What one grader made of a sheet."""
-
     sheet: str
     grader: str
     key: Key
@@ -122,17 +116,14 @@ class Graded(NamedTuple):
 
     @property
     def about(self) -> str:
-        """The review and the sheet, as a review has a new one when the rules change."""
         return f"{self.key['review']} {self.sheet}"
 
     def of(self, *, included: bool) -> list[int]:
-        """The grades of the papers that the experts included, or of the others."""
         labels = self.key["included"]
         return [grade for n, grade in self.grades.items() if labels[n] is included]
 
 
 def read(folder: Path) -> list[Graded]:
-    """All grades in the folder: the files SHEET.GRADER.txt."""
     out: list[Graded] = []
     for path in sorted(folder.glob("*.*.txt")):
         name, _, grader = path.stem.partition(".")
@@ -151,8 +142,8 @@ def read(folder: Path) -> list[Graded]:
 
 
 def parse(text: str, key: Key) -> dict[str, int]:
-    """The grade of every paper on the sheet. Refuses an answer that lacks one, has one
-    twice, or says anything else, as a score of the rest would pass for one of all."""
+    """Raises ValueError unless there is one grade for each paper and nothing else, as a
+    score of some would pass for one of all."""
     grades: dict[str, int] = {}
     for line in filter(None, map(str.strip, text.splitlines())):
         found = re.fullmatch(r"(p\d{3})\s+([1-5])", line)
@@ -167,8 +158,8 @@ def parse(text: str, key: Key) -> dict[str, int]:
 
 
 def auc(included: Sequence[int], others: Sequence[int]) -> float:
-    """How often an included paper has a higher grade than another one, where the same
-    grade counts as half: the area under the ROC curve."""
+    """The area under the ROC curve: how often an included paper has a higher grade than
+    another one, where the same grade counts as half."""
     wins = sum((a > b) + (a == b) / 2 for a in included for b in others)
     return wins / (len(included) * len(others))
 
@@ -182,7 +173,6 @@ def _counts(grades: Sequence[int]) -> str:
 
 
 def report(graded: Sequence[Graded]) -> str:
-    """How well each grader separates the two, in Markdown."""
     cuts = (FOLLOWED, KEPT)
     groups = {"included": True, "rejected": False}
     rows = [

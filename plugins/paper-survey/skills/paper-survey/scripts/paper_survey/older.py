@@ -1,12 +1,8 @@
-"""What the papers and meta.json say in another form in folders from before.
+"""Brings papers.jsonl and meta.json of an older folder to the form of today, and the
+next change writes it so.
 
-A folder is read as if it had been written today, and its next change writes it so. This
-file can go on the day that no such folder is left, and with it what other modules do
-for them. A folder keeps two forms as they are, so those are read where they are used:
-by what rule papers were set aside once (reading.py), and the queries from before
-searches were on record (searches.py). And folder.py moves the citations of an id that
-was folded. What an old folder only lacks is read with .get().
-"""
+When no older folder is left this file can go, and so can all that is marked "older
+folders"."""
 
 from __future__ import annotations
 
@@ -19,12 +15,10 @@ if TYPE_CHECKING:
 
 
 class _OldRecord(Record, total=False):
-    # In place of the grade.
     relevance: int | None
     decision: str | None
-    triage_rule: str  # what set the paper aside
-    # In place of `dates`.
-    other_years: list[int] | None
+    triage_rule: str
+    other_years: list[int] | None  # of the records folded into this one
 
 
 class _Meta(TypedDict, total=False):
@@ -40,8 +34,8 @@ _BY_TITLE = "(title-reviewed)"  # ended a rule whose papers had their titles rea
 def bring_up_to_date(
     lines: Iterable[dict[str, object]], meta: dict[str, object]
 ) -> list[Record]:
-    """The papers in lines of papers.jsonl as today's program writes them, and meta.json
-    changed to be so. Neither changes when today's program wrote it."""
+    """The papers in lines of papers.jsonl, in the form of today. Changes `meta`, what
+    meta.json holds, to that form too."""
     records = [cast("_OldRecord", cast("object", line)) for line in lines]
     for r in records:
         _put_grade(r)
@@ -53,10 +47,6 @@ def bring_up_to_date(
 
 
 def _put_grade(r: _OldRecord) -> None:
-    """A grade in place of the relevance and the decision. A paper that was kept, or was
-    a maybe, is in the survey, and one that was discarded is not, whatever its
-    relevance. One that was rated and still to be decided is judged anew, and its rating
-    goes."""
     if "decision" not in r and "relevance" not in r:
         return
     decision, relevance = r.pop("decision", None), r.pop("relevance", None)
@@ -71,8 +61,8 @@ def _put_grade(r: _OldRecord) -> None:
         case _:
             r["grade"] = None
             return
-    # A paper that a rule had set aside unread was at pass 1, like one that was read.
-    # The name of the rule alone does not tell: it stayed when a reader judged a paper.
+    # A paper that a rule set aside unread is at pass 1 too, and one that was judged by
+    # a reader after that still names the rule.
     reading = r.get("pass") or 0
     is_by_rule = (decision, relevance, reading) == ("discard", _LOWEST, 1)
     is_unread = is_by_rule and not rule.endswith(_BY_TITLE)
@@ -80,8 +70,6 @@ def _put_grade(r: _OldRecord) -> None:
 
 
 def _put_dates(r: _OldRecord) -> None:
-    """The dates of the records folded into this one, of which only the years were
-    known, and with all of them still to be asked for."""
     if years := r.pop("other_years", None):
         r["dates"] = [str(year) for year in years]
     if "publicationDate" not in r and "undated" not in r:
@@ -89,9 +77,6 @@ def _put_dates(r: _OldRecord) -> None:
 
 
 def _count_unlisted(meta: _Meta) -> int:
-    """How many papers the rounds counted that S2 had no reference list for, before
-    papers said so themselves. arXiv had some of the lists, and Crossref was asked for
-    none."""
     open_round = (meta.get("trace_partial") or {}).get("finished") or {}
     return sum(row.get("no_refs") or 0 for row in meta.get("traces") or []) + sum(
         bool(line.get("no_refs")) for line in open_round.values()

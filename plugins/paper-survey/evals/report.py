@@ -1,5 +1,3 @@
-"""What was measured, as a file that can be compared with another one, and as tables."""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -15,14 +13,11 @@ if TYPE_CHECKING:
     from evals.simulation import Review, Run
 
 
-# The key of the runs. Up to 2cf5fbf other orders were measured too, each under its
-# name, and the files of older versions are there to be compared with.
+# Files of results may have runs of other orders too, each under its name.
 _PROGRAM = "program"
 
 
 class Screened(TypedDict):
-    """One review, and a run of it from each start."""
-
     name: str
     domain: str
     field: str
@@ -30,7 +25,7 @@ class Screened(TypedDict):
     included: int
     linked: float
     digest: str  # of its papers, citations and labels
-    runs: dict[str, list[Run]]
+    runs: dict[str, list[Run]]  # by the order, one from each start
 
 
 class Results(TypedDict):
@@ -53,8 +48,7 @@ def screened(review: Review, runs: list[Run]) -> Screened:
     }
 
 
-def _value(review: Screened, measure: Measure) -> float:
-    """The mean of a measure over the starts."""
+def _mean_over_starts(review: Screened, measure: Measure) -> float:
     return fmean(measure.of(run) for run in review["runs"][_PROGRAM])
 
 
@@ -68,7 +62,6 @@ _HALF = 0.5
 
 
 def _groups(reviews: Sequence[Screened]) -> list[tuple[str, list[Screened]]]:
-    """All reviews, then by the links between included papers, then by subject."""
     groups = [("all reviews", list(reviews))]
     groups += [(name, [r for r in reviews if of(r["linked"])]) for name, of in _LINKS]
     domains = Counter(r["domain"] for r in reviews if r["domain"])
@@ -79,13 +72,11 @@ def _groups(reviews: Sequence[Screened]) -> list[tuple[str, list[Screened]]]:
 
 
 def table(title: str, head: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
-    """Rows of cells under a title, in Markdown."""
     lines = [head, ["---", *("---:" for _ in head[1:])], *rows]
     return "\n".join([f"{title}\n", *(f"| {' | '.join(line)} |" for line in lines)])
 
 
 def _middle(values: Sequence[float]) -> str:
-    """The median, and how sure it is when there are several values."""
     if not values:
         return "-"
     if len(values) == 1:
@@ -95,7 +86,6 @@ def _middle(values: Sequence[float]) -> str:
 
 
 def _paired(ours: Sequence[float], theirs: Sequence[float], measure: Measure) -> str:
-    """The median of the differences, and which was better how often."""
     gains = [a - b for a, b in zip(ours, theirs, strict=True)]
     up, down = sum(g > 0 for g in gains), sum(g < 0 for g in gains)
     better, worse = (down, up) if measure.less_is_better else (up, down)
@@ -105,7 +95,6 @@ def _paired(ours: Sequence[float], theirs: Sequence[float], measure: Measure) ->
 _INTERVAL = "median over reviews [95% interval of it]"
 _CHANGE = f"{_INTERVAL} better:worse"
 
-# When to stop: after a fixed number in a row, as is common, or as the program does.
 _STOPS: dict[str, Callable[[int, int], int]] = {
     "50 in a row": lambda _found, _left: 50,
     "100 in a row": lambda _found, _left: 100,
@@ -115,8 +104,6 @@ _STOPS: dict[str, Callable[[int, int], int]] = {
 
 
 def _stopping(reviews: Sequence[Screened]) -> str:
-    """What reading in this order comes to when it stops early. Each review counts with
-    the mean over its starts, and what matters is those where much is missed."""
     rows: list[list[str]] = []
     for name, rule in _STOPS.items():
         ends = [
@@ -136,11 +123,10 @@ def _stopping(reviews: Sequence[Screened]) -> str:
 
 
 def report(results: Results) -> str:
-    """What was measured, in Markdown."""
     reviews = results["reviews"]
 
     def of(some: Sequence[Screened], measure: Measure) -> str:
-        return _middle([_value(r, measure) for r in some])
+        return _middle([_mean_over_starts(r, measure) for r in some])
 
     protocol = ", ".join(f"{what} {n}" for what, n in results["protocol"].items())
     papers, included = (
@@ -166,7 +152,6 @@ def report(results: Results) -> str:
 
 
 def compare(old: Results, new: Results) -> str:
-    """What `new` changed, review by review, in Markdown."""
     for what in ("data", "protocol"):
         if old[what] != new[what]:
             msg = f"not the same {what}, so no pairs: {old[what]} and {new[what]}"
@@ -178,8 +163,8 @@ def compare(old: Results, new: Results) -> str:
         raise ValueError(msg)
 
     def row(name: str, some: Sequence[Screened], measure: Measure) -> list[str]:
-        ours = [_value(r, measure) for r in some]
-        theirs = [_value(was[r["name"]], measure) for r in some]
+        ours = [_mean_over_starts(r, measure) for r in some]
+        theirs = [_mean_over_starts(was[r["name"]], measure) for r in some]
         change = _paired(ours, theirs, measure)
         return [name, str(len(some)), _middle(theirs), _middle(ours), change]
 

@@ -1,5 +1,3 @@
-"""The screening of a review."""
-
 from __future__ import annotations
 
 import hashlib
@@ -19,8 +17,6 @@ if TYPE_CHECKING:
 
 
 class Scripted:
-    """Lists the papers in a fixed order, and remembers what it was told."""
-
     def __init__(self, papers: list[str]) -> None:
         self.left: list[str] = papers
         self.told: list[dict[str, bool]] = []

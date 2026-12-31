@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""The one program of the skill: `survey.py COMMAND DIR ...`. See
-paper_survey/cli.py for its commands.
+"""`survey.py COMMAND DIR ...`: the commands are in paper_survey/cli.py.
 
-This file runs on a Python as old as 3.6, so that one that is too old says so instead
-of stumbling over the syntax of the modules. It takes them up only after the check, and
-by runpy: an import has its place at the top of a file, which is before the check.
-"""
+This file parses on Python 3.6, so that an old one says what it needs and does not
+stumble over the syntax of the modules. They load only after the check."""
 
 import runpy
 import sys

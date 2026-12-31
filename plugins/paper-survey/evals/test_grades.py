@@ -1,5 +1,3 @@
-"""Sheets for Claude to grade, and what its grades are worth."""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +27,6 @@ def test_a_sheet_mixes_both_labels_and_keeps_them_to_the_key(review: Review) -> 
     heads = re.finditer(r"^### (p\d{3})\. (.*) \(2020\)$", text, re.MULTILINE)
     papers = {head[1]: head[2] for head in heads}
     assert len(papers) == 50
-    # By their titles, frogs were included and trains were not.
     assert key["included"] == {n: "frogs" in title for n, title in papers.items()}
     assert "A study of frogs and ponds, in3." in text
     assert "question: What do frogs do?\nscope: Ponds.\ncriterion: Hops." in text
@@ -110,7 +107,7 @@ def test_the_command_scores_every_grader(
 ) -> None:
     folder = tmp_path / "grades"
     (folder / "keys").mkdir(parents=True)
-    for name in ("ab12", "cd34"):  # two sheets of one review
+    for name in ("ab12", "cd34"):
         _ = (folder / "keys" / f"{name}.json").write_text(json.dumps(KEY), "utf-8")
     with pytest.raises(ValueError, match="no grades in"):
         _ = command.main(["grades"], tmp_path)

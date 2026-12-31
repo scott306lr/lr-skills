@@ -1,5 +1,3 @@
-"""What passes between the evaluation and the program."""
-
 from __future__ import annotations
 
 import json
@@ -68,7 +66,7 @@ def test_records_of_one_work_are_all_listed(tmp_path: Path) -> None:
     order = ProgramOrder(Corpus((*twins, paper("c", "rails")), ()), lots, str(tmp_path))
     assert sorted(order.next(3)) == ["a", "b", "c"]
     order.judge({"a": False})
-    assert order.next(1)[0] == "b"  # known at sight
+    assert order.next(1)[0] == "b"
 
 
 @pytest.mark.parametrize("batches", [["ab"], ["a", "b"], ["b", "a"]])
@@ -87,7 +85,6 @@ def test_a_work_is_included_when_one_of_its_records_is(
 
 @pytest.fixture
 def survey(tmp_path: Path, review: Review) -> Path:
-    """A survey of the review in which five papers of each label are judged."""
     order = ProgramOrder(review.corpus, lots, str(tmp_path))
     order.judge({f"in{n}": True for n in range(5)})
     order.judge({f"out{n}": False for n in range(5)})
@@ -143,7 +140,7 @@ def test_the_commands_measure_all_reviews_and_compare(
     said = capsys.readouterr().out
     assert "2 review(s) of 8 papers, 6 of them included. starts 5" in said
     out = said.rpartition("Results: ")[2].strip()
-    # Of the three included papers one is known, and so is the other one.
+    # Of its four papers one of each label is known.
     kept = cast("Results", json.loads(Path(out).read_text("utf-8")))
     runs = kept["reviews"][0]["runs"]["program"]
     assert [run["unread"] for run in runs] == [2] * 5
