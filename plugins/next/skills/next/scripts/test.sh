@@ -131,8 +131,11 @@ git checkout -q -b old "$(git rev-list --max-parents=0 HEAD)"; bash "$skill/scri
 for name in DESIGN.md ruff.toml checks.sh; do
   grep -qF "$(git hash-object --no-filters "$skill/assets/$name")" "$skill/assets/shipped" && report "$name is on the list of shipped versions" ok || report "$name is on the list of shipped versions" "add the output of: git hash-object $name"
 done
-cp -r "$skill" "$tmp/newer"; for name in DESIGN.md checks.sh; do echo '# newer' >> "$tmp/newer/assets/$name"; done
-echo '# mine' >> "$gate/checks.sh"; bash "$tmp/newer/scripts/install.sh" > /dev/null
+cp -r "$skill" "$tmp/newer"; for name in DESIGN.md checks.sh ruff-base.toml; do echo '# newer' >> "$tmp/newer/assets/$name"; done
+echo '# mine' >> "$gate/checks.sh"; echo '"**/clock.py" = ["TID251"]' >> "$gate/rules/ruff.toml"; bash "$tmp/newer/scripts/install.sh" > /dev/null
+[[ $(tail -1 "$gate/rules/ruff-base.toml") == "# newer" ]] && report "an exception to the lint rules does not stop newer ones" ok || report "an exception to the lint rules does not stop newer ones" "$(tail -1 "$gate/rules/ruff-base.toml")"
+fresh; printf 'import time\n\ntime.sleep(0)\n' > kit/clock.py;    expect "and holds" merges
+printf 'import time\n\ntime.sleep(0)\n' > kit/other.py;     expect "but for that file alone" "Checks failed"
 [[ $(tail -1 "$gate/rules/DESIGN.md") == "# newer" ]] && report "a newer version updates what the user left as it was" ok || report "a newer version updates what the user left as it was" "$(tail -1 "$gate/rules/DESIGN.md")"
 [[ $(tail -1 "$gate/checks.sh") == "# mine" ]] && report "and nothing that the user changed" ok || report "and nothing that the user changed" "$(tail -1 "$gate/checks.sh")"
 echo old | tee "$gate/repo.git/hooks/"{pre-receive,new_comments.py} > /dev/null; bash "$skill/scripts/install.sh" > /dev/null

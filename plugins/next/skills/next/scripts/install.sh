@@ -39,6 +39,7 @@ update() {
 for name in new_comments.py pre-receive; do
   update "$assets/$name" "$gate/repo.git/hooks/$name" 755
 done
+update "$assets/ruff-base.toml" "$gate/rules/ruff-base.toml" 644
 # A file identical to a shipped version has no edits of the user's.
 for name in rules/DESIGN.md rules/ruff.toml checks.sh; do
   own=$gate/$name

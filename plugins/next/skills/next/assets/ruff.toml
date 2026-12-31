@@ -1,26 +1,5 @@
-# The strict rule set. Exceptions go here, never in the code:
+# What this repo changes in the rules. Exceptions go here, never in the code:
 # the gate runs with --ignore-noqa and blocks agents from editing this file.
+extend = "ruff-base.toml"
 
-[lint]
-select = ["ALL"]
-ignore = [
-  "D",       # docstring style
-  "CPY001",  # copyright notice in every file
-  "COM812",  # conflicts with the formatter
-  # Size and complexity limits push code into shallow pieces.
-  "C901", "PLR0904", "PLR0911", "PLR0912", "PLR0913", "PLR0914",
-  "PLR0915", "PLR0916", "PLR0917", "PLR1702",
-]
-
-[lint.per-file-ignores]
-"**/test_*.py" = ["S101", "PLR2004", "INP001"]  # assert and literal values
-"**/conftest.py" = ["INP001"]
-
-[lint.flake8-tidy-imports.banned-api]
-"time.sleep".msg = "Wait for a real signal, or inject a clock."
-"asyncio.sleep".msg = "Await the event or task you are waiting for."
-"unittest.mock.patch".msg = "Pass the dependency in and use a fake."
-"pytest.MonkeyPatch".msg = "Pass the dependency in and use a fake."
-"pytest_mock".msg = "Pass the dependency in and use a fake."
-"pytest.mark.skip".msg = "Fix or delete the test."
-"pytest.mark.flaky".msg = "Find the cause of the flake."
+[lint.extend-per-file-ignores]
