@@ -79,6 +79,7 @@ def _prompt(text: str) -> str:
     return f" — {text}" + ("" if text.endswith("?") else ":")
 
 
+_UNKNOWN = "?"
 _STOP = {
     *("a", "an", "the", "of", "on", "in", "for", "and", "to", "with"),
     *("via", "using", "towards", "toward", "is", "are", "at"),
@@ -119,7 +120,7 @@ def render(p: Paper, config: Config) -> str:
     return f"""---
 type: paper note
 title: "{p.title.replace('"', "'")}"
-authors: {", ".join(p.authors) or "?"}
+authors: {", ".join(p.authors) or _UNKNOWN}
 venue: "{p.venue or "Preprint"}"
 date: {p.date}
 grade: {p.grade or ""}
@@ -195,6 +196,11 @@ class Note:
         """0 also when the note says something that is no pass."""
         stated = self.frontmatter.get("pass", "")
         return int(stated) if stated in _ENUMS["pass"] else 0
+
+    @property
+    def authors(self) -> list[str]:
+        stated = self.frontmatter.get("authors", "").removeprefix(_UNKNOWN)
+        return [name.strip() for name in stated.split(",") if name.strip()]
 
     @property
     def is_by_hand(self) -> bool:

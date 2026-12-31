@@ -181,9 +181,7 @@ def _work(
     """What the page knows about one work."""
     note, paper, stated = work.note, work.paper, _stated(work)
     title = (paper.title if paper else "") or stated.get("title") or work.key
-    # A new note has "?" for authors that S2 does not name.
-    byline = stated.get("authors", "").removeprefix("?").split(",")
-    listed = (paper.authors if paper else ()) or byline
+    listed = (paper.authors if paper else ()) or (note.authors if note else ())
     names = [name.strip() for name in listed if name.strip()]
     detail = {n: note.answer(n)[:600] for n in _detail(cfg, config)} if note else {}
     abstract = " ".join(paper.abstract.split()) if paper else ""
