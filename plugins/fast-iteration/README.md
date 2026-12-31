@@ -9,9 +9,6 @@ runs, evals and sweeps. Claude then
 - calls a difference real only if it is larger than the noise
 - logs each run, the failures too
 
-It is one page of principles with their reasons, so it fits any project. It has no fixed
-thresholds, and the statistics are left to Claude.
-
 ## Install
 
 You need Claude Code.

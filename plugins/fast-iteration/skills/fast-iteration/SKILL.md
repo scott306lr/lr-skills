@@ -18,7 +18,7 @@ What counts is insight per hour, not runs finished.
 - **Cheap evidence may not transfer.** Say what the small version leaves out, and check
   the winner at real scale before relying on it.
 - **Look early for failure, not for success.** Stop a run that is broken or can no
-  longer matter. Fix the number of repeats before you claim a win, because checking
+  longer matter. Fix the number of repeats before the first one, because checking
   until it looks good finds wins that are not there.
 - **A difference is real only beyond what identical runs show.** Use the same inputs,
   alternate the versions, and count how many variants you tried.
