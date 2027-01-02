@@ -94,6 +94,8 @@ ln -s b.py kit/c.py;                                       expect "a link to a f
 
 echo "- review"
 reviewer_says false; echo a > a.md;                        expect "unclean" "did not call this clean"
+printf 'def test_no() -> None:\n    assert 1 == 2\n' > tests/test_no.py; commit; said=$(git push gate HEAD:main 2>&1)
+[[ $said == *"remote: r"* && $said == *"Checks failed"* ]] && report "failed checks and the review are told at once" ok || report "failed checks and the review are told at once" "$(tail -3 <<< "$said")"; fresh
 reviewer_says '"true"'; echo a > a.md;                     expect "unclear verdict" "closed"
 echo 'exit 1' > "$tmp/reviewer"; echo a > a.md;            expect "reviewer down" "closed"
 reviewer_says true

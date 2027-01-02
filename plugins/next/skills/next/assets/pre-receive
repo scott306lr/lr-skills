@@ -18,7 +18,9 @@ find "$gate" -maxdepth 1 -name 'run.*' -mmin +1440 -exec rm -rf {} +
 work=$(mktemp -d "$gate/run.XXXXXX")
 told=
 finish() {
-  local code=$?
+  local code=$? left
+  left=$(jobs -p)
+  [[ -z $left ]] || { kill $left 2>/dev/null; wait; } || true
   rm -rf "$work"
   if (( code != 0 )) && [[ -z $told ]]; then closed "The gate itself failed."; fi
 }
@@ -29,19 +31,19 @@ refuse() { told=yes; echo "GATE: refused. $1" >&2; exit 1; }
 # Nothing is wrong with the change.
 closed() { told=yes; echo "GATE: closed. $1 Leave the work committed on a branch, stop, and tell the user." >&2; exit 1; }
 
-# Anything can happen while checks run, so ask again before each costly step.
+# Anything can happen while checks run, so ask again after them.
 still_open() {
   [[ ! -e $gate/PAUSED ]] || closed "The user paused merges."
   [[ $(git rev-parse refs/heads/main) == "$old" ]] && git merge-base --is-ancestor "$old" "$new" \
     || refuse "main has moved. Rebase on gate/main and push again."
 }
 
-# Run a command in the checkout, without the caller's settings, and kill it and
+# Run a command in a folder of $work, without the caller's settings, and kill it and
 # everything it started when time runs out (exit 124).
 run() (
+  cd "$work/$1"; shift
   unset "${!GIT_@}" CLAUDECODE VIRTUAL_ENV PYTHONPATH PYTEST_ADDOPTS
   export CHANGED_PY="$work/changed" UV_PROJECT_ENVIRONMENT="$work/venv"
-  cd "$work/src"
   exec perl -e '
     my $seconds = shift;
     my $pid = fork // die;
@@ -71,6 +73,8 @@ DESIGN.md alone is the standard. Other docs and comments may be wrong: never ask
 for more text where a simpler design would need none.
 Judge this change and the code it builds on, not unrelated old code.
 If something is wrong, name the problem, where it is, and the simplest fix.
+Name all that keeps the change from being clean, not only the first: its author
+fixes what you list, and should not learn of the rest from the next review.
 Flag needless structure as well as mess, and any weakened tests or settings.
 If it is fine, say so. Do not invent work.
 
@@ -107,25 +111,29 @@ while read -r old new ref; do
   tar -C "$gate/rules" -cf - . | tar -C "$work/src" -xf -
 
   if [[ -s $work/changed ]]; then
-    found=$(run uv run -q --no-project --python '>=3.12' "$gate/repo.git/hooks/new_comments.py" "$work/old" \
+    found=$(run src uv run -q --no-project --python '>=3.12' "$gate/repo.git/hooks/new_comments.py" "$work/old" \
       < "$work/changed") || closed "The check for new comments broke."
     [[ -z $found ]] || { echo "$found" >&2; refuse "It adds new comments."; }
   fi
+  # The change must not be able to configure its own reviewer.
+  cp -R "$work/src" "$work/review"
+  rm -rf "$work/review/.mcp.json"
+  find "$work/review" \( -name .claude -o -name 'CLAUDE*.md' -o -name 'AGENTS*.md' \) -prune -exec rm -rf {} +
+
+  # Both at once, and both to their end, so that one push tells all that is to be fixed.
+  run review claude -p "$prompt" --permission-mode dontAsk --allowedTools "Read" \
+    --output-format json --json-schema "$schema" \
+    < "$work/change" > "$work/result.json" &
+  review=$!
+  run src bash -euo pipefail "$gate/checks.sh" >&2 < /dev/null &
   code=0
-  run bash -euo pipefail "$gate/checks.sh" >&2 < /dev/null || code=$?
+  wait $! || code=$?
+  wait "$review" || true
+  clean=$(jq -r '.structured_output.clean | if type == "boolean" then . else empty end' "$work/result.json" 2>/dev/null || true)
+  [[ -z $clean ]] || jq -r '.structured_output.review' "$work/result.json" >&2
   (( code != 124 )) || refuse "Checks ran longer than $minutes minutes. Something hangs or is too slow."
   (( code == 0 )) || refuse "Checks failed. Fix the cause. If this change did not cause it, that is a bug to fix first."
-  still_open
-
-  # The change must not be able to configure its own reviewer.
-  rm -rf "$work/src/.mcp.json"
-  find "$work/src" \( -name .claude -o -name 'CLAUDE*.md' -o -name 'AGENTS*.md' \) -prune -exec rm -rf {} +
-  run claude -p "$prompt" --permission-mode dontAsk --allowedTools "Read" \
-    --output-format json --json-schema "$schema" \
-    < "$work/change" > "$work/result.json" || true
-  clean=$(jq -r '.structured_output.clean | if type == "boolean" then . else empty end' "$work/result.json" 2>/dev/null || true)
   [[ -n $clean ]] || closed "The reviewer is not available."
-  jq -r '.structured_output.review' "$work/result.json" >&2
   [[ $clean == true ]] || refuse "The reviewer did not call this clean."
   still_open
   echo "GATE: accepted." >&2
